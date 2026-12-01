@@ -509,8 +509,7 @@ async fn handover_apply_persists_selected_restricted_hosts_and_same_controller_c
         []
     );
     demand(&reopened, changed.host_id, DemandLevel::Compact).await;
-    let (endpoint, target) = timeout(WAIT, observed.recv()).await.unwrap().unwrap();
-    assert_eq!(target.host, "new-target.local");
+    let endpoint = replacement_dial(&mut observed, "changed.local", "new-target.local").await;
     assert_eq!(endpoint.host_keys[0].sha256, fingerprint(2));
     assert_eq!(
         endpoint.command,
@@ -518,6 +517,28 @@ async fn handover_apply_persists_selected_restricted_hosts_and_same_controller_c
             forced: ForcedToken::Serve
         }
     );
+}
+
+/// The dial a changed host's replacement session makes to `new`. The old session is
+/// retired in the background, so a demand that lands before it stops can still dial
+/// `old` with the original key; a dial to any other endpoint fails the test.
+async fn replacement_dial(
+    observed: &mut mpsc::UnboundedReceiver<(Endpoint, Target)>,
+    old: &str,
+    new: &str,
+) -> Endpoint {
+    timeout(WAIT, async {
+        loop {
+            let (endpoint, target) = observed.recv().await.unwrap();
+            if target.host == new {
+                return endpoint;
+            }
+            assert_eq!(target.host, old, "dialed an endpoint from neither roster");
+            assert_eq!(endpoint.host_keys[0].sha256, fingerprint(1));
+        }
+    })
+    .await
+    .unwrap()
 }
 
 async fn expect_handover_roster<const N: usize>(
