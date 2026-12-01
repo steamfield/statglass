@@ -7,6 +7,7 @@
 @import "@steamfield/ui/markdown/styles.css";
 @import "@steamfield/ui/copy/styles.css";
 @import "@steamfield/ui/consent/styles.css";
+@import "@steamfield/ui/github-star/styles.css";
 @import "@steamfield/ui/agent-demo/styles.css";
 
 :root {
@@ -33,6 +34,15 @@
   --sf-consent-font: var(--font-sans);
   /* Above the sticky header (40), below the focused skip link (50). */
   --sf-consent-z-index: 45;
+
+  /* The GitHub star button (header and footer), drawn like the app's outline
+     controls. */
+  --sf-github-star-fg: var(--color-foreground);
+  --sf-github-star-bg: transparent;
+  --sf-github-star-border: var(--color-border);
+  --sf-github-star-hover-bg: var(--color-secondary);
+  --sf-github-star-count-bg: var(--color-secondary);
+  --sf-github-star-radius: var(--radius-control);
 
   /* Scroll reveals. These are the site's own timings from before the library; the
      roles that differ are set on the role itself below. */
@@ -121,4 +131,19 @@
 
 [data-sf-agent-demo] [data-part="transcript"] {
   flex: 1;
+}
+
+/* At phone widths the header's star button is the mark alone (as the old GitHub
+   link was), so Docs, Blog, the button and Download fit in 360px. The label stays
+   in the accessible name. */
+@media (max-width: 40rem) {
+  [data-part="github-star"][data-variant="compact"]
+    [data-part="github-star-label"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
