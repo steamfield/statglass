@@ -75,7 +75,9 @@ jobs:
   e2e:
     name: e2e (${{ matrix.project }} ${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The same 45 minutes the frontend job had: a slow Ubuntu mirror has taken
+    # `playwright install --with-deps` 27 minutes on one runner.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
