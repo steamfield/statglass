@@ -21,10 +21,9 @@ concurrency:
 # performance gates run locally through Git hooks and release verification.
 jobs:
   # ---------------------------------------------------------------------------
-  # Frontend: Biome, typecheck, Vitest and Playwright against the mock transport.
-  # None of it needs macOS or the Rust build; the generated bindings are
-  # committed. The Playwright perf gates are skipped here: their budgets are
-  # macOS Chromium numbers, so the local pre-push hook runs them separately.
+  # Frontend: Biome, typecheck, Vitest and the production build. None of it
+  # needs macOS or the Rust build; the generated bindings are committed.
+  # Playwright runs in the e2e job below.
   # ---------------------------------------------------------------------------
   frontend:
     runs-on: ubuntu-latest
@@ -66,23 +65,60 @@ jobs:
       - name: Production frontend build
         run: bun run build
 
-      - name: Install Playwright browsers
-        run: bunx playwright install --with-deps chromium webkit
+  # ---------------------------------------------------------------------------
+  # Playwright against the mock transport, one browser and shard per runner.
+  # Each shard has its own 10-minute globalTimeout (playwright.config.ts); the
+  # whole Chromium project on one runner reached it. The perf gates are skipped
+  # here: their budgets are macOS Chromium numbers, so the local pre-push hook
+  # runs them separately.
+  # ---------------------------------------------------------------------------
+  e2e:
+    name: e2e (${{ matrix.project }} ${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    # The same 45 minutes the frontend job had: a slow Ubuntu mirror has taken
+    # `playwright install --with-deps` 27 minutes on one runner.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [chromium, webkit]
+        shard: [1, 2, 3]
 
-      - name: Playwright Chromium
-        run: bun run test:e2e --project chromium
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
 
-      - name: Playwright WebKit (1/2)
-        run: bun run test:e2e --project webkit --shard 1/2
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
 
-      - name: Playwright WebKit (2/2)
-        run: bun run test:e2e --project webkit --shard 2/2
+      # After setup-bun so real node outranks ~/.bun/bin in PATH.
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+
+      - name: Cache bun dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-linux-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            bun-linux-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install Playwright browser
+        run: bunx playwright install --with-deps ${{ matrix.project }}
+
+      - name: Playwright
+        run: bun run test:e2e --project ${{ matrix.project }} --shard ${{ matrix.shard }}/3
 
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: playwright-report-linux
+          name: playwright-report-linux-${{ matrix.project }}-${{ matrix.shard }}
           path: playwright-report/
           retention-days: 7
 

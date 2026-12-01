@@ -125,6 +125,7 @@ See [README](README.md) for the roadmap and [architecture.md](architecture.md) f
 | D-153 | A Utilities sidebar group, starting with the disk space report | Accepted |
 | D-154 | The phone keeps no history; the host answers bounded history queries | Accepted |
 | D-158 | StatGlass for iPhone ships on the App Store | Accepted |
+| D-163 | The engine-core allocation gate counts only ticks with no process churn | Accepted |
 
 ---
 
@@ -4974,3 +4975,33 @@ updates with one click.
    update") for every OS, and Update all includes Macs.
 4. Add host no longer has a reinstall mode, and `add_remote_host` drops its `reinstall`
    argument. A Mac already in the host list is still refused there.
+
+## D-163: The engine-core allocation gate counts only ticks with no process churn
+
+Date: 2026-12-01. Amends D-062 and D-124 on how the engine-core figure is measured. The
+maintainer's call after the tray-only gate failed pushes at 11.07 to 11.14 against 11 on
+unchanged engine code: across ten runs the engine core moved between 10.28 and 11.14, in
+step with the processes collector's allocations, which follow how many processes start
+on the machine during the run.
+
+### Decision
+
+1. `run` in `crates/statglass-engine/tests/perf_gates.rs` measures the engine core per
+   tick (allocations in the tick and the bus drain, less the harness and the collectors).
+   A tick on which the processes collector sampled counts only when no pid appeared on the
+   machine between the listing before the previous process sample and the one after this
+   tick, the same rule `process_collector_steady_samples_stay_within_allocation_budget`
+   uses. Ticks without a process sample always count.
+2. The reported figure weights the mean of the two kinds of tick by how often each ran, so
+   dropping churned process ticks does not shift the mix toward the cheaper ticks.
+3. The run keeps ticking past `ticks` until it has at least four quiet process samples,
+   and fails as too busy to measure after ten times `ticks`. Call budgets, per-collector
+   allocation budgets and sample coverage still count every tick.
+4. The ceilings stay where D-124 left them: 11 tray-only, 12 with a window open.
+
+### Consequences
+
+A new process's identity work no longer moves the engine-core figure, so a busy machine
+fails the gate as too busy instead of over budget. Engine allocations that only happen on
+churn (first-seen process rows reaching the store or the bus) are no longer gated here;
+the processes collector's own steady state is still gated by `processesSteady`.

@@ -399,6 +399,11 @@ impl Mode {
 struct Run {
     ticks: u64,
     tick_allocs: u64,
+    /// Engine-core allocations per tick, from ticks with no process churn (see `run`).
+    core_per_tick: f64,
+    /// Process samples in the run, and how many of them saw no new process.
+    process_samples: u64,
+    quiet_process_samples: u64,
     per_collector: BTreeMap<&'static str, StatSnap>,
     calls: Calls,
     samples: u64,
@@ -424,14 +429,64 @@ fn run(mode: Mode, warmup: u64, ticks: u64, h: &mut Harness, stats: &Stats) -> R
         h.drain();
     }
     let before: Vec<StatSnap> = stats.iter().map(|(_, _, s)| s.snap()).collect();
-    let (a0, h0) = (allocs(), harness_allocs());
-    for _ in 0..ticks {
+    let process = stats
+        .iter()
+        .find(|(id, _, _)| *id == PROCESSES)
+        .map(|(_, _, s)| s);
+    let collector_allocs = || -> u64 {
+        stats
+            .iter()
+            .map(|(_, _, s)| s.allocs.load(Ordering::Relaxed))
+            .sum()
+    };
+    let mut pid_buf = Vec::new();
+    let mut known = machine_pids(&mut pid_buf);
+    let (mut tick_allocs, mut run_ticks) = (0, 0);
+    // Engine core on ticks without a process sample, and on quiet process-sample ticks.
+    let (mut other, mut other_allocs) = (0u64, 0u64);
+    let (mut process_ticks, mut quiet, mut quiet_allocs) = (0u64, 0u64, 0u64);
+    while run_ticks < ticks || (process_ticks > 0 && quiet < MIN_QUIET_PROCESS_SAMPLES) {
+        assert!(
+            run_ticks < ticks * 10,
+            "only {quiet} of {process_ticks} process samples saw no new process on the machine; too busy to measure"
+        );
+        // Listing pids and reading counters allocates, so it stays outside the window.
+        let pids_before = machine_pids(&mut pid_buf);
+        let p0 = process.map_or(0, |s| s.samples.load(Ordering::Relaxed));
+        let c0 = collector_allocs();
+        let (a0, h0) = (allocs(), harness_allocs());
         assert!(h.tick());
         // The bus keeps frames for slow readers; draining keeps that out of the counts
         // and matches a live app, where the shell reads every frame.
         while h.sub.try_recv().is_some() {}
+        let total = allocs() - a0 - (harness_allocs() - h0);
+        let core = total - (collector_allocs() - c0);
+        tick_allocs += total;
+        run_ticks += 1;
+        if process.map_or(0, |s| s.samples.load(Ordering::Relaxed)) == p0 {
+            other += 1;
+            other_allocs += core;
+            continue;
+        }
+        process_ticks += 1;
+        let pids_after = machine_pids(&mut pid_buf);
+        if pids_before
+            .iter()
+            .chain(&pids_after)
+            .all(|p| known.contains(p))
+        {
+            quiet += 1;
+            quiet_allocs += core;
+        }
+        known = pids_before;
     }
-    let tick_allocs = allocs() - a0 - (harness_allocs() - h0);
+    // Weight the two kinds of tick by how often they ran, so dropping churned process
+    // ticks leaves the per-tick figure the same mix of ticks it measured before.
+    let process_share = process_ticks as f64 / run_ticks as f64;
+    let mean = |n: u64, d: u64| if d == 0 { 0.0 } else { n as f64 / d as f64 };
+    let core_per_tick = mean(other_allocs, other) * (1.0 - process_share)
+        + mean(quiet_allocs, quiet) * process_share;
+    let ticks = run_ticks;
     let mut per_collector = BTreeMap::new();
     let mut calls = Calls::default();
     let mut samples = 0;
@@ -452,6 +507,9 @@ fn run(mode: Mode, warmup: u64, ticks: u64, h: &mut Harness, stats: &Stats) -> R
     Run {
         ticks,
         tick_allocs,
+        core_per_tick,
+        process_samples: process_ticks,
+        quiet_process_samples: quiet,
         per_collector,
         calls,
         samples,
@@ -467,22 +525,22 @@ fn check(mode: Mode) {
     let r = run(mode, warmup, ticks, &mut h, &stats);
     let per_tick = |n: u64| n as f64 / r.ticks as f64;
 
-    let collector_allocs: u64 = r.per_collector.values().map(|s| s.allocs).sum();
-    let core = r.tick_allocs - collector_allocs;
     println!(
-        "[perf] {} {} ticks: {} samples, allocs/tick total {:.2}, engine core {:.2}",
+        "[perf] {} {} ticks: {} samples, allocs/tick total {:.2}, engine core {:.2} ({} of {} process samples quiet)",
         mode.name(),
         r.ticks,
         r.samples,
         per_tick(r.tick_allocs),
-        per_tick(core)
+        r.core_per_tick,
+        r.quiet_process_samples,
+        r.process_samples
     );
     let mut failures = coverage_failures(&r, &stats, mode);
     let ceiling = num(&b, &format!("allocsPerTick.{}.engine", mode.name()));
-    if per_tick(core) > ceiling {
+    if r.core_per_tick > ceiling {
         failures.push(format!(
             "engine core {:.2} allocs/tick > {ceiling}",
-            per_tick(core)
+            r.core_per_tick
         ));
     }
     for (id, s) in &r.per_collector {
@@ -553,6 +611,9 @@ fn check(mode: Mode) {
 
 /// The process collector's id. Its allocations are checked on its own, back to back.
 const PROCESSES: &str = "processes";
+
+/// Quiet process samples `run` needs before it reports an engine-core figure (D-163).
+const MIN_QUIET_PROCESS_SAMPLES: u64 = 4;
 
 fn machine_pids(buf: &mut Vec<i32>) -> HashSet<i32> {
     // SAFETY: a size query with a null buffer; returns the number of pids.
