@@ -422,10 +422,22 @@ it.each(["/", ...pages.map(({ path }) => path), "/blog"])(
     expect(
       within(footer).getByRole("link", { name: "Privacy" }).getAttribute("href")
     ).toBe("https://steamfield.io/privacy");
-    expect(
-      within(footer)
-        .getByRole("link", { name: "Source on GitHub" })
-        .getAttribute("href")
-    ).toBe("https://github.com/steamfield/statglass");
+    const star = footer.querySelector('a[data-part="github-star"]');
+    expect(star?.getAttribute("href")).toBe(
+      "https://github.com/steamfield/statglass"
+    );
+    expect(star?.getAttribute("data-repo")).toBe("steamfield/statglass");
+    expect(star?.getAttribute("data-variant")).toBe("split");
   }
 );
+
+it("shows the GitHub star button in the header of the built home page", () => {
+  const star = builtPage("/")?.querySelector(
+    'header a[data-part="github-star"]'
+  );
+  expect(star?.getAttribute("href")).toBe(
+    "https://github.com/steamfield/statglass"
+  );
+  expect(star?.getAttribute("data-repo")).toBe("steamfield/statglass");
+  expect(star?.getAttribute("data-variant")).toBe("compact");
+});

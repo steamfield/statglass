@@ -28,7 +28,7 @@ Site code may import the app only through two aliases in `astro.config.mjs`: `@s
 
 - `src/config.ts`: site title, description, repo and nav.
 - `src/content/docs/*.md` and `src/content.config.ts`: the docs collection. `src/lib/docs.ts` configures `@steamfield/ui/docs` for nav, pager links, Markdown exports and the llms files; the hast plugins (code frames, callouts, heading anchors, tables) come from `@steamfield/ui/markdown`, and `src/styles/sf-theme.css` maps the site tokens onto the library's styles.
-- `src/layouts/BaseLayout.astro` and `src/pages/` are the only `.astro` files; components are `.tsx` in `src/components/` with colocated tests.
+- `src/layouts/BaseLayout.astro` and `src/pages/` are the only `.astro` files; the layout puts the library's GitHub star button in the header (compact) and footer (split): `src/lib/stars.ts` fetches the count at build time (`GITHUB_TOKEN` optional) and `enhanceStarButtons` refreshes it in the browser from api.github.com; components are `.tsx` in `src/components/` with colocated tests.
 - `scripts/build-demo.mjs` builds the demo; the iframe talks to the page through the mock-only bridge in `../packages/core/src/mock/embed-bridge.ts`.
 - `tests/docs-pages.test.ts` builds the site and checks every docs page, link, anchor and Markdown export.
 
