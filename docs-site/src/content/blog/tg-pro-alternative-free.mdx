@@ -1,0 +1,80 @@
+---
+title: A free TG Pro alternative for Mac temperatures
+headline: A free TG Pro alternative for Mac temperatures and fans
+description: Looking for a free TG Pro alternative? Compare TG Pro, Macs Fan Control, Stats and StatGlass, and see what each does with temperatures and fans.
+published: 2026-12-03
+keyword: tg pro alternative
+feature: power
+relatedDocs: ["metrics", "history", "install"]
+---
+
+The best free TG Pro alternative depends on whether you want to watch temperatures or change fan speeds. For watching, StatGlass and Stats are both free and show Mac temperatures and fan RPM. For changing fan speeds, Macs Fan Control has a free macOS app with manual fan settings. StatGlass cannot control fans at all: it reads temperatures and fan speeds and records them, and that is where its involvement ends.
+
+StatGlass is also limited to Apple Silicon Macs (M1 or newer) running macOS 26 or newer. Its temperature maps cover the M1 to M4 families, and chips newer than that, such as the M5, show a notice instead of readings. If you are on an Intel Mac or want to set fan speeds, skip to the table and pick one of the other three.
+
+## What does TG Pro actually do, and what does it cost?
+
+[TG Pro](https://www.tunabellysoftware.com/tgpro/) is a paid temperature and fan control app from Tunabelly Software. Its page lists a 14-day free trial and a one-time payment of $10 (shown as 50% off a $20 price), with no subscription. Personal use covers up to three Macs, and business use covers one. Prices change, so check the page before you buy.
+
+It does three things. It monitors temperatures for the CPU (including individual Apple Silicon cores), GPU, drives, battery and other components, and puts temperatures and fan speeds in the menu bar. It controls fans, with manual speeds, a Max option, and Auto Boost rules that raise fan speed when a sensor passes a temperature you set. It also alerts you through macOS notifications or email, and logs temperatures and fan speeds to CSV files.
+
+The current release is 2.105 (November 8, 2026), per its release notes, and it supports macOS 10.14 through macOS 27 on Intel and Apple Silicon. The release notes show active work on new chips: fan control for M4-series Macs arrived in 2.95, and M5 support began in 2.99. The page doesn't say what stops working when the trial ends, so assume the monitoring is part of what you pay for.
+
+## Is there a free app that controls fans?
+
+[Macs Fan Control](https://crystalidea.com/macs-fan-control) from CrystalIdea is the usual answer. Its download page says you can use it free of charge. Each fan can be left on Auto, which hands control back to the system, set to a constant RPM, or tied to a temperature sensor. When the app quits, all fans go back to Auto.
+
+There is also a paid Pro version. Its buy page lists custom fan presets and priority support as extras, a one-time purchase per computer, and no price on the page, so none is quoted here. The page for the current release (1.5.23, updated October 28, 2026) says it works on Intel and Apple Silicon Macs.
+
+Neither app's page promises fan control on every Apple Silicon model. If you need that, read the release notes for your chip before relying on it, because the model list is where these apps differ.
+
+## What about Stats?
+
+[Stats](https://github.com/exelban/stats) is a free, open-source (MIT) menu bar monitor that supports macOS 12 and newer. Its README says Apple changes the sensor keys with each new chip, so the author asks for help mapping Apple Silicon sensors. The fan control in Stats is marked "(not maintained)" and kept in legacy mode, with no updates or fixes. Treat Stats as a monitor, and see our [comparison of Stats and StatGlass](/blog/stats-app-alternative-mac) for the details.
+
+## How do TG Pro, Macs Fan Control, Stats and StatGlass compare?
+
+This table covers only what each project's own page states. A dash means the project's page says nothing either way.
+
+| App              | Monitoring                                        | Fan control                      | History              | Price                                                 |
+| ---------------- | ------------------------------------------------- | -------------------------------- | -------------------- | ----------------------------------------------------- |
+| TG Pro           | CPU, GPU, drive, battery temperatures, fan speeds | Manual, Max, Auto Boost rules    | CSV logs             | $10 one-time after a 14-day trial                     |
+| Macs Fan Control | Fan speeds, temperatures, drive SMART             | Auto, constant RPM, sensor-based | -                    | Free; Pro adds presets (price not listed on the page) |
+| Stats            | Menu bar modules including sensors                | Legacy, not maintained           | -                    | Free, MIT                                             |
+| StatGlass        | CPU and GPU temperatures, thermal zones, fan RPM  | None                             | Up to 30 days, local | Free, Apache-2.0                                      |
+
+If you only want temperatures in the menu bar, any of the free three works. History and alerts are where StatGlass and TG Pro diverge. TG Pro writes CSV logs and can email you. StatGlass keeps an interval you can scrub back through, but its alert options are limited, as covered below.
+
+## Do I need fan control on an Apple Silicon Mac?
+
+Most people don't, though that varies by model. Apple's support page on fans says some products have sensors that detect internal temperature changes and turn on fans, that heavy work such as compressing video or graphics-heavy games speeds them up, and that a hot room makes them start sooner and run faster. Control is automatic by design.
+
+The case for a fan app is narrower than the marketing around it suggests. TG Pro's release notes mention managing fans "even when the hardware has turned them off" on M4-series Macs, which tells you that Apple Silicon fans can be fully stopped at lower loads. A rule that starts them earlier is the real feature: you spend a little noise to keep the chip cooler during a long render or game, if you think that matters for your workload.
+
+No source I found says running fans harder improves performance on these Macs, so this article doesn't claim it. A [write-up on Eclectic Light](https://eclecticlight.co/2024/03/29/keeping-cool-control/) notes that macOS throttles CPUs under continued thermal stress and that running fans more aggressively than the system does costs energy and can wear fans out sooner. Apple's own advice for fans that run fast without heavy work is to close and reopen the lid or restart.
+
+The rest of the time, a loud fan has a cause you can find. Our post on [why a Mac fan gets loud](/blog/why-is-my-mac-fan-so-loud) walks through finding the busy app. Wanting to silence a fan without fixing the cause mostly hides it.
+
+## What does StatGlass show for temperatures and fans?
+
+StatGlass's Power & Sensors page shows CPU and GPU temperatures, the fastest fan's RPM with each fan listed beneath, power draw in watts, and a grid of thermal zones over time. The CPU and GPU readings are the maximum of mapped SMC sensor groups, so they are group summaries, not the average temperature of the chip. The zones come from macOS thermal services and are labeled Zone 01, Zone 02 and so on, because Apple doesn't document which zone is over which core. The [check Mac temperature guide](/blog/check-mac-temperature) explains why different apps show different numbers, and the [metrics reference](/docs/metrics) lists every module.
+
+It reads sensors as your user, with no privileged helper and no admin password. That is part of why it cannot set fan speeds: changing them needs the kind of access it doesn't ask for. On a fanless MacBook Air the Fans card says Passive cooling.
+
+What it adds over a pure monitor is the record. The Timeline lines up temperature, CPU and power over recorded time and marks events: fans ramping up by at least 1,000 RPM within 60 seconds, thermal state changes, and sustained CPU use by a process. Resource history uses 10-second buckets for 24 hours, one-minute buckets through seven days and 15-minute buckets through 30 days, so older detail is coarser. StatGlass must be running to record, and sleep leaves gaps. The [history guide](/docs/history) covers retention.
+
+Alerts are thin. The only temperature-related one is Thermal state Serious or worse, off by default, limited to one notification every 30 minutes. You cannot set a degree threshold. If you want "tell me at 95 degrees", that is a reason to pick TG Pro.
+
+## When should I choose each one?
+
+Pick TG Pro if you want to set fan rules, get email alerts, or you're on an Intel Mac or older macOS. A $10 one-time price is small, and its release notes show it tracking new chips closely.
+
+Pick Macs Fan Control if you want to set fan speeds without paying. Check that your Mac model works before you rely on it.
+
+Pick Stats if you want a free menu bar monitor on macOS 12 or newer, including Intel Macs, and don't need history.
+
+Pick StatGlass if you want to look back at what the temperature and fans did while you were away from the screen, and you're on a supported Apple Silicon Mac. It does not control fans, and it won't replace TG Pro or Macs Fan Control if that's what you came for. Some people reasonably run a free fan app and StatGlass together.
+
+## How do I install StatGlass?
+
+StatGlass is free and open source. Download the DMG from [GitHub Releases](https://github.com/steamfield/statglass), drag it into Applications, and open it. It needs an Apple Silicon Mac (M1 or newer) on macOS 26 or newer. The [install guide](/docs/install) has the details, including building from source.

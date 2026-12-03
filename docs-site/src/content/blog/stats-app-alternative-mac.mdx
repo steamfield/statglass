@@ -1,0 +1,89 @@
+---
+title: Stats app alternative for Mac
+headline: A Stats alternative for Mac, and when to keep Stats
+description: Looking for a Stats alternative for Mac? See what exelban's Stats does better, and where StatGlass adds local history, app attribution and SSH hosts.
+published: 2026-12-03
+keyword: stats alternative mac
+feature: menu-bar
+relatedDocs: ["install", "history", "menu-bar-and-windows", "remote-macs"]
+---
+
+If you run [Stats by exelban](https://github.com/exelban/stats) and want an alternative, StatGlass is one for Apple Silicon Macs on macOS 26 or newer: it records up to 30 days of local history and shows which apps were busy during a slowdown. Stats runs on older macOS versions, has more modules and is the better fit for many setups. StatGlass has no Intel support, no fan control and no Homebrew install, so check those first.
+
+## Should I leave Stats at all?
+
+Probably not, if it does what you need. Stats is free, MIT-licensed and actively maintained: its latest release on GitHub is v3.1.2, from 29 November, which redesigned the popups for eight modules. Its README lists macOS 12 (Monterey) and newer, and it doesn't restrict the app to Apple Silicon. It also points to a legacy build for older systems.
+
+Stats installs with `brew install stats` or from a DMG on its releases page. The README lists CPU, GPU, memory, disk, network and battery modules, plus sensors (temperature, voltage, power), Bluetooth devices and a clock with multiple time zones. It also has macOS widgets, which you enable in its settings.
+
+That is a wider set than StatGlass has. If you rely on the Bluetooth battery levels, the world clock or a menu bar item per module on an Intel Mac or a Mac stuck on macOS 15, stay with Stats.
+
+## What can StatGlass do that Stats doesn't list?
+
+Stats' README doesn't mention history, per-app attribution, remote hosts or a command-line tool. StatGlass is built around those. The table below takes StatGlass's column from its docs and Stats' column from the Stats README.
+
+|                            | Stats                                        | StatGlass                               |
+| -------------------------- | -------------------------------------------- | --------------------------------------- |
+| License                    | MIT                                          | Apache-2.0                              |
+| Price                      | Free                                         | Free                                    |
+| Macs                       | macOS 12 and newer, per its README           | Apple Silicon (M1+), macOS 26 and newer |
+| Install                    | Homebrew or DMG                              | DMG from GitHub Releases                |
+| Fan control                | Yes, in legacy mode and no longer maintained | No                                      |
+| Bluetooth devices, clock   | Yes                                          | No                                      |
+| Desktop widgets            | macOS widgets, enabled in settings           | Not yet                                 |
+| Local history              | Not described in its README                  | Up to 30 days                           |
+| App usage over a period    | Not described in its README                  | Timeline, top ten app groups            |
+| Other Macs and Linux hosts | Not described in its README                  | Over SSH                                |
+| Command line               | Not described in its README                  | Read-only CLI                           |
+
+The Stats column comes from its README as of 3 December 2026. If a row says "not described", that means the README doesn't cover it, which is a weaker claim than "doesn't exist".
+
+## Why would I want history in a menu bar monitor?
+
+A live monitor only helps while the problem is happening. If your Mac was slow during a call at 2 pm and you look at 4 pm, a live reading shows a quiet machine.
+
+StatGlass records every module as it runs, with resource readings kept in 10-second buckets for 24 hours, one-minute buckets through seven days and 15-minute buckets through 30 days. Older readings therefore describe longer spans and show less detail about short spikes. The history size limit defaults to 750 MB, and 30 days is not guaranteed: it depends on activity and that limit. Nothing is recorded while the Mac sleeps or StatGlass isn't running, and those periods appear as gaps. The [history guide](/docs/history) has the details.
+
+The Timeline puts all modules on one chart and marks events such as fan ramps and a process pinning the CPU. Select an interval and the app usage table below it is scoped to that period. It lists the top ten app groups, sortable by CPU, GPU, RAM, estimated CPU power or network usage, and you can expand an app to see its processes. Per-process detail is kept only for processes that used at least 0.1% of a core, any GPU or 100 MB of RAM, though app totals include everything.
+
+That is the concrete answer to "what was eating my battery yesterday afternoon?", which a menu bar number can't give you. For a broader look at the same idea, see the [Activity Monitor alternative guide](/blog/activity-monitor-alternative).
+
+## How much CPU does each one use?
+
+The project's published benchmark measured both, on an M3 Max running macOS 27 on 7 October 2026, plugged in. CPU is CPU time over 120 seconds including helper processes, as a percentage of one core. Memory is the combined physical footprint.
+
+| App          | State                           | CPU   | Memory |
+| ------------ | ------------------------------- | ----- | ------ |
+| StatGlass    | Menu bar only, default settings | 0.67% | 105 MB |
+| Stats 3.0.20 | Menu bar only, default settings | 4.1%  | 149 MB |
+
+Treat this as one data point. Each figure is a single run, taken on a busy machine with other builds running. Stats ran its default module set, which was not matched to StatGlass's four (CPU, GPU, memory, temperature). The benchmark used Stats 3.0.20, not the 3.1.2 that is current now. Stats' README says sensors and Bluetooth are its most resource-intensive modules and that turning them off can cut CPU use and power draw, so a trimmed Stats setup may well close the gap.
+
+StatGlass's own docs give two figures: under 1% of a core with only the menu bar showing, and 6 to 10% with a window open, depending on the page. Run `make bench` from a repository checkout to measure your own Mac in the state you intend to use.
+
+## What about fan control and sensors?
+
+Fan control is the clearest reason to keep Stats. StatGlass reads fan speeds and temperatures and marks fan ramps on the Timeline, but it can't change a fan curve. Stats' README does say its fan control is in legacy mode, and receives no updates or fixes. If you need to set fan speeds, read that README before relying on it.
+
+StatGlass reads power and sensor data through interfaces that exist only on Apple Silicon, which is why it has no Intel build. If you need either tool alongside the other, nothing stops you running both: they are separate apps.
+
+## Can StatGlass watch my other Macs or a Linux server?
+
+Yes, over SSH, and this is the other thing Stats' README doesn't describe. In the dashboard you can add another Apple Silicon Mac running macOS 26 or newer, or a Linux host with systemd on x86_64 or aarch64. Each remote host gets its own history mirror on your Mac. Remote menu bar readings aren't supported, so the menu bar always shows the Mac you're sitting at. The [remote Macs guide](/docs/remote-macs) covers key setup, and [monitoring a Linux server from a Mac](/blog/monitor-linux-server-from-mac) walks through a Linux example.
+
+StatGlass also ships a read-only CLI, so a script or a coding agent can query metrics and recorded history without touching the app's windows.
+
+## How do I switch, or run both?
+
+The two apps don't conflict, so you can try StatGlass without removing Stats. On a Mac that meets the requirements:
+
+1. Download `StatGlass.dmg` from the [GitHub Releases page](https://github.com/steamfield/statglass/releases/latest) and drag StatGlass into Applications.
+2. Open it and choose a menu bar style: one combined item, or one item per module, each as a number, graph or per-core strip.
+3. Leave it running for a day, then open the dashboard's Timeline and compare it with what you remember.
+4. If you decide you don't need Stats' modules, quit it from its menu bar item and remove it with `brew uninstall stats`, or with the uninstall script bundled in the app if you installed the DMG.
+
+The menu bar item is easy to size: Settings warns when the combined item gets wide enough to risk hiding behind a MacBook's camera notch. The [menu bar and windows guide](/docs/menu-bar-and-windows) describes each style. If you came here from iStat Menus rather than Stats, the [free iStat Menus alternative post](/blog/free-istat-menus-alternative) covers that comparison.
+
+## How do I install StatGlass?
+
+StatGlass is free and open source under Apache-2.0, and requires an Apple Silicon Mac (M1 or newer) running macOS 26 or newer. It is distributed as a signed, notarized DMG; the [install guide](/docs/install) has the download link and the build-from-source steps, and the code is at [github.com/steamfield/statglass](https://github.com/steamfield/statglass).

@@ -1,0 +1,112 @@
+---
+title: "Task Manager for Mac: Activity Monitor guide"
+headline: "Task Manager for Mac: Activity Monitor and Force Quit"
+description: The task manager for Mac is Activity Monitor, and Command-Option-Escape is Ctrl-Alt-Delete. Get the steps, a Windows mapping table and safe force quit.
+published: 2026-12-03
+keyword: task manager for mac
+feature: processes
+relatedDocs: ["history", "metrics", "install", "menu-bar-and-windows"]
+---
+
+import { ArticleDemo } from "@/islands/ArticleDemo";
+
+The Mac equivalent of Task Manager is Activity Monitor, and the Mac equivalent of Ctrl-Alt-Delete is Force Quit, which you open with Command-Option-Escape. Press Command-Space, type `Activity Monitor` and press Return to get the process list with CPU, memory, energy, disk and network tabs. Use the Force Quit window when an app has frozen and you just need it gone.
+
+Both tools ship with macOS, so you don't need to install anything. StatGlass, the free monitor this site is about, comes in near the end for one job Task Manager's App history only partly covers: seeing what was busy earlier. It needs an Apple Silicon Mac (M1 or newer) running macOS 26 or newer, so if you have an Intel Mac, the built-in tools below are your answer.
+
+## What is the Mac equivalent of Task Manager?
+
+Activity Monitor is the Mac equivalent of Task Manager. It lives in Applications > Utilities, and Spotlight is faster. Apple's [Activity Monitor guide](https://support.apple.com/guide/activity-monitor/welcome/mac) lists its views: CPU, memory, energy, disk, network and cache.
+
+Here is how the Windows pieces map across. Windows names follow Microsoft's Task Manager tabs; Mac menu paths are from macOS Tahoe.
+
+| In Windows                         | On a Mac                                                                          |
+| ---------------------------------- | --------------------------------------------------------------------------------- |
+| Ctrl-Shift-Esc opens Task Manager  | Command-Space, type `Activity Monitor`                                            |
+| Ctrl-Alt-Delete, then Task Manager | Command-Option-Escape opens Force Quit                                            |
+| Processes tab                      | Activity Monitor, CPU or Memory tab. View > All Processes lists everything        |
+| End task                           | Select the process, click the Stop button, choose Quit or Force Quit              |
+| Performance tab, CPU and Memory    | The bottom of the CPU and Memory tabs, plus Window > CPU History                  |
+| Performance tab, GPU               | Window > GPU History                                                              |
+| Performance tab, Disk and Network  | Disk and Network tabs                                                             |
+| Startup apps                       | System Settings > General > Login Items & Extensions                              |
+| App history                        | No direct match. The Energy tab's 12 hr Power column covers part of it on laptops |
+
+Task Manager keeps everything in one window with a tab per job. Activity Monitor splits the same information across tabs along the top, and changes the bottom of the window to match whichever tab you picked.
+
+## How do I do Ctrl-Alt-Delete on a Mac?
+
+Press Option, Command and Esc together. Apple's [force quit instructions](https://support.apple.com/en-ie/HT201276) say the same thing, and add that you can also choose Force Quit from the Apple menu. On a Mac with a Touch Bar, Esc sits on the left side of the bar.
+
+1. Press Option-Command-Esc. A Force Quit Applications window opens, listing your open apps.
+2. Select the app that has stopped responding.
+3. Click Force Quit and confirm.
+
+The Windows version of this shortcut opens a security screen. Microsoft's [keyboard shortcut list](https://support.microsoft.com/en-us/windows/keyboard-shortcuts-in-windows-dcc61a57-8ff0-cffe-9796-cb9706c75eec) describes it as offering lock, switch user, sign out, change password and Task Manager. The Mac shortcut goes straight to ending an app, and has no lock or sign-out menu attached.
+
+Finder is the one app that behaves differently. If it stops responding, Apple says to select Finder in that window and click Relaunch.
+
+## How do I force quit safely?
+
+Try a normal quit first, because the app can save its work before it closes. Apple's page recommends this too: Command-Q, or Quit from the app's menu, lets an app do what it needs to before quitting. Give a busy app a minute. A spinning beachball often clears on its own once the app finishes a long task.
+
+Force Quit ends the process immediately. Apple's [Quit a process](https://support.apple.com/guide/activity-monitor/quit-a-process-actmntr1002/mac) page warns that it can lose unsaved data and that other processes depending on it may misbehave. Use it on an app that is truly stuck, and expect to lose whatever you hadn't saved.
+
+In Activity Monitor, the same job takes three steps:
+
+1. Select the app or process in the list. Processes that are hung are marked "(Not Responding)" and appear in red.
+2. Click the Stop button at the top left of the window.
+3. Choose Quit first. Choose Force Quit if Quit doesn't work.
+
+Quit asks nicely and exits when it is safe, and a process may refuse if quitting would cause data loss. Don't stop a process you don't recognize just because it sits at the top of the CPU column. Choose View > All Processes, Hierarchically to see which processes belong to which parent, since Apple notes that stopping a shared process can break apps that depend on it. Quitting a process you don't own can ask for an administrator password.
+
+## How do I read the Activity Monitor tabs?
+
+Each tab answers one question, and the table at the bottom of the window summarizes it.
+
+- CPU shows which processes are busy. System, User and Idle at the bottom split total processor capacity, per Apple's [CPU page](https://support.apple.com/guide/activity-monitor/view-cpu-activity-actmntr43452/mac). A single process can show more than 100% because it can use several cores.
+- Memory shows which apps hold RAM. The bottom has Memory Pressure, Memory Used, Cached Files and Swap Used.
+- Energy shows how much power an app is drawing. Energy Impact is relative to other apps, lower is better, and the Preventing Sleep column shows which apps keep the Mac awake. The 12 hr Power column appears only on laptops.
+- Disk shows reads and writes.
+- Network shows packets and data sent and received, with a per-second rate for each.
+
+Activity Monitor refreshes every 5 seconds by default, according to Apple, and Apple's guide has a page on changing that interval.
+
+### What does Memory Pressure mean?
+
+Memory Pressure is the graph at the bottom of the Memory tab, and it matters more than the amount of free RAM. Apple's [RAM check guide](https://support.apple.com/guide/activity-monitor/check-if-your-mac-needs-more-ram-actmntr34865/mac) defines the colors: green means the Mac is using its RAM efficiently, yellow means it might eventually need more, and red means it needs more.
+
+A Mac that shows almost no free memory but a green graph is fine. macOS fills spare RAM with cached files on purpose. Sustained yellow or red suggests quitting memory-heavy apps. The [Mac memory pressure guide](/blog/mac-memory-pressure) explains compressed memory and swap if you want the detail.
+
+### What is the Dock icon trick?
+
+Activity Monitor can show a live graph in its own Dock icon, so you can watch load without keeping the window open. Choose View > Dock Icon, then pick Show CPU Usage, Show CPU History, Show Network Usage or Show Disk Activity. Apple lists these in the CPU, disk and network pages of its guide. Activity Monitor has to stay running for the icon to update.
+
+## How do I find startup apps on a Mac?
+
+Open System Settings, click General, then Login Items & Extensions. Apple's [Login Items page](https://support.apple.com/guide/mac-help/mtusr003) says you may need to scroll down in the General pane to find it. The Open at Login list holds apps, documents, folders and server connections that start when you log in, and the Add and Remove buttons change it. Below that, the background activity list controls which apps may run tasks while closed, such as syncing data.
+
+Microsoft's Windows 8 description of Task Manager says its Startup tab rates each item's startup impact as High, Medium or Low. The Mac list has no such rating, so you judge by what the app does.
+
+## What does StatGlass add to Task Manager's Performance tab?
+
+StatGlass is closest to the Performance tab: live CPU, GPU, memory, power, network and disk graphs, with the processes using each one. It sits in the menu bar, and its dashboard has a page per module plus a Processes page with CPU, memory, disk, network and GPU columns. The [menu bar and windows guide](/docs/menu-bar-and-windows) describes both.
+
+<ArticleDemo
+  client:visible
+  route="/dashboard/processes"
+  title="StatGlass Processes page"
+  caption="Live demo on sample data: every process with CPU, memory, disk, network and GPU columns."
+/>
+
+It adds a Timeline: every module on one chart for the last hour, 24 hours, 7 days or 30 days, with events such as fans ramping up or a process pinning the CPU marked on it. Select an interval and you see which apps were busiest in it. The [history guide](/docs/history) covers retention, which depends on a size limit and recorded activity, so 30 days is a maximum.
+
+On the Windows side, the App history tab is the nearest thing, and it answers a different question. Microsoft's [description of Task Manager](https://techcommunity.microsoft.com/blog/askperf/windows-8--windows-server-2012-the-new-task-manager/375149), written for Windows 8, says it shows the total resources apps have used since Windows was installed or since the history was last deleted. That is a running total per app, which tells you what used the most overall but not what was busy at 3 p.m. yesterday. I haven't checked how every current Windows version words this, so treat that as the documented behavior rather than a promise about your PC.
+
+StatGlass can't end a process; its docs describe no such control, so Force Quit and Activity Monitor stay your tools for that. It also won't record the slowdown that happened before you installed it. The [Activity Monitor alternative guide](/blog/activity-monitor-alternative) compares the two in more detail, and [why is my Mac slow](/blog/why-is-my-mac-slow) walks through diagnosing a slow Mac with either.
+
+## When is Activity Monitor all you need?
+
+Activity Monitor is all you need when the problem is happening now. Open it, sort CPU by % CPU, check the Memory Pressure color, and force quit the app that froze. For GPU load, choose Window > GPU History; Apple's [GPU page](https://support.apple.com/guide/activity-monitor/view-gpu-activity-actm9329b315/mac) says tall, tightly packed bars indicate heavy use. The [GPU usage guide](/blog/check-gpu-usage-mac) goes further if you need it.
+
+Install StatGlass when you keep saying "it was slow earlier" and want something that already recorded earlier. Download the DMG from the [latest GitHub release](https://github.com/steamfield/statglass/releases/latest/download/StatGlass.dmg) and follow the [install guide](/docs/install). It is free, open source under Apache-2.0, and needs Apple Silicon and macOS 26 or newer.

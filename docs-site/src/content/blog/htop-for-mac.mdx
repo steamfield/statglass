@@ -1,0 +1,139 @@
+---
+title: htop for Mac and its terminal alternatives
+headline: "htop for Mac: what runs, what's missing, and what to use instead"
+description: htop for Mac installs with Homebrew but needs sudo. Compare top, btop, mactop and the StatGlass CLI, with copyable commands for each.
+published: 2026-12-03
+keyword: htop for mac
+feature: cli
+relatedDocs: ["history", "install", "metrics", "remote-macs"]
+---
+
+import { ArticleDemo } from "@/islands/ArticleDemo";
+
+htop for Mac works: `brew install htop` installs it, and Homebrew's notes say to run it as `sudo htop` so it can display every process. If you want something that reads Apple Silicon sensors, `mactop` does that in a terminal, and macOS ships `top` with no install at all. None of them can show what your Mac was doing an hour ago, because they only read the present. StatGlass can, but it is a GUI app with a read-only CLI rather than a TUI, it needs an Apple Silicon Mac (M1 or newer) on macOS 26 or newer, and it is not on Homebrew.
+
+## What does macOS already have instead of htop?
+
+The built-in `top` is closer to htop than its reputation suggests, once you pass the flags that make it behave. By default it sorts by process ID, which is rarely what you want. These three cover most of what people reach for htop to do:
+
+```sh title="Built-in top, no install"
+# Live view, busiest processes by CPU first
+top -o cpu -n 15
+
+# Same, sorted by memory footprint
+top -o mem -n 15
+
+# One-shot snapshot for a script or a paste into a bug report
+top -l 2 -o cpu -n 10 -stats pid,command,cpu,mem
+```
+
+`-o` picks the sort key, `-n` limits how many processes print, `-stats` chooses the columns, and `-s` changes the refresh delay from its default of one second. In `-l` (logging) mode `top` prints that many samples and exits. Take two and read the second: the first sample has no earlier reading to compute CPU percentages against.
+
+These flags work on macOS 27.2. The `top` man page lists sort keys such as `cpu`, `mem`, `threads`, `ports` and `csw`, but nothing for GPU, power or temperature. For those you need one of the tools below, or Activity Monitor (the [Activity Monitor guide](/blog/activity-monitor-alternative) covers its steps).
+
+## Does htop work on Apple Silicon Macs?
+
+htop is maintained at [htop-dev/htop](https://github.com/htop-dev/htop) and its site lists macOS among the supported systems. [Homebrew's htop formula](https://formulae.brew.sh/formula/htop) currently ships version 3.5.3 under GPL-2.0-or-later, with bottles for arm64 macOS.
+
+```sh title="Install and run htop"
+brew install htop
+sudo htop
+```
+
+The sudo is the first thing to know. Homebrew's own caveat reads: "htop requires root privileges to correctly display all running processes." Without it, htop may not display every process. Running it as root also means you are trusting the program with root for as long as it runs.
+
+The second thing is scope. htop shows processes, per-core CPU bars, memory and swap, load average and uptime, and its man page describes killing and renicing processes from the list. Its README and man page document no GPU meter, no power draw and no temperatures, which are the readings an Apple Silicon Mac makes interesting. That is what the project documents, so a missing meter here means undocumented, not proven impossible.
+
+## Is btop a better htop for Mac?
+
+[btop](https://github.com/aristocratos/btop) is the more complete terminal dashboard, and its README lists macOS support. It is Apache-2.0 licensed, and Homebrew's formula (`brew install btop`) is at 1.4.8. Its README lists mouse support, process filtering, a tree view, sending signals, disk I/O, network graphs and a battery meter.
+
+The README also says GPU monitoring works "on macOS with Apple Silicon GPUs", and that it needs a binary built with GPU support. Whether Homebrew's build includes it isn't documented, so press the `5` key in btop and see whether a GPU box appears before counting on it.
+
+Pick btop over htop when you want graphs and a single screen for CPU, memory, disks and network. Pick htop when you want the plainest process list, or when the same tool needs to run over SSH on Linux servers too, where both work.
+
+## What is mactop, and does it need sudo?
+
+[mactop](https://github.com/metaspartan/mactop) is a terminal monitor written for Apple Silicon only, and it is the one to install if you want the chip's own readings in the terminal. Its README lists CPU and GPU usage, efficiency and performance cores, Neural Engine, DRAM bandwidth, power in watts, temperatures, fans and thermal state, and "Proportional per process GPU usage (experimental)". It is MIT licensed, and Homebrew has it as `brew install mactop`, currently version 2.1.6.
+
+The README says mactop "does not require sudo" for core functionality. Only its optional fan control writes to the SMC and needs root. The older `context-labs/mactop` repository now points to `metaspartan/mactop`, so use the second link when you look for docs. It lists macOS 12.3 or newer, which is a wider range than StatGlass supports.
+
+For scripts it has a headless mode that prints JSON, plus an optional Prometheus endpoint:
+
+```sh title="mactop in a script"
+mactop --headless --count 1 --pretty
+```
+
+## Which tool shows what?
+
+Every row below comes from the project's own README, formula page or man page, not a benchmark, and "not documented" means I found no mention, not that it cannot be done.
+
+| Tool      | Install                            | Per-process list                                     | GPU                           | Power and temperatures   | Keeps history |
+| --------- | ---------------------------------- | ---------------------------------------------------- | ----------------------------- | ------------------------ | ------------- |
+| `top`     | Built in                           | Yes, sortable                                        | Not documented                | Not documented           | No            |
+| htop      | `brew install htop`, run with sudo | Yes, with kill and renice                            | Not documented                | Not documented           | No            |
+| btop      | `brew install btop`                | Yes, with filter and tree                            | Per README, needs a GPU build | Not documented for macOS | No            |
+| mactop    | `brew install mactop`              | Yes, GPU per process experimental                    | Yes                           | Yes                      | No            |
+| StatGlass | DMG from GitHub Releases           | Yes, with CPU, memory, disk, network and GPU columns | Yes                           | Yes                      | Up to 30 days |
+
+## Where does StatGlass fit next to these?
+
+[StatGlass](https://github.com/steamfield/statglass) is a free, open-source (Apache-2.0) menu bar monitor with a dashboard window. It is the only entry in the table that keeps history. It runs on M1 or newer Macs with macOS 26 or newer, so an Intel Mac or an older macOS rules it out, and htop or `top` is your answer there. It has no fan control and does not live in a terminal. You open its popover or dashboard for the live view, and its [metrics page](/docs/metrics) lists what each module shows.
+
+It is not a replacement for htop's keyboard workflow. Its CLI is read-only: it can't kill a process or change a setting, so when something needs to die you still do that in htop, `kill` or Activity Monitor.
+
+What the CLI adds is a way to ask the running app questions from a script or an agent. After you enable it in Settings under Command line and install the `statglass` command, these work:
+
+```sh title="Read-only StatGlass CLI"
+statglass hosts
+statglass now
+statglass top --since 1h --by cpu --limit 5
+statglass events --since 6h --summary
+statglass history 'cpu.total' --since 3h --points 12
+statglass now --all --json
+```
+
+`now` prints the newest reading for each module, with the age of the frame. A trimmed example from a real run:
+
+```text title="statglass now (trimmed, host name changed)"
+Work Mac at 11:35:40 (1.3s old)
+cpu
+  cpu.total  10.9%
+gpu
+  gpu.util  17.0%
+memory
+  mem.used  35.8 GB
+  mem.pressure  19.0%
+power
+  power.system  23.4 W
+sensors
+  thermal.hottest  51.9 °C
+```
+
+`top` here ranks apps over a time range rather than printing a live list, and `--json` returns one object per command, with `statglass schema now` describing its fields. The [AI agent metrics guide](/blog/ai-agent-mac-system-metrics) walks through setup, exit codes and the bundled agent skill.
+
+## What can't a terminal monitor tell me?
+
+A terminal monitor can't tell you what happened while it wasn't open. Run `top -o cpu` at 4pm and you see 4pm. If your Mac was crawling at 3pm during a build that has since finished, the process is gone and nothing recorded it.
+
+You can work around this by logging `top` output to a file from a loop or a launchd job. That works, but you have to set it up before the slowdown, decide what to keep, and parse the text yourself afterward.
+
+StatGlass records by default while it runs. Its Timeline lines modules up on one time axis, marks events such as fans ramping or a process pinning the CPU, and lets you select an interval to see which apps were busiest in it. History reaches back up to 30 days depending on the storage limit, with older readings kept at coarser resolution. Sleep and time with the app closed show as gaps, not zeros. The [history and storage guide](/docs/history) has the retention details.
+
+The demo below opens on seven days of sample data. Drag across a busy stretch in one of the lanes, then scroll down to the app usage table.
+
+<ArticleDemo
+  client:visible
+  route="/dashboard/timeline"
+  params={{ chart_window: "7d" }}
+  title="StatGlass Timeline, last 7 days"
+  caption="Live demo on sample data: a week of history. Drag across a lane to zoom in and see which apps were busy."
+/>
+
+The same history is why the CLI answers "what happened at 3pm?" with `statglass events` and `statglass top`, which accept a `--from` and `--to` range, where htop can only answer "what is happening now?". StatGlass can also read other Macs and Linux hosts over SSH, as described in [the remote Macs guide](/docs/remote-macs). htop does the same job on a Linux box if you already have a shell on it, which is often all you need.
+
+## Which one should I install?
+
+Use `top -o cpu` first, since it is already there. Add btop for graphs, or htop if you want process control from the keyboard and don't mind `sudo`. Add mactop if you want Apple Silicon power, GPU and temperature readings in the terminal without the GUI.
+
+Install StatGlass when you also want the record: it keeps history between your terminal sessions and gives scripts and agents something to query afterward. It requires an Apple Silicon Mac on macOS 26 or newer. [Download the DMG from GitHub Releases](https://github.com/steamfield/statglass/releases/latest/download/StatGlass.dmg), or follow the [install guide](/docs/install) to build from source.
