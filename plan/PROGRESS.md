@@ -143,6 +143,10 @@ Overhauled remote-host disconnect and error states across the dashboard, sidebar
 - **Verified**: `cargo test -p statglass-remote -p statglass`, `make rust-check`, `make architecture-check`, `make bindings-check`, `bun run check`, Playwright E2E (`remote-recovery`, `remote-hosts`, `hosts-dashboard`, `csp`, `gallery`), `make e2e-perf`, and visual screenshot review in light and dark themes.
 - **Open**: Native macOS QA against an offline Tailscale host in `tauri dev`.
 
+## Six search-intent articles on the blog (2026-12-03)
+
+The blog gained six articles aimed at people searching for alternatives and equivalents: Stats alternative, free Mac system monitor, MenuMeters alternative, TG Pro alternative (free), htop for Mac, and Task Manager for Mac. Competitor facts (license, supported macOS, status, price) were checked against each project's own page on 2026-12-03, and each article states StatGlass's limits (Apple Silicon, macOS 26+, no fan control, DMG only) near the top. Performance figures come only from `plan/competitor-benchmarks.md` with its caveats. The site build, `astro check`, Prettier and all 230 site tests pass.
+
 ## Five new monitoring guides on the StatGlass blog (2026-11-13)
 
 The site now has 20 articles. The five additions cover Mac sleep requests, disk writes by process, Time Machine local snapshots, MacBook charging limits, and Linux load averages. Each links to the relevant Apple or Linux documentation.

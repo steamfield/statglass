@@ -1,0 +1,81 @@
+---
+title: "Free Mac system monitor: which one fits"
+headline: The best free system monitor for Mac, picked by what you need
+description: "A free Mac system monitor for each need: Activity Monitor, Stats, mactop, btop and StatGlass compared on license, support and what each can't do."
+published: 2026-12-03
+keyword: free mac system monitor
+feature: menu-bar
+relatedDocs: ["install", "menu-bar-and-windows", "history", "metrics"]
+---
+
+The best free Mac system monitor depends on what you want to see and when. Activity Monitor is already on your Mac and answers "what is busy right now." [Stats](https://github.com/exelban/stats) is the pick for live CPU, memory, temperature and network readings in the menu bar on any Mac running macOS 12 or newer. Terminal users get a full-screen dashboard from mactop or btop. StatGlass is the open source option for recorded history and per-app attribution, but it needs an Apple Silicon Mac (M1 or newer) on macOS 26 or newer.
+
+## Which free Mac system monitor should I pick?
+
+Match your situation to the first line that fits:
+
+- Something is slow right now and you want no install: Activity Monitor.
+- You want numbers in the menu bar and your Mac is too old for StatGlass: Stats.
+- You live in the terminal: mactop (Apple Silicon only) or btop.
+- You want to look back at yesterday's slowdown, or watch a remote Mac or Linux server: StatGlass.
+
+I checked each project's own page on 2026-12-03 for license, supported systems and recent activity. Where a page didn't say, the section says so instead of guessing.
+
+## How do the free options compare?
+
+| Tool             | Cost and license | Apple Silicon                           | macOS                            | Where it shows up            | Saved history                      |
+| ---------------- | ---------------- | --------------------------------------- | -------------------------------- | ---------------------------- | ---------------------------------- |
+| Activity Monitor | Built in         | Yes                                     | Ships with macOS                 | Window, Dock icon            | No                                 |
+| Stats            | Free, MIT        | README references Apple Silicon sensors | 12 and newer                     | Menu bar                     | README doesn't describe it         |
+| mactop           | Free, MIT        | Required                                | 12.3 and newer                   | Terminal                     | Session charts; can export samples |
+| btop             | Free, Apache-2.0 | ARM64 binaries listed                   | README lists support since 1.1.0 | Terminal                     | No                                 |
+| StatGlass        | Free, Apache-2.0 | Required                                | 26 and newer                     | Menu bar, popover, dashboard | Up to 30 days                      |
+
+## Is Activity Monitor enough?
+
+Activity Monitor is enough for a problem that is happening while you watch. Apple's guide lists CPU, GPU, memory, energy, disk and network activity, plus quitting processes and running diagnostics. The same guide's list has no temperature readout, so it won't tell you how hot the chip is.
+
+To find what is busy:
+
+1. Press Command-Space, type `Activity Monitor` and press Return.
+2. Click CPU, then click the % CPU heading until the largest values are on top.
+3. Click Memory and look at the Memory Pressure graph. Green is fine; yellow or red means memory demand is a suspect.
+4. Choose View > Dock Icon > Show CPU Usage if you want a small live graph in the Dock.
+
+It can't tell you about the last hour, only the current one. The [Activity Monitor alternative guide](/blog/activity-monitor-alternative) covers that gap.
+
+## Should I use Stats?
+
+Stats is the most flexible free menu bar monitor, and the right default for most people with a Mac that StatGlass doesn't support, such as one stuck on an older macOS. Its [repository](https://github.com/exelban/stats) lists modules for CPU, GPU, memory, disk, network, battery and sensors (temperature, voltage and power), and supports macOS 12 and newer. It is MIT licensed, installs by DMG or `brew install stats`, and had a release (v3.1.2) on 2026-11-29, so it is actively maintained.
+
+Its README has a Tahoe note worth knowing: macOS 26 added a menu bar permission under System Settings > Menu Bar, and if Stats runs but shows no icons, that switch is the likely cause. The README also says new chips change the sensor keys, so temperature readings on a brand new Apple Silicon Mac can lag behind. The fan control entry is marked as not maintained.
+
+The README doesn't describe saved history or per-process attribution, so Stats answers "what is happening" and not "what happened." For setup details and a fuller comparison, see the [Stats app alternative guide](/blog/stats-app-alternative-mac).
+
+## Which terminal monitor is best on a Mac?
+
+Use mactop if you have an Apple Silicon Mac and want chip-specific readings. Its [README](https://github.com/metaspartan/mactop) says it is Apple Silicon only, MIT licensed and requires macOS 12.3 or newer. It shows CPU and GPU usage, efficiency and performance core activity, power, CPU and GPU temperatures, memory, network and disk I/O, and a process list. Install it with `brew install mactop`. Core monitoring runs without sudo; only fan control needs it. The README doesn't mention macOS Tahoe, so I can't confirm Tahoe support from the project's page. The most recent release I found was v2.1.6 on 2026-09-30, with commits as recent as 2026-11-30. Per-process GPU usage is marked experimental there.
+
+Use [btop](https://github.com/aristocratos/btop) if you want the same tool on a Mac and a Linux box. It is Apache-2.0, installs with `brew install btop`, and the README lists macOS support since v1.1.0 with release binaries for both Intel and ARM64. Its feature list covers processor, memory, disk, network and process views, GPU monitoring on Apple Silicon, and CPU temperature and wattage. The README doesn't say which of those work on macOS, so check on your Mac before relying on temperature. The latest release is v1.4.8 from 2026-10-25.
+
+Neither keeps a history you can browse later, though mactop can write samples out as JSON or CSV for your own tooling. For a detailed look at htop-style tools on macOS, see [htop for Mac](/blog/htop-for-mac).
+
+## What about MenuMeters?
+
+I left MenuMeters out of the list. The [yujitach fork](https://github.com/yujitach/MenuMeters) is GPL-2.0, and its newest release (2.1.7, 2026-10-28) fixes a crash. Its README describes the fork as being for El Capitan through Big Sur, and the maintainer's release note urges people to switch to Stats as better maintained. I couldn't find a statement of macOS 26 support, so I can't vouch for it on a current Mac.
+
+## When does StatGlass fit?
+
+StatGlass fits when you want the monitor to run for days and answer questions afterward. It is free and [open source under Apache-2.0](https://github.com/steamfield/statglass). It samples the CPU, GPU, memory, power and sensors, network, disk and battery, keeps up to 30 days of history on your Mac, and its Timeline lines resource readings up with which apps were busy. It can also show another Mac or a Linux host over SSH. The [history guide](/docs/history) explains how the data ages: 10-second buckets for 24 hours, one-minute buckets through 7 days, then 15-minute buckets through 30 days.
+
+It has real limits. It supports Apple Silicon Macs on macOS 26 or newer only, with no Intel support. There is no fan control, no weather, no desktop widgets yet and no custom alert editor. It ships as a DMG from GitHub Releases, not through Homebrew or the Mac App Store. History only exists for the time the app was running, and sleep or time with the app closed shows as gaps.
+
+On cost, the project's own benchmark measured 0.67% CPU and 105 MB of memory for StatGlass in menu bar mode, against 4.1% and 149 MB for Stats 3.0.20 at default settings. Those are single runs on an M3 Max on macOS 27, with other builds running and Stats on its own default modules, so treat them as one data point and not a ranking. With a StatGlass window open the project documents 6 to 10% of one core.
+
+## Where can I read temperature?
+
+Activity Monitor doesn't show temperature. Stats, mactop and StatGlass all list temperature or sensor readings on Apple Silicon; btop's page doesn't say. If that is your main reason for installing something, the [Mac temperature guide](/blog/check-mac-temperature) walks through what the numbers mean.
+
+## How do I install StatGlass?
+
+StatGlass is a free DMG from [GitHub Releases](https://github.com/steamfield/statglass), and it needs an Apple Silicon Mac running macOS 26 or newer. Open the DMG, drag StatGlass into Applications and launch it. The [installation guide](/docs/install) covers signing, updates and building from source, and the [menu bar and windows guide](/docs/menu-bar-and-windows) shows what each view does.
