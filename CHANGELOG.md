@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.16.2](https://github.com/steamfield/statglass/compare/v0.16.1...v0.16.2) - 2026-12-09
+
+### Changed
+
+- Host cards lead with a full-width CPU chart, show memory as an `InlineBar` meter row,
+  and list LAN and Tailscale addresses as copyable values (`useAddressesFor`).
+- The Linux agent units set `MemoryHigh=256M` and `MemoryMax=512M` (D-116 amendment).
+
+### Fixed
+
+- A tick stall with no sleep event is a `stalled` gap (`GapReason::Stalled`), not
+  `sleep`; Linux agents recorded every stall as sleep (#16).
+- The Linux processes collector names a process with a rewritten title by its program
+  up to the first space, so Chrome renderers no longer produce multi-kilobyte app
+  identities that failed usage writes (#16).
+
 ## [0.16.1](https://github.com/steamfield/statglass/compare/v0.16.0...v0.16.1) - 2026-11-26
 
 ### Added
