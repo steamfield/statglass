@@ -1158,6 +1158,13 @@ Status values: Not started, In progress, Blocked (say on what), Done (with the v
 
 ## Log
 
+### 2026-12-09 (Linux agent stalls, issue #16; CPU-first host cards)
+
+- Root cause of the "sleep" gaps on always-on Linux servers: the agent's cgroup sat above its 128M `MemoryHigh` with swap off, so the kernel throttled it (`memory.pressure` full about 90%) and the tick loop stopped for 10 s to 22 min; it was OOM-killed at 256M four times in a day on prod. The engine wrote each stall as `sleep` because Linux has no sleep events. Fixes: `GapReason::Stalled` for a stall without a sleep event; units at 256M high / 512M max (D-116 amendment); Linux process names end at the first space, so Chrome renderers no longer make multi-kilobyte app identities that failed usage writes (1,473 a day on prod).
+- Measured on prod with a counting allocator and a held detail viewer: live Rust heap 5 to 15 MB, saw-toothing with usage commits; musl RSS above it drifted from 22 to 40 MB over 30 minutes; mimalloc started at 45 to 50 MB, so the allocator stays. A dhat profile put the peak in durable usage buckets. The fixed agent on prod ran with no stalls, no throttling events and no failed usage writes (numbers in the 0.16.2 release record).
+- Host cards: full-width CPU chart, memory as an `InlineBar` row, copyable LAN and Tailscale rows (the Tailscale row shows the saved config value; `HostAddressesInfo` has no Tailscale address yet).
+- Open: no Linux sleep source yet (logind `PrepareForSleep`), so a real Linux suspend is also recorded as `stalled`.
+
 ### 2026-10-25 (Landing closeout and agent operations post-mortem)
 
 - The history/remote source at `8cab4af` passed [exact-revision CI](https://github.com/tryopendata/kelvo/actions/runs/40160372209): all required jobs, 1,279 frontend tests, 432 functional browser cases per hosted platform and 13 production performance cases. Final bundle and Linux detail-hour/scan checks passed; task-owned cleanup completed. Native click-through/reboot and existing dependency advisories remain explicit follow-ups in the [landing record](history-remote-landing.md).
