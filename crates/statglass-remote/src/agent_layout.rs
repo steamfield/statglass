@@ -153,10 +153,13 @@ impl AgentLayout {
     ///
     /// The cgroup is charged for the page cache and dentries the agent's reads pull in,
     /// and a space scan of `/` pulls in close to 1 GB of them. `MemoryHigh` reclaims that
-    /// cache while leaving headroom for the warmed history rings and scan report: 96M
-    /// caused sustained reclaim stalls once anonymous memory reached that threshold.
-    /// `MemorySwapMax=0` keeps reclaim from swapping out the agent's own pages instead.
-    /// `MemoryMax` is the backstop for a leak. See D-116 for measured working sets.
+    /// cache while leaving headroom for the warmed history rings and scan report. Above
+    /// it the kernel throttles the agent until reclaim catches up, and with no swap it
+    /// cannot reclaim anonymous memory, so a working set past `MemoryHigh` stalls the
+    /// tick loop for seconds to minutes: 96M did on the M1 server, and 128M did on an
+    /// 18-core host with 54 containers (issue #16). `MemorySwapMax=0` keeps reclaim from
+    /// swapping out the agent's own pages instead. `MemoryMax` is the backstop for a
+    /// leak. See D-116 for measured working sets.
     pub fn unit_text(self, paths: &AgentPaths) -> String {
         let exec = unit_quote(&paths.binary.to_string_lossy());
         let data = unit_quote(&paths.data_dir.to_string_lossy());
@@ -211,8 +214,8 @@ impl AgentLayout {
             "Nice=10",
             "IOSchedulingClass=best-effort",
             "IOSchedulingPriority=7",
-            "MemoryHigh=128M",
-            "MemoryMax=256M",
+            "MemoryHigh=256M",
+            "MemoryMax=512M",
             "MemorySwapMax=0",
         ];
         if self == Self::System {
@@ -405,7 +408,7 @@ mod tests {
             "[Unit]\nDescription=StatGlass agent\nStartLimitIntervalSec=0\n\
              Requires=statglass-agent-recovery.service\nAfter=statglass-agent-recovery.service\n\n[Service]\n\
              NoNewPrivileges=yes\nNice=10\nIOSchedulingClass=best-effort\nIOSchedulingPriority=7\n\
-             MemoryHigh=128M\nMemoryMax=256M\nMemorySwapMax=0\n\
+             MemoryHigh=256M\nMemoryMax=512M\nMemorySwapMax=0\n\
              ProtectSystem=strict\nProtectHome=read-only\nPrivateTmp=yes\n\
              ExecStart=/usr/local/bin/statglass-agent run --system\n\
              StateDirectory=statglass-agent\nRuntimeDirectory=statglass-agent\nRuntimeDirectoryMode=0700\n\
@@ -438,7 +441,7 @@ mod tests {
         assert!(text.contains("WantedBy=default.target"));
         assert!(
             text.contains("NoNewPrivileges=yes")
-                && text.contains("MemoryHigh=128M\nMemoryMax=256M\nMemorySwapMax=0\n")
+                && text.contains("MemoryHigh=256M\nMemoryMax=512M\nMemorySwapMax=0\n")
         );
         for root_only in [
             "ProtectSystem",
