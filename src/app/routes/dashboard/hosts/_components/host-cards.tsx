@@ -54,7 +54,6 @@ export const RemoteHostCard = memo(function RemoteHostCard({
           model={model}
           remote={remote}
           history={history}
-          memoryTotal={host?.info.mem_total_bytes ?? 0}
           origin={origin}
           onShow={show}
           onSelect={select}
@@ -130,7 +129,6 @@ function LocalCardData({
       <HostCard
         model={model}
         history={history}
-        memoryTotal={host.info.mem_total_bytes}
         origin={origin}
         local
         onSelect={select}
