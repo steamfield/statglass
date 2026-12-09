@@ -16,8 +16,10 @@ use crate::bus::{BusMsg, FrameLayout, LiveFrame};
 use crate::usage::USAGE_BUCKET_MS;
 
 /// Ticks of continuous time without a tick, and without a sleep event, after which the
-/// engine records the hole as a `sleep` gap (the process was suspended, or a sleep
-/// notification was missed). Fewer missing ticks are just skipped ticks.
+/// engine records the hole as a `stalled` gap. The host was awake (a sleep would have
+/// sent an event on macOS; Linux has no sleep source) and the process was not scheduled:
+/// cgroup memory or CPU throttling, a stopped process, a blocked thread. Fewer missing
+/// ticks are just skipped ticks.
 const STALL_TICKS: i64 = 5;
 
 /// A wall clock that moved this many base ticks more (or less) than the continuous
@@ -68,7 +70,7 @@ impl Engine {
     }
 
     /// Checks the time since the last tick: a wall-clock step, or a stall with no sleep
-    /// event, which gets a `sleep` gap.
+    /// event, which gets a `stalled` gap.
     fn check_clock(&mut self, t: Tick) {
         let ts = t.wall_ms;
         if let Some(prev) = self.last_tick {
@@ -83,7 +85,7 @@ impl Engine {
                 // No tick and no sleep event for several intervals: nothing was measured.
                 let start = prev.wall_ms + interval;
                 if start < ts {
-                    match Gap::host(start, Some(ts), GapReason::Sleep) {
+                    match Gap::host(start, Some(ts), GapReason::Stalled) {
                         Ok(gap) => self.write_gap(gap),
                         Err(e) => tracing::warn!("stall gap rejected: {e}"),
                     }

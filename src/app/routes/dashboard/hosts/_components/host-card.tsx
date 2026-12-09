@@ -12,10 +12,12 @@ import type { Corner } from "~/widgets/lib/accent";
 import { StatList } from "~/widgets/stat-list";
 import type { HostCardModel } from "../_lib/host-card-model";
 import { HostCardActions } from "./host-card-actions";
+import { HostCardAddresses } from "./host-card-addresses";
 import { HostCardReconnect } from "./host-card-reconnect";
 import { HostCardRr } from "./host-card-rr";
 import { HostCardStatus } from "./host-card-status";
 import { HostCardVersion } from "./host-card-version";
+import { HostMemoryMeter } from "./host-memory-meter";
 import { HostMetricLane } from "./host-metric-lane";
 
 export const HostCard = memo(function HostCard({
@@ -23,7 +25,6 @@ export const HostCard = memo(function HostCard({
   local = false,
   remote,
   history,
-  memoryTotal,
   origin,
   onShow,
   onSelect,
@@ -33,7 +34,6 @@ export const HostCard = memo(function HostCard({
   local?: boolean;
   remote?: RemoteHostRecord;
   history: ReturnType<typeof useHostRecentHistory>["history"];
-  memoryTotal: number;
   origin: Corner;
   onShow: () => void;
   onSelect: () => void;
@@ -98,8 +98,8 @@ export const HostCard = memo(function HostCard({
             local={local}
             cpu={model.cpu}
             memory={model.memory}
+            memoryFraction={model.memoryFraction}
             history={history}
-            memoryTotal={memoryTotal}
           />
           <div className="grid @min-[408px]:grid-cols-4 grid-cols-2 gap-3 [&>dl]:contents">
             <StatList
@@ -120,6 +120,11 @@ export const HostCard = memo(function HostCard({
         </InlineMessage>
       )}
       <dl className="grid grid-cols-[72px_minmax(0,1fr)] gap-x-3 gap-y-2 border-border-subtle border-t pt-3 font-normal text-small">
+        <HostCardAddresses
+          hostId={model.id}
+          tailscale={remote?.config.tailscale ?? null}
+          shown={model.isLive && !model.reconnect}
+        />
         <dt className="text-muted-foreground">System</dt>
         <dd className="min-w-0">
           <TruncatedText
@@ -142,24 +147,24 @@ export const HostCard = memo(function HostCard({
   );
 });
 
+/** CPU leads at full width; memory is one compact meter row beneath it. */
 const MetricLanes = memo(function MetricLanes({
   local,
   cpu,
   memory,
+  memoryFraction,
   history,
-  memoryTotal,
 }: {
   cpu: string;
   memory: string;
+  memoryFraction: number | null;
   local: boolean;
   history: ReturnType<typeof useHostRecentHistory>["history"];
-  memoryTotal: number;
 }) {
   return (
-    <div className="grid grid-cols-2 gap-5">
+    <div className="flex flex-col gap-3.5">
       <HostMetricLane
         local={local}
-        label="CPU"
         value={cpu}
         values={history?.values["cpu.total"] ?? []}
         endMs={history?.endMs ?? 0}
@@ -167,16 +172,7 @@ const MetricLanes = memo(function MetricLanes({
         yMax={100}
         gaps={history?.cpuGaps ?? []}
       />
-      <HostMetricLane
-        local={local}
-        label="Memory"
-        value={memory}
-        values={history?.values["mem.used"] ?? []}
-        endMs={history?.endMs ?? 0}
-        intervalMs={history?.bucketMs ?? 10000}
-        yMax={memoryTotal}
-        gaps={history?.memoryGaps ?? []}
-      />
+      <HostMemoryMeter local={local} value={memory} fraction={memoryFraction} />
     </div>
   );
 });

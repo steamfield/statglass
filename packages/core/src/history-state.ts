@@ -71,6 +71,8 @@ export function gapLabel(gap: Gap, style: GapLabelStyle = "clock"): string {
       return "Clock changed";
     case "write_failed":
       return "History write failed";
+    case "stalled":
+      return "Sampling stalled";
     case "truncated":
       return "History pruned";
     case "source_offline":

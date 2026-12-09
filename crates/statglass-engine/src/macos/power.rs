@@ -118,7 +118,9 @@ impl SystemPower {
             )
         };
         let Some(registration) = registration else {
-            tracing::warn!("IORegisterForSystemPower failed; sleep gaps rely on stall detection");
+            tracing::warn!(
+                "IORegisterForSystemPower failed; sleeps will be recorded as stalled gaps"
+            );
             return None;
         };
         // Stored before any message can arrive: delivery starts below.

@@ -1417,6 +1417,13 @@ export type GapReason =
  */
 "write_failed" |
 /**
+ *  The engine's ticks stopped for several intervals with no sleep event: the process
+ *  was not scheduled (memory or CPU throttling, a stopped process, a blocked thread)
+ *  while the host stayed awake. Hosts with no sleep notifications (Linux) can only
+ *  record this, never `sleep`, for a hole the engine finds after the fact.
+ */
+"stalled" |
+/**
  *  A reason this build does not know, from a newer peer or a newer build's database
  *  (D-040). Still a gap: charts draw it as a generic gap band. Not in
  *  [`GapReason::ALL`]; stored as `"unknown"`.

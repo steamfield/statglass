@@ -3774,6 +3774,23 @@ ring's 64 MiB cap stays: it still has to hold an unpersisted hour for 128 contai
 `tests/memory_gates.rs` gates the retained heap of that churn at 1 s ticks
 (`engine.memory`).
 
+Limits raised (amended 2026-12-09, issue #16): both units now set `MemoryHigh=256M`
+and `MemoryMax=512M`, still with `MemorySwapMax=0`. On an 18-core Ubuntu server with
+54 containers the agent sat above 128M with 205 MB anonymous memory, `memory.pressure`
+full at about 90% and no file cache left: the kernel throttled it, and its tick loop
+stopped for 10 s to 22 minutes at a time (2,548 stalls in six days, each written as a
+`sleep` gap, now `stalled`). It was OOM-killed at 256M four times in a day. Lifting the
+limit at runtime ended the stalls at once. A counting allocator on that host measured a
+live Rust heap of 5 to 15 MB with a viewer attached, saw-toothing with each usage
+commit; RSS above it is musl's allocator holding freed memory, which drifted from 22 to
+40 MB over 30 minutes and slowed (mimalloc started higher, at 45 to 50 MB, so the
+allocator stays). Chrome renderers on that host made it worse: their rewritten titles
+became multi-kilobyte process names and app identities, which the store rejected
+(1,473 failed usage writes a day), so those buckets stayed in memory for the full 15
+minutes. The collector now ends such a name at its first space. `MemoryHigh` still
+exists to reclaim page cache from space scans; 256M leaves the working set room on
+large hosts, and 512M remains a leak backstop.
+
 Two container models coexist: the local Docker page keeps its own clock and history
 (D-103); a Linux host's Containers page reads `cgroup.*` series. Converging them is a
 later decision.
