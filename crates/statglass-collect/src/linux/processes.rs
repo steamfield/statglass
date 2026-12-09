@@ -45,6 +45,8 @@ use crate::{
 
 /// The kernel's `TASK_COMM_LEN` minus the NUL: a `comm` this long may be cut short.
 const COMM_MAX: usize = 15;
+/// The longest file name Linux allows; an argv0 base longer than this is not a path.
+const NAME_MAX: usize = 255;
 
 /// The `stat` fields a row needs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,9 +105,14 @@ fn parse_euid(status: &str) -> Option<u32> {
 fn display_name(comm: &str, cmdline: &[u8]) -> String {
     if comm.len() >= COMM_MAX {
         let argv0 = cmdline.split(|&b| b == 0).next().unwrap_or_default();
+        // A process that rewrites its title (Chrome, Electron, nginx workers) puts its
+        // whole command line in argv0, separated by spaces: the name ends at the first
+        // one, or every renderer's name would be kilobytes of flags (issue #16).
+        let argv0 = argv0.split(|&b| b == b' ').next().unwrap_or_default();
         let base = argv0.rsplit(|&b| b == b'/').next().unwrap_or_default();
         if let Ok(base) = std::str::from_utf8(base)
             && base.len() > comm.len()
+            && base.len() <= NAME_MAX
             && base.starts_with(comm)
         {
             return base.to_owned();
@@ -695,6 +702,23 @@ mod tests {
         assert_eq!(display_name("systemd-journal", b""), "systemd-journal");
         // A short comm is never replaced.
         assert_eq!(display_name("sshd", b"/usr/sbin/sshd-session\0"), "sshd");
+    }
+
+    /// Issue #16: a rewritten process title is one argv0 of flags with no NULs, and
+    /// used whole it made multi-kilobyte names the store rejects as app identities.
+    #[test]
+    fn rewritten_title_names_the_program_not_its_flags() {
+        let flags = " --enable-features=X".repeat(100);
+        let title = format!("chrome-headless-shell --type=renderer{flags}\0");
+        assert_eq!(
+            display_name("chrome-headless", title.as_bytes()),
+            "chrome-headless-shell"
+        );
+        let long = format!("/opt/{}\0", "chrome-headless".repeat(20));
+        assert_eq!(
+            display_name("chrome-headless", long.as_bytes()),
+            "chrome-headless"
+        );
     }
 
     /// `app` from `/proc/<pid>/cgroup`: the unit or container, kind-qualified, waiting
