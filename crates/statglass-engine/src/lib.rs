@@ -47,8 +47,8 @@
 //!
 //! # Gaps the engine writes
 //!
-//! `sleep` (WillSleep to DidWake, end measured on the continuous clock; also a stall of
-//! more than 5 ticks with no sleep event), `paused`, and `module_disabled` with its module
+//! `sleep` (WillSleep to DidWake, end measured on the continuous clock), `stalled` (more
+//! than 5 ticks held with no sleep event: the host was awake), `paused`, and `module_disabled` with its module
 //! (Settings has one switch for Power and Sensors, so turning it off writes one gap for
 //! each). Open gaps are closed on shutdown.
 

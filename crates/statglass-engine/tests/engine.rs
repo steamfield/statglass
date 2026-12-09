@@ -364,8 +364,10 @@ fn sleep_inside_a_bucket_does_not_lose_the_first_half() {
     );
 }
 
+/// Issue #16: a hole with no sleep event is a stall of an awake host (Linux has no sleep
+/// source at all), never `sleep`.
 #[test]
-fn a_missed_sleep_event_becomes_a_stall_gap() {
+fn ticks_held_without_a_sleep_event_become_a_stalled_gap() {
     let (collectors, _, _) = cpu_and_loadavg();
     let mut h = Harness::new("stall", collectors, &settings_all_on());
     h.visible();
@@ -374,7 +376,7 @@ fn a_missed_sleep_event_becomes_a_stall_gap() {
     h.ticks(1); // T0 + 63 s
     let g = gaps(&h);
     assert_eq!(g.len(), 1);
-    assert_eq!(g[0].reason, GapReason::Sleep);
+    assert_eq!(g[0].reason, GapReason::Stalled);
     assert_eq!(g[0].start_ms, T0 + 3_000);
     assert_eq!(g[0].end_ms, Some(T0 + 63_000));
 }

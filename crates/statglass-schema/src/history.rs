@@ -278,6 +278,11 @@ pub enum GapReason {
     /// A batch of history failed to commit and its rows were lost. Written over the lost
     /// span by the next successful commit (D-064).
     WriteFailed,
+    /// The engine's ticks stopped for several intervals with no sleep event: the process
+    /// was not scheduled (memory or CPU throttling, a stopped process, a blocked thread)
+    /// while the host stayed awake. Hosts with no sleep notifications (Linux) can only
+    /// record this, never `sleep`, for a hole the engine finds after the fact.
+    Stalled,
     /// A reason this build does not know, from a newer peer or a newer build's database
     /// (D-040). Still a gap: charts draw it as a generic gap band. Not in
     /// [`GapReason::ALL`]; stored as `"unknown"`.
@@ -285,7 +290,7 @@ pub enum GapReason {
 }
 
 impl GapReason {
-    pub const ALL: [GapReason; 8] = [
+    pub const ALL: [GapReason; 9] = [
         GapReason::Sleep,
         GapReason::AppNotRunning,
         GapReason::Paused,
@@ -294,6 +299,7 @@ impl GapReason {
         GapReason::SourceOffline,
         GapReason::ClockChanged,
         GapReason::WriteFailed,
+        GapReason::Stalled,
     ];
 
     /// The text stored in `gaps.reason`.
@@ -307,6 +313,7 @@ impl GapReason {
             GapReason::SourceOffline => "source_offline",
             GapReason::ClockChanged => "clock_changed",
             GapReason::WriteFailed => "write_failed",
+            GapReason::Stalled => "stalled",
             GapReason::Unknown => "unknown",
         }
     }
@@ -481,7 +488,8 @@ mod tests {
                 "truncated",
                 "source_offline",
                 "clock_changed",
-                "write_failed"
+                "write_failed",
+                "stalled"
             ]
         );
         assert_eq!(GapReason::from_stored("lid_closed"), GapReason::Unknown);

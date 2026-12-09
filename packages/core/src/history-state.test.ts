@@ -55,6 +55,7 @@ describe("gapLabel", () => {
     const newer = (reason: string) => gap({ reason: reason as Gap["reason"] });
     expect(gapLabel(newer("clock_changed"))).toBe("Clock changed");
     expect(gapLabel(newer("write_failed"))).toBe("History write failed");
+    expect(gapLabel(newer("stalled"))).toBe("Sampling stalled");
     expect(gapLabel(gap({ reason: "unknown" }))).toBe("No samples");
     expect(gapLabel(newer("from_a_future_build"))).toBe("No samples");
   });

@@ -243,6 +243,7 @@ fn reason(r: &str) -> String {
         "truncated" => "pruned on the host before it synced".to_owned(),
         "clock_changed" => "clock changed".to_owned(),
         "write_failed" => "write failed".to_owned(),
+        "stalled" => "sampling stalled (host awake)".to_owned(),
         other => other.replace('_', " "),
     }
 }
