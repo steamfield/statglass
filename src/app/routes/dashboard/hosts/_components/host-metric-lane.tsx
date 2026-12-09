@@ -11,11 +11,12 @@ import { accentVars } from "~/widgets/lib/accent";
 import { StreamArea } from "~/widgets/stream-area";
 import { WindowTicks } from "~/widgets/window-ticks";
 
-const PLOT_HEIGHT = 48;
+/** CPU is the card's focus: a full-width plot, taller than a half-width lane was. */
+const PLOT_HEIGHT = 72;
 
+/** The card's CPU history: a full-width area chart with the current figure. */
 export const HostMetricLane = memo(function HostMetricLane({
   local = false,
-  label,
   value,
   values,
   endMs,
@@ -24,7 +25,6 @@ export const HostMetricLane = memo(function HostMetricLane({
   gaps,
 }: {
   local?: boolean;
-  label: "CPU" | "Memory";
   value: string;
   values: (number | null)[];
   endMs: number;
@@ -33,34 +33,29 @@ export const HostMetricLane = memo(function HostMetricLane({
   gaps: readonly GapSpan[];
 }) {
   const readingId = useId();
-  const accent = label === "CPU" ? "cpu" : "mem";
   const overlay = useMemo(
     () => <BoundaryDots values={values} yMax={yMax} />,
     [values, yMax]
   );
   return (
-    <div className="flex min-w-0 flex-col gap-1.5" style={accentVars(accent)}>
+    <div className="flex min-w-0 flex-col gap-1.5" style={accentVars("cpu")}>
       <div className="flex items-baseline justify-between gap-2">
         <span className="flex items-center gap-1.5 font-normal text-label text-muted-foreground">
           <Swatch step={1} size={8} />
-          {label}
+          CPU
         </span>
         {local ? (
-          label === "CPU" ? (
-            <LocalCpuFigure id={readingId} />
-          ) : (
-            <LocalMemoryFigure id={readingId} value={value} />
-          )
+          <LocalCpuFigure id={readingId} />
         ) : (
-          <MetricFigure id={readingId} label={label} value={value} />
+          <MetricFigure id={readingId} label="CPU" value={value} />
         )}
       </div>
       <StreamArea
-        series={[{ key: label, values, step: 1 }]}
+        series={[{ key: "CPU", values, step: 1 }]}
         tEndMs={endMs}
         intervalMs={intervalMs}
         yMax={yMax}
-        accent={accent}
+        accent="cpu"
         height={PLOT_HEIGHT}
         gridlines={[yMax / 2]}
         gaps={gaps}
@@ -77,14 +72,6 @@ function LocalCpuFigure({ id }: { id: string }) {
     state.stale ? null : held(state, "cpu.total")
   );
   return <MetricFigure id={id} label="CPU" value={formatPercent(cpu)} />;
-}
-
-function LocalMemoryFigure({ id, value }: { id: string; value: string }) {
-  // Memory uses Rust's percentage; bytes are not a substitute for that fact.
-  const stale = useHost((state) => state.stale);
-  return (
-    <MetricFigure id={id} label="Memory" value={stale ? MISSING : value} />
-  );
 }
 
 /** Keep the accessible current figure steady within each ten-second bucket. */

@@ -470,7 +470,7 @@ describe("remote Mac recovery workflows", () => {
     );
     expect(hostRow().getByText("Offline")).toBeInTheDocument();
     fireEvent.click(hostRow().getByRole("button", { name: "Retry now" }));
-    await screen.findByText("LAN");
+    await waitFor(() => expect(hostRow().getByText("18%")).toBeInTheDocument());
     expect(hostRow().getByText("18%")).toBeInTheDocument();
     expect(hostRow().getByText("42%")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();

@@ -1,4 +1,4 @@
-import type { HostAddressesInfo } from "@core/generated/types";
+import type { HostAddressesInfo, HostId } from "@core/generated/types";
 import { hostKeys } from "@core/query-keys";
 import { CommandFailure } from "@core/transport";
 import { focusManager, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,10 +19,21 @@ type AddressRead = {
   pendingReads: number;
 };
 
-/** Reads addresses while a surface that shows them is visible. */
+/** Reads the current host's addresses while a surface that shows them is visible. */
 export function useAddresses(primary: string | null, shown = true) {
+  return useAddressesFor(useHostId(), primary, shown);
+}
+
+/**
+ * Reads one host's addresses without needing it to be the current host, so a
+ * card for any host shares the cache and cadence of the current-host readers.
+ */
+export function useAddressesFor(
+  hostId: HostId,
+  primary: string | null,
+  shown = true
+) {
   const transport = useTransport();
-  const hostId = useHostId();
   const client = useQueryClient();
   const key = hostKeys.addresses(hostId);
   const addresses = useQuery({

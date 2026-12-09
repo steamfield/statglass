@@ -17,7 +17,6 @@ it.each([
   ({ values, dots }) => {
     const view = render(
       <HostMetricLane
-        label="CPU"
         value="—"
         values={values}
         endMs={600000}
@@ -36,7 +35,6 @@ it("names the current reading without announcing each intervening tick", () => {
   const clock = vi.spyOn(Date, "now").mockReturnValue(0);
   const lane = (value: string) => (
     <HostMetricLane
-      label="CPU"
       value={value}
       values={[10, 18]}
       endMs={600000}
@@ -80,7 +78,6 @@ it("flushes a pending missing reading at the next bucket without further ticks",
   vi.setSystemTime(0);
   const lane = (value: string) => (
     <HostMetricLane
-      label="CPU"
       value={value}
       values={[18]}
       endMs={0}

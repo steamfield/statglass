@@ -37,6 +37,8 @@ export interface HostCardModel {
   system: string;
   cpu: string;
   memory: string;
+  /** Memory used as a fraction of the total, for the meter; null when unread. */
+  memoryFraction: number | null;
   diskWarning: string | null;
   rr: {
     command: string | null;
@@ -120,6 +122,10 @@ function reconnectPanel(
     routes: view.routeText,
     facts: reconnectFacts(remote),
   };
+}
+
+function percentFraction(percent: number | null | undefined): number | null {
+  return percent == null ? null : percent / 100;
 }
 
 function system(host: HostRecord | undefined): string {
@@ -379,6 +385,9 @@ export function remoteHostCardModel(
     memory: formatPercent(
       state.isLive ? remote.status.vitals.memory_pct : null
     ),
+    memoryFraction: percentFraction(
+      state.isLive ? remote.status.vitals.memory_pct : null
+    ),
     ...readings(remote.status.vitals, state.isLive),
   };
 }
@@ -407,6 +416,7 @@ export function localHostCardModel(
     version: localVersionState(version, target),
     cpu: MISSING,
     memory: formatPercent(vitals?.memory_pct),
+    memoryFraction: percentFraction(vitals?.memory_pct),
     ...readings(vitals, true),
   };
 }
