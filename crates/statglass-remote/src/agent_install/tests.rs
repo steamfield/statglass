@@ -153,6 +153,17 @@ impl Drop for Shell {
 
 impl Shell {
     fn local() -> Self {
+        // The probe picks the layout from the login's uid, so as root these scripts
+        // target the real system agent (/usr/local/bin, /var/lib, /etc/systemd), not
+        // the temp dir. A root run on a dev host replaced its agent with the fake one.
+        let uid = std::process::Command::new("id").arg("-u").output().unwrap();
+        assert_ne!(
+            String::from_utf8_lossy(&uid.stdout).trim(),
+            "0",
+            "the local agent-install tests must not run as root: they would install over \
+             this host's real agent. Run them as a normal user; the root layout is covered \
+             in Docker (make remote-scripts-test)."
+        );
         let dir = tempfile::tempdir().unwrap();
         let base = dir.path().canonicalize().unwrap();
         let shell = Self {
