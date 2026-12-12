@@ -454,7 +454,7 @@ test("Network keeps visible history while the live readings reconnect", async ()
 });
 
 test("Network reports busy history after bounded retry and offers a working Retry", async () => {
-  const transport = createMockTransport({ autoTick: false });
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
   const read = jest.spyOn(transport, "hostHistory");
   for (let attempt = 0; attempt < 3; attempt++)
     transport.failNext("hostHistory", {

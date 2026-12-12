@@ -98,7 +98,6 @@ export function NetworkHistoryChart({
   range,
   nowMs,
   loading,
-  hasSamples,
   gaps,
   events,
 }: {
@@ -106,7 +105,6 @@ export function NetworkHistoryChart({
   range: HistoryRange;
   nowMs: number;
   loading: boolean;
-  hasSamples: boolean;
   gaps: readonly Gap[];
   events: readonly Event[];
 }) {
@@ -117,6 +115,7 @@ export function NetworkHistoryChart({
   const up = grid?.values[upKey] ?? NO_VALUES;
   const down = grid?.values[downKey] ?? NO_VALUES;
   const count = Math.max(up.length, down.length);
+  const hasSamples = [...up, ...down].some((value) => value !== null);
   const intervalMs = grid?.bucketMs ?? span;
   const firstMs = grid ? grid.endMs - (count - 1) * intervalMs : fromMs;
   const times = useMemo(

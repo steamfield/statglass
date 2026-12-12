@@ -6,7 +6,6 @@ import { networkSubtitle } from "@core/network-lines";
 import { FULL_TABLE } from "@core/process-interest";
 import { keyByLabel } from "@core/series-key";
 import { DAY_MS } from "@core/time-grid";
-import { useMemo } from "react";
 import { shallow } from "zustand/shallow";
 import { useHostAddresses } from "@/data/addresses";
 import type { ModuleRead } from "@/data/history";
@@ -19,11 +18,11 @@ import {
   type ModuleSeriesOptions,
   useModuleSeries,
 } from "@/data/module-series";
-import { HistoryNotice } from "@/module/history-notice";
 import { LiveProcessTable } from "@/module/live-process-table";
 import { ModuleFrame } from "@/module/module-frame";
 import { ModuleNotice } from "@/module/module-notice";
 import type { ModulePageProps } from "@/module/pages/index";
+import { SeriesChart } from "@/module/series-chart";
 import { useModulePage } from "@/module/use-module-page";
 import { Card } from "@/ui/card";
 import { NetworkHistoryChart } from "./history-chart";
@@ -80,14 +79,7 @@ export function NetworkPage({ host, remote }: ModulePageProps) {
     connected,
     MIRROR_BUCKETS
   );
-  const { data, grid, displayedRange, events } = history;
-  const hasSamples = useMemo(
-    () =>
-      Object.values(grid?.values ?? {}).some((series) =>
-        series.some((value) => value !== null)
-      ),
-    [grid]
-  );
+  const { data, displayedRange, events } = history;
   return (
     <ModuleFrame
       title="Network"
@@ -115,20 +107,20 @@ export function NetworkPage({ host, remote }: ModulePageProps) {
             testID="history-plot-layout"
             onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
           >
-            <NetworkHistoryChart
-              key={windowMs}
-              grid={grid}
-              range={displayedRange}
-              nowMs={Math.max(range.toMs, displayedRange.toMs)}
-              loading={history.source === "history" && history.isPending}
-              hasSamples={hasSamples}
-              gaps={data?.gaps ?? NO_GAPS}
-              events={events ?? NO_EVENTS}
-            />
-            <HistoryNotice
-              query={history}
+            <SeriesChart
+              series={history}
               hostName={record?.display_name}
-              hasSamples={hasSamples}
+              render={(view) => (
+                <NetworkHistoryChart
+                  key={windowMs}
+                  grid={view.grid}
+                  range={view.displayedRange}
+                  nowMs={Math.max(range.toMs, view.displayedRange.toMs)}
+                  loading={view.loading}
+                  gaps={data?.gaps ?? NO_GAPS}
+                  events={events ?? NO_EVENTS}
+                />
+              )}
             />
           </Card>
           <InterfaceList host={host} live={live} />

@@ -34,15 +34,6 @@ export interface SeriesGrid {
 }
 
 /**
- * The module's history read (stats, gaps, events, notices) with `grid` replaced by the
- * points to draw and `source` naming where they came from.
- */
-export type ModuleSeries = Omit<ReturnType<typeof useModuleHistory>, "grid"> & {
-  grid: SeriesGrid | null;
-  source: SeriesSource;
-};
-
-/**
  * How a chart groups its points: `area` is the desktop's line and area ladder (up to
  * `MAX_CHART_POINTS`), `mirror` its mirrored bar charts (up to `MIRROR_MAX_BARS`).
  */
@@ -52,6 +43,33 @@ export type BucketLadder = "area" | "mirror";
 export interface ModuleSeriesOptions {
   /** Bucket ladder for the chart; `area` when absent. */
   buckets?: BucketLadder;
+}
+
+/**
+ * A module page's series: the history read (stats, gaps, events, the stored `grid` and
+ * its `displayedRange`) and what `useSeriesView` needs to pick the chart's points.
+ * Nothing in it changes on a live tick.
+ */
+export type ModuleSeries = ReturnType<typeof useModuleHistory> & {
+  host: HostId;
+  read: ModuleRead;
+  range: HistoryRange;
+  connected: boolean;
+  buckets: BucketLadder;
+};
+
+/** A failed history read, as `HistoryNotice` explains it. */
+export type HistoryNoticeError = NonNullable<ModuleSeries["error"]>;
+
+/** The points a module chart draws on this tick and where they came from. */
+export interface SeriesView {
+  grid: SeriesGrid | null;
+  displayedRange: HistoryRange;
+  source: SeriesSource;
+  /** True only while history is the source and its first read is pending. */
+  loading: boolean;
+  /** The history read's error, only while history is the source. */
+  error: HistoryNoticeError | null;
 }
 
 /** Points per series a module's history read asks for: the desktop cap, within the remote's. */
@@ -109,11 +127,15 @@ function hasRawRows(
  */
 function stitchHistoryHead(
   ring: SeriesGrid,
+  count: number,
   history: SeriesGrid | null,
   firstRingMs: number | null
 ): SeriesGrid {
   if (history === null || firstRingMs === null) return ring;
   const { bucketMs, endMs } = ring;
+  // Once the ring reaches back past the oldest bucket, no bucket needs history.
+  const oldestStartMs = endMs - (count - 1) * bucketMs;
+  if (oldestStartMs + bucketMs > firstRingMs) return ring;
   const values: SeriesGrid["values"] = {};
   for (const [key, buckets] of Object.entries(ring.values)) {
     const stored = history.values[key];
@@ -134,7 +156,7 @@ function stitchHistoryHead(
 
 /**
  * The ring's grid with the history head stitched in, or null when the ring has no
- * raw rows for the keys and the chart draws history instead.
+ * raw rows for the keys and the chart draws history instead. Subscribes to every tick.
  */
 function useRingGrid(
   host: HostId,
@@ -153,10 +175,11 @@ function useRingGrid(
     if (ring.endMs === null || !hasRawRows(ring.values, keys)) return null;
     return stitchHistoryHead(
       { values: ring.values, endMs: ring.endMs, bucketMs },
+      count,
       history,
       firstRingMs
     );
-  }, [ring, keys, bucketMs, history, firstRingMs]);
+  }, [ring, keys, bucketMs, count, history, firstRingMs]);
 }
 
 /** The rolling window ending at the newest ring bucket, so the plot follows the ring. */
@@ -176,20 +199,12 @@ function useRingRange(
 }
 
 /**
- * Module chart points for `read.gridKeys` over `range`.
- *
- * The ring when the range is rolling, no longer than `RING_SPAN_MS`, and the ring holds
- * raw rows for the keys; stored history otherwise (fixed ranges, longer windows, compact
- * demand). Ring points use the desktop's ladder snapped with `brushBucketMs`:
- * `plainBucketMs(window, gridInterval, MAX_CHART_POINTS)` by default, or
- * `mirrorBucketMs(window, gridInterval, MIRROR_MAX_BARS)` with `{ buckets: "mirror" }`.
- * Buckets wholly before the ring's first row take the history head's values. History is
- * asked for the ladder's cap within `HISTORY_MAX_POINTS` (500 or 120 points). History
- * still loads on ring windows for stats, gaps and events, and its error is not the
- * chart's error while the ring covers the window.
+ * A module page's history read for `read.selection` over `range`, at the ladder's
+ * history cap within `HISTORY_MAX_POINTS` (500 points for areas, 120 for mirror bars).
+ * It does not read the live ring, so a page calling it doesn't re-render per tick;
+ * the chart picks its points below the page with `useSeriesView` (or `SeriesChart`).
  *
  * @throws Outside PhoneTransportProvider, or before a transport is chosen.
- * @throws {RangeError} When `range` is empty or reversed.
  */
 export function useModuleSeries(
   host: HostId,
@@ -206,6 +221,26 @@ export function useModuleSeries(
     moduleHistoryWidth(width, HISTORY_POINTS[buckets]),
     connected
   );
+  return { ...history, host, read, range, connected, buckets };
+}
+
+/**
+ * The points a module chart draws now, as the desktop picks them.
+ *
+ * The ring when the range is rolling, no longer than `RING_SPAN_MS`, and the ring holds
+ * raw rows for the keys; stored history otherwise (fixed ranges, longer windows, compact
+ * demand). Ring points use the desktop's ladder snapped with `brushBucketMs`:
+ * `plainBucketMs(window, gridInterval, MAX_CHART_POINTS)` for areas, or
+ * `mirrorBucketMs(window, gridInterval, MIRROR_MAX_BARS)` for mirror bars. Buckets wholly
+ * before the ring's first row take the history head's values. History's loading and
+ * error belong to the chart only while history is the source.
+ *
+ * Subscribes to the ring, so call it in the chart's own component, not the page.
+ *
+ * @throws {RangeError} When `series.range` is empty or reversed.
+ */
+export function useSeriesView(series: ModuleSeries): SeriesView {
+  const { host, read, range, connected, buckets } = series;
   const windowMs = range.toMs - range.fromMs;
   const ringEligible =
     connected &&
@@ -217,17 +252,24 @@ export function useModuleSeries(
     read.gridKeys,
     windowMs,
     buckets,
-    history.grid,
+    series.grid,
     ringEligible
   );
   const ringRange = useRingRange(range, ringGrid);
   if (ringGrid === null || ringRange === null) {
-    return { ...history, source: "history" };
+    return {
+      grid: series.grid,
+      displayedRange: series.displayedRange,
+      source: "history",
+      loading: series.isPending,
+      error: series.error,
+    };
   }
   return {
-    ...history,
     grid: ringGrid,
     displayedRange: ringRange,
     source: "ring",
+    loading: false,
+    error: null,
   };
 }
