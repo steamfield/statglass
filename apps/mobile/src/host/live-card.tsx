@@ -35,8 +35,8 @@ import { useHostAddresses } from "@/data/addresses";
 import { useHostLive } from "@/data/live";
 import { useCompactStream, useNetworkBars } from "@/data/live-stream";
 import { historyNoticeFor, useReadNotice } from "./card-notices";
+import { LivePower } from "./live-card-power";
 import { type LiveProps, selectAwaiting } from "./live-card-props";
-import { LivePower } from "./live-power";
 
 const percentCeiling = { formatCeiling: formatPercent };
 // The raw readings and stream props still feed the scaffold's card bodies.
