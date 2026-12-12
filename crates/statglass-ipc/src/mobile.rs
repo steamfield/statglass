@@ -7,7 +7,8 @@
 use serde::{Deserialize, Serialize};
 use statglass_engine::ProcessView;
 use statglass_schema::{
-    Event, Gap, HostId, HostRecord, JsSafeInt, Module, OsKind, SeriesKey, SeriesSelector, Tier,
+    Event, Gap, HostId, HostRecord, JsSafeInt, Module, OsKind, SeriesKey, SeriesSelector,
+    SharedUnits, Tier,
 };
 
 use crate::error::CommandError;
@@ -135,6 +136,8 @@ pub enum MobileCall {
     HostHistory(HostHistoryRequest),
     /// `HostAddressesInfo`.
     NetworkAddresses { host: HostId },
+    /// `HostSamples`. Fails `remote_unsupported` on a host without the feature (D-165).
+    RecentSamples(HostSamplesRequest),
     /// `null`. Replaces a stream's process interest.
     SetProcessInterest {
         host: HostId,
@@ -163,6 +166,9 @@ pub struct PairedHost {
     pub name: String,
     pub offered: Vec<OfferedHost>,
     pub unavailable: Vec<UnavailableHostInfo>,
+    /// The approving Mac's units; `None` from hosts that don't share them. The phone keeps
+    /// its stored units when this is `None`.
+    pub units: Option<SharedUnits>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -236,6 +242,38 @@ pub struct HostHistoryRequest {
     pub to_ms: Option<i64>,
     pub max_points: u32,
     pub events_for: Option<Module>,
+}
+
+/// Raw live-ring samples for `series` since `since_ms` on the host's clock (D-165).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, specta::Type)]
+pub struct HostSamplesRequest {
+    pub host: HostId,
+    pub series: Vec<SeriesSelector>,
+    #[specta(type = JsSafeInt)]
+    pub since_ms: i64,
+}
+
+/// The host's ring rows per requested series; a series the ring doesn't hold is absent.
+#[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
+pub struct HostSamples {
+    pub series: Vec<SampleSeries>,
+}
+
+/// One series' rows, in runs that share a sampling interval.
+#[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
+pub struct SampleSeries {
+    pub key: SeriesKey,
+    pub runs: Vec<SampleRun>,
+}
+
+/// Rows `interval_ms` apart from `start_ms`; `null` is a row that measured nothing.
+#[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
+pub struct SampleRun {
+    #[specta(type = JsSafeInt)]
+    pub start_ms: i64,
+    #[specta(type = JsSafeInt)]
+    pub interval_ms: i64,
+    pub values: Vec<Option<f32>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]

@@ -1,5 +1,4 @@
-import { formatClock } from "@core/format";
-import { readFailureMs } from "@core/read-failure";
+import { readFailureMs, readFailureText } from "@core/read-failure";
 import { useHost } from "~/stores/host-store";
 
 /**
@@ -8,9 +7,5 @@ import { useHost } from "~/stores/host-store";
  * selector returns a primitive, so a healthy card does not re-render for it.
  */
 export function useReadFailure(key: string): string | undefined {
-  const lastGood = useHost((s) => readFailureMs(s, key));
-  if (lastGood === undefined) return undefined;
-  return lastGood === null
-    ? "Sensor read failed"
-    : `Sensor read failed · last value ${formatClock(lastGood)}`;
+  return readFailureText(useHost((s) => readFailureMs(s, key)));
 }

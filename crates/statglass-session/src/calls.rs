@@ -2,7 +2,7 @@
 use crate::{RemoteError, Result};
 use statglass_proto::{
     ADDRESSES_QUERY_FEATURE, Answer, HISTORY_QUERY_FEATURE, Message, QUERY_FEATURE, Query,
-    USAGE_HISTORY_FEATURE,
+    RECENT_SAMPLES_FEATURE, USAGE_HISTORY_FEATURE,
 };
 use statglass_schema::lock::LockExt;
 use std::collections::{BTreeSet, HashMap};
@@ -48,6 +48,10 @@ pub(crate) async fn call(line: &Mutex<Line>, query: Query, timeout: Duration) ->
         Query::NetworkAddresses => Some((
             ADDRESSES_QUERY_FEATURE,
             "Addresses are not available from this host",
+        )),
+        Query::RecentSamples(_) => Some((
+            RECENT_SAMPLES_FEATURE,
+            "This host does not send recent samples; update StatGlass on that host",
         )),
         _ => None,
     };

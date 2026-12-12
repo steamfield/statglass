@@ -272,6 +272,16 @@ it("shows the cellular update cadence for a connected host in compact demand", a
   });
 });
 
+it("names a host with automatic connections off in the Mac's words", async () => {
+  const { status } = await fixture("open-error");
+  const off = { ...status, state: "disabled" } as const;
+  expect(hostStatusSummary(off, { nowMs: PHONE_LAST_SEEN_MS })).toEqual({
+    label: "Connection off",
+    tone: "muted",
+    kind: null,
+  });
+});
+
 it("shows last seen and the next retry together in host time", async () => {
   const { status } = await fixture("offline");
   const opts = { nowMs: PHONE_LAST_SEEN_MS };

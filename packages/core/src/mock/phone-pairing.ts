@@ -28,6 +28,7 @@ const host: PairedHost = {
   name: "MacBook Pro",
   offered: [],
   unavailable: [],
+  units: null,
 };
 
 function outcome(text: string): CommandResult<PairedHost> {

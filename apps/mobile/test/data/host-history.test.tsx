@@ -36,7 +36,9 @@ function EventFilters() {
   const series = [{ metric: "cpu.total", labels: [] }];
   const range = { fromMs: now - HOUR_MS, toMs: now, rolling: false } as const;
   const chart = useHostHistory(MOCK_HOST_ID, series, range, 300);
-  const power = useHostHistory(MOCK_HOST_ID, series, range, 300, "power");
+  const power = useHostHistory(MOCK_HOST_ID, series, range, 300, {
+    eventsFor: "power",
+  });
   return (
     <>
       {chart.data && (
@@ -49,11 +51,25 @@ function EventFilters() {
   );
 }
 
+function HourCached() {
+  const series = [{ metric: "cpu.total", labels: [] }];
+  const range = { fromMs: now - DAY_MS, toMs: now, rolling: false } as const;
+  const query = useHostHistory(MOCK_HOST_ID, series, range, 300, {
+    cacheMs: HOUR_MS,
+  });
+  return (
+    <Text variant="body">
+      {query.data ? "Day history loaded" : "Loading day…"}
+    </Text>
+  );
+}
+
 const context = getMockContext({
   _layout: () => <Stack />,
   "[host]/[module]": ModuleScreen,
   "[host]/heatmap": CoreHistory,
   "[host]/event-filters": EventFilters,
+  "[host]/hour-cached": HourCached,
 });
 const now = Date.UTC(2026, 10, 25, 15);
 
@@ -102,7 +118,7 @@ afterEach(() => {
   expect(warnings).toEqual([]);
 });
 
-test("waits for chart layout, clamps the budget, and asks once per range or budget", async () => {
+test("waits for chart layout, asks for the module point budget, and asks once per range", async () => {
   const transport = createMockTransport({ autoTick: false });
   const read = jest
     .spyOn(transport, "hostHistory")
@@ -122,24 +138,21 @@ test("waits for chart layout, clamps the budget, and asks once per range or budg
   await renderWithProviders(modulePage(), { transport });
   await screen.findByRole("tab", { name: "15m, History range" });
   expect(read).not.toHaveBeenCalled();
-  for (const [width, budget] of [
-    [50, 30],
-    [306, 122],
-    [650, 200],
-  ] as const) {
+  // Module reads ask for min(MAX_CHART_POINTS, HISTORY_MAX_POINTS) at any measured width.
+  for (const width of [50, 306, 650]) {
     await layout(width);
     expect(read).toHaveBeenLastCalledWith(
-      expect.objectContaining({ max_points: budget })
+      expect.objectContaining({ max_points: 500 })
     );
   }
   await layout(651);
-  expect(read).toHaveBeenCalledTimes(3);
+  expect(read).toHaveBeenCalledTimes(1);
   await selectWeek();
-  expect(read).toHaveBeenCalledTimes(4);
+  expect(read).toHaveBeenCalledTimes(2);
   const request = read.mock.calls.at(-1)?.[0];
   expect(request).toMatchObject({
     host: MOCK_HOST_ID,
-    max_points: 200,
+    max_points: 500,
     events_for: "cpu",
     series: [
       { metric: "cpu.total", labels: [] },
@@ -207,6 +220,24 @@ test("a module remount reuses its reply for 30 seconds after it arrives and rele
   ).toEqual([]);
 });
 
+test("a longer cacheMs keeps a reply for a remount after the default 30 seconds", async () => {
+  const transport = createMockTransport({ autoTick: false });
+  const read = jest.spyOn(transport, "hostHistory");
+  const view = await renderWithProviders(
+    modulePage(MOCK_HOST_ID, "hour-cached"),
+    { transport }
+  );
+  await screen.findByText("Day history loaded");
+  expect(read).toHaveBeenCalledTimes(1);
+
+  await view.rerender(<View />);
+  await act(() => jest.advanceTimersByTimeAsync(10 * MINUTE_MS));
+  await view.rerender(modulePage(MOCK_HOST_ID, "hour-cached"));
+  expect(screen.getByText("Day history loaded")).toBeOnTheScreen();
+  await act(() => jest.advanceTimersByTimeAsync(1_000));
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
 test("an in-flight reply cannot extend cache lifetime after the module leaves", async () => {
   const transport = createMockTransport({ autoTick: false, latencyMs: 10_000 });
   const read = jest.spyOn(transport, "hostHistory");
@@ -222,7 +253,7 @@ test("an in-flight reply cannot extend cache lifetime after the module leaves", 
 });
 
 test("three busy replies keep loading until Retry can start a fresh round", async () => {
-  const transport = createMockTransport({ autoTick: false });
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
   const read = jest.spyOn(transport, "hostHistory");
   for (let attempt = 0; attempt < 6; attempt++) {
     transport.failNext("hostHistory", { kind: "remote_busy", message: "busy" });
@@ -276,7 +307,7 @@ test("a Busy reply schedules no history reads while the app is backgrounded", as
 });
 
 test("Retry recovers an open chart after a transient history failure", async () => {
-  const transport = createMockTransport({ autoTick: false });
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
   const read = jest.spyOn(transport, "hostHistory");
   transport.failNext("hostHistory", {
     kind: "remote_unreachable",
@@ -297,7 +328,7 @@ test("Retry recovers an open chart after a transient history failure", async () 
 });
 
 test("an unsupported host offers an update while its live CPU value changes", async () => {
-  const transport = createMockTransport({ autoTick: false });
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
   const read = jest.spyOn(transport, "hostHistory");
   transport.failNext("hostHistory", {
     kind: "remote_unsupported",

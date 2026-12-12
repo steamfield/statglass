@@ -6,7 +6,11 @@ import type {
 } from "@core/generated/types";
 import { hostRecord, scenarioFlags } from "@core/mock/fixtures";
 import { mockHostVitals } from "@core/mock/remote-updates";
-import { localHostCardModel, remoteHostCardModel } from "./host-card-model";
+import {
+  localHostCardModel,
+  remoteHostCardModel,
+  DEFAULT_READING_UNITS as units,
+} from "./host-card-model";
 
 function remoteFixture(): RemoteHostRecord {
   return {
@@ -59,7 +63,7 @@ describe("host card model", () => {
       if (state === "error") {
         remote.status.error = "Permission denied (publickey)";
       }
-      const model = remoteHostCardModel(remote);
+      const model = remoteHostCardModel(remote, units);
       expect(model).toMatchObject({ status, stateAction: action, isLive });
       if (!isLive) {
         expect(model.cpu).toBe("—");
@@ -80,7 +84,7 @@ describe("host card model", () => {
     const remote = remoteFixture();
     remote.status.state = "error";
     remote.status.identity_changed = "new-box";
-    expect(remoteHostCardModel(remote)).toMatchObject({
+    expect(remoteHostCardModel(remote, units)).toMatchObject({
       status: "Identity changed",
       mark: "warn",
       stateAction: "Re-pair…",
@@ -92,7 +96,7 @@ describe("host card model", () => {
       installed: "0.0.1",
       target: "1.0.0",
     };
-    expect(remoteHostCardModel(remote)).toMatchObject({
+    expect(remoteHostCardModel(remote, units)).toMatchObject({
       status: "Update required",
       mark: "warn",
       stateAction: null,
@@ -104,7 +108,7 @@ describe("host card model", () => {
     const remote = remoteFixture();
     remote.status.sync = "catching_up";
     remote.status.route = "tailscale";
-    expect(remoteHostCardModel(remote).route).toBe(
+    expect(remoteHostCardModel(remote, units).route).toBe(
       "Tailscale · catching up history"
     );
   });
@@ -120,23 +124,23 @@ describe("host card model", () => {
       memory_pressure: null,
       disk_low: true,
     };
-    const model = remoteHostCardModel(remote);
+    const model = remoteHostCardModel(remote, units);
     expect(model.vitals.map((v) => v.value)).toEqual(["—", "—", "56%", "—"]);
     expect(model.diskWarning).toBe("Disk 56%");
     remote.status.vitals.disk_low = false;
-    expect(remoteHostCardModel(remote).diskWarning).toBeNull();
+    expect(remoteHostCardModel(remote, units).diskWarning).toBeNull();
   });
 
   it.each([0, 1, 2])("names memory pressure level %s", (level) => {
     const remote = remoteFixture();
     remote.status.vitals.memory_pressure = { kind: "level", level };
-    expect(remoteHostCardModel(remote).vitals[1]?.value).toBe(
+    expect(remoteHostCardModel(remote, units).vitals[1]?.value).toBe(
       ["Normal", "Warn", "Critical"][level]
     );
   });
 
   it("formats stall pressure and each available vital", () => {
-    const model = remoteHostCardModel(remoteFixture());
+    const model = remoteHostCardModel(remoteFixture(), units);
     expect(model.vitals).toEqual([
       { label: "Load", value: "0.72", secondary: "of 8 cores" },
       { label: "Mem pressure", value: "Some 0.12%" },
@@ -161,7 +165,7 @@ describe("host card model", () => {
   ])("carries the version state %o", (agent_update, kind) => {
     const remote = remoteFixture();
     remote.status.agent_update = agent_update;
-    expect(remoteHostCardModel(remote).version.kind).toBe(kind);
+    expect(remoteHostCardModel(remote, units).version.kind).toBe(kind);
   });
 
   it.each<UpdatePhase>([
@@ -179,7 +183,7 @@ describe("host card model", () => {
       target: "1.0.0",
       message: "timeout",
     };
-    expect(remoteHostCardModel(remote).version).toMatchObject({
+    expect(remoteHostCardModel(remote, units).version).toMatchObject({
       kind: "updating",
       progress: phase,
     });
@@ -196,7 +200,7 @@ describe("host card model", () => {
       target: "1.0.0",
       message: "timeout",
     };
-    expect(remoteHostCardModel(remote).version).toMatchObject({
+    expect(remoteHostCardModel(remote, units).version).toMatchObject({
       kind: "failed",
       action: { label: "Retry update" },
     });
@@ -204,7 +208,7 @@ describe("host card model", () => {
 
   it("builds This Mac from the local host and exposes Settings for its update", () => {
     const host = hostRecord(scenarioFlags([]), 1791000000000);
-    const model = localHostCardModel(host, null, "1.0.0", "1.0.1");
+    const model = localHostCardModel(host, null, "1.0.0", "1.0.1", units);
     expect(model).toMatchObject({
       name: "This Mac",
       status: "Live",
@@ -234,14 +238,14 @@ describe("rr band", () => {
   }));
 
   it("omits the band without a job", () => {
-    expect(remoteHostCardModel(remoteFixture()).rr).toBeNull();
+    expect(remoteHostCardModel(remoteFixture(), units).rr).toBeNull();
   });
 
   it("resolves peer ids to saved names and carries host clock facts", () => {
     const remote = remoteFixture();
     remote.status.rr = { ...job, peers: ["one", "two"] };
     remote.status.clock_offset_ms = 120_000;
-    expect(remoteHostCardModel(remote, undefined, hosts).rr).toEqual({
+    expect(remoteHostCardModel(remote, units, undefined, hosts).rr).toEqual({
       command: "cargo test",
       detail: "From Riley’s MacBook Pro · also on Saved one, Saved two",
       startedMs: 1_000_000,
@@ -252,7 +256,9 @@ describe("rr band", () => {
   it("limits peers to two names and a remainder count", () => {
     const remote = remoteFixture();
     remote.status.rr = job;
-    expect(remoteHostCardModel(remote, undefined, hosts).rr?.detail).toBe(
+    expect(
+      remoteHostCardModel(remote, units, undefined, hosts).rr?.detail
+    ).toBe(
       "From Riley’s MacBook Pro · also on Saved one, Saved two and 1 more"
     );
   });
@@ -260,7 +266,7 @@ describe("rr band", () => {
   it("keeps a null command and no-peer detail", () => {
     const remote = remoteFixture();
     remote.status.rr = { ...job, command: null, peers: [] };
-    expect(remoteHostCardModel(remote).rr).toMatchObject({
+    expect(remoteHostCardModel(remote, units).rr).toMatchObject({
       command: null,
       detail: "From Riley’s MacBook Pro",
     });
@@ -272,7 +278,7 @@ describe("rr band", () => {
       const remote = remoteFixture();
       remote.status.state = state;
       remote.status.rr = job;
-      expect(remoteHostCardModel(remote).rr).toBeNull();
+      expect(remoteHostCardModel(remote, units).rr).toBeNull();
     }
   );
 
@@ -280,38 +286,36 @@ describe("rr band", () => {
     const remote = remoteFixture();
     remote.status.rr = job;
     remote.status.identity_changed = "other";
-    expect(remoteHostCardModel(remote).rr).toBeNull();
+    expect(remoteHostCardModel(remote, units).rr).toBeNull();
     remote.status.identity_changed = null;
     remote.status.agent_update = {
       kind: "required",
       installed: "0.1",
       target: "1.0",
     };
-    expect(remoteHostCardModel(remote).rr).toBeNull();
+    expect(remoteHostCardModel(remote, units).rr).toBeNull();
   });
 
   it("shows the local job and names a local peer This Mac", () => {
     const host = hostRecord(scenarioFlags([]), 0);
     expect(
-      localHostCardModel(host, null, "1", null, {
-        ...job,
-        peers: [],
-      }).rr
+      localHostCardModel(host, null, "1", null, units, { ...job, peers: [] }).rr
     ).toMatchObject({ command: "cargo test", clockOffsetMs: 0 });
     const remote = remoteFixture();
     remote.status.rr = { ...job, peers: [host.id] };
-    expect(remoteHostCardModel(remote, undefined, [host]).rr?.detail).toContain(
-      "also on This Mac"
-    );
+    expect(
+      remoteHostCardModel(remote, units, undefined, [host]).rr?.detail
+    ).toContain("also on This Mac");
   });
 });
 
 it("uses Rust's local memory percentage independently of local byte readings", () => {
   const host = hostRecord(scenarioFlags([]), 0);
   const vitals = { ...mockHostVitals(false), memory_pct: 37 };
-  expect(localHostCardModel(host, vitals, "1", null).memory).toBe("37%");
+  expect(localHostCardModel(host, vitals, "1", null, units).memory).toBe("37%");
   expect(
-    localHostCardModel(host, { ...vitals, memory_pct: null }, "1", null).memory
+    localHostCardModel(host, { ...vitals, memory_pct: null }, "1", null, units)
+      .memory
   ).toBe("—");
 });
 
@@ -321,7 +325,7 @@ describe("host card model network causes", () => {
     remote.status.state = "connecting";
     remote.status.failure_kind = "local_offline";
     remote.status.route_failures = [{ route: "lan", kind: "local_offline" }];
-    const model = remoteHostCardModel(remote);
+    const model = remoteHostCardModel(remote, units);
     expect(model).toMatchObject({
       status: "Waiting for network",
       mark: "idle",
@@ -335,7 +339,7 @@ describe("host card model network causes", () => {
     remote.status.state = "connecting";
     remote.status.failure_kind = "refused";
     remote.status.route_failures = [{ route: "lan", kind: "refused" }];
-    const model = remoteHostCardModel(remote);
+    const model = remoteHostCardModel(remote, units);
     expect(model).toMatchObject({
       status: "Reconnecting…",
       mark: "warn",

@@ -1,7 +1,7 @@
 //! Tauri adapters for local metrics/control servers and their lifecycle.
 use super::*;
 use crate::handover::HandoverState;
-use crate::pairing::{PairingState, device_seen};
+use crate::pairing::{PairingFiles, PairingState, device_seen, units_source};
 use statglass_engine::disk_space::SpaceService;
 use statglass_proto::pairing::{PairError, PairReply};
 pub fn start(app: &AppHandle) -> anyhow::Result<()> {
@@ -30,8 +30,12 @@ pub fn start(app: &AppHandle) -> anyhow::Result<()> {
     let handover = app.state::<HandoverState>();
     handover.start(app, &dir, rx.clone());
     if let Ok(local) = state.host(state.local) {
-        app.state::<PairingState>()
-            .initialize(&dir, local.record(), handover.source());
+        app.state::<PairingState>().initialize(
+            PairingFiles::for_current_user(&dir),
+            local.record(),
+            handover.source(),
+            units_source(Arc::clone(&state.settings)),
+        );
     }
     let paths = SocketPaths::new(dir);
     let handle = app.clone();
@@ -289,6 +293,10 @@ mod tests {
         tests::{DEVICE_KEY, app},
     };
     use statglass_proto::pairing::{BundleHost, PairStart};
+    use statglass_schema::{
+        SharedUnits,
+        settings::{MemoryUnit, NetworkUnit},
+    };
 
     #[tokio::test(start_paused = true)]
     async fn pairing_control_returns_the_deadline_and_forwards_abandonment() {
@@ -396,6 +404,10 @@ mod tests {
                     device,
                     hosts: vec![bundle],
                     unavailable: Vec::new(),
+                    units: Some(SharedUnits {
+                        memory: MemoryUnit::Decimal,
+                        network: NetworkUnit::BytesPerSec,
+                    }),
                 })
             );
             stop.send(true).unwrap();

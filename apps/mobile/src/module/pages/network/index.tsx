@@ -6,20 +6,24 @@ import { networkSubtitle } from "@core/network-lines";
 import { FULL_TABLE } from "@core/process-interest";
 import { keyByLabel } from "@core/series-key";
 import { DAY_MS } from "@core/time-grid";
-import { useMemo } from "react";
 import { shallow } from "zustand/shallow";
 import { useHostAddresses } from "@/data/addresses";
-import { type ModuleRead, useModuleHistory } from "@/data/history";
+import { useDisplayUnits } from "@/data/display-units";
+import type { ModuleRead } from "@/data/history";
 import {
   remoteStatusLine,
   useHostLive,
   useHostLiveSubscription,
 } from "@/data/live";
-import { HistoryNotice } from "@/module/history-notice";
+import {
+  type ModuleSeriesOptions,
+  useModuleSeries,
+} from "@/data/module-series";
 import { LiveProcessTable } from "@/module/live-process-table";
 import { ModuleFrame } from "@/module/module-frame";
 import { ModuleNotice } from "@/module/module-notice";
 import type { ModulePageProps } from "@/module/pages/index";
+import { SeriesChart } from "@/module/series-chart";
 import { useModulePage } from "@/module/use-module-page";
 import { Card } from "@/ui/card";
 import { NetworkHistoryChart } from "./history-chart";
@@ -34,15 +38,10 @@ const NETWORK_READ: ModuleRead = {
   module: "network",
   selection: NETWORK_KEYS.map((metric) => ({ metric, labels: [] })),
   gridKeys: NETWORK_KEYS,
+  breakAtGaps: false,
 };
-
-/**
- * Bars across the mirrored chart: one per six points, the desktop's narrow-card
- * density (40 bars in a ~220 px plot), so the host averages each bar's bucket.
- */
-function mirrorBars(width: number) {
-  return Math.min(120, Math.max(20, Math.floor(width / 6)));
-}
+/** The desktop's mirrored module chart: at most 120 bars, snapped to the brush widths. */
+const MIRROR_BUCKETS: ModuleSeriesOptions = { buckets: "mirror" };
 
 /** Render the host's mirrored throughput history and interface readings. */
 export function NetworkPage({ host, remote }: ModulePageProps) {
@@ -58,6 +57,7 @@ export function NetworkPage({ host, remote }: ModulePageProps) {
     range,
   } = useModulePage(host, remote);
   useHostLiveSubscription(host);
+  const { rate } = useDisplayUnits();
   const { primary, link } = useHostLive(
     host,
     (state) => {
@@ -73,21 +73,15 @@ export function NetworkPage({ host, remote }: ModulePageProps) {
   );
   const addresses = useHostAddresses(host, connected);
   const subtitle = addresses.subtitle ?? networkSubtitle(primary, link);
-  const history = useModuleHistory(
+  const history = useModuleSeries(
     host,
     NETWORK_READ,
     range,
-    width === null ? null : { columns: mirrorBars(width) },
-    connected
+    width,
+    connected,
+    MIRROR_BUCKETS
   );
-  const { data, grid, displayedRange, events } = history;
-  const hasSamples = useMemo(
-    () =>
-      Object.values(grid?.values ?? {}).some((series) =>
-        series.some((value) => value !== null)
-      ),
-    [grid]
-  );
+  const { data, displayedRange, events } = history;
   return (
     <ModuleFrame
       title="Network"
@@ -107,6 +101,7 @@ export function NetworkPage({ host, remote }: ModulePageProps) {
             host={host}
             live={live}
             link={link}
+            rate={rate}
             stats={data?.stats}
             spanMs={displayedRange.toMs - displayedRange.fromMs}
           />
@@ -115,23 +110,24 @@ export function NetworkPage({ host, remote }: ModulePageProps) {
             testID="history-plot-layout"
             onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
           >
-            <NetworkHistoryChart
-              key={windowMs}
-              grid={grid}
-              range={displayedRange}
-              nowMs={Math.max(range.toMs, displayedRange.toMs)}
-              loading={history.isPending}
-              hasSamples={hasSamples}
-              gaps={data?.gaps ?? NO_GAPS}
-              events={events ?? NO_EVENTS}
-            />
-            <HistoryNotice
-              query={history}
+            <SeriesChart
+              series={history}
               hostName={record?.display_name}
-              hasSamples={hasSamples}
+              render={(view) => (
+                <NetworkHistoryChart
+                  key={windowMs}
+                  grid={view.grid}
+                  range={view.displayedRange}
+                  nowMs={Math.max(range.toMs, view.displayedRange.toMs)}
+                  loading={view.loading}
+                  gaps={data?.gaps ?? NO_GAPS}
+                  events={events ?? NO_EVENTS}
+                  rate={rate}
+                />
+              )}
             />
           </Card>
-          <InterfaceList host={host} live={live} />
+          <InterfaceList host={host} live={live} rate={rate} />
           <AddressList rows={addresses.rows} />
         </>
       ) : (

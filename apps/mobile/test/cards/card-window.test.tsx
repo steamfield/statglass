@@ -1,3 +1,4 @@
+/** Host card grids through the mock live stream and history transport. */
 import type {
   HostHistoryPage,
   HostHistoryRequest,
@@ -26,9 +27,8 @@ import { useCompactStream, useNetworkBars } from "@/data/live-stream";
 import { usePhoneSettingsActions } from "@/data/phone-settings";
 import { LiveCard } from "@/host/live-card";
 
-// Every bucket size here (5 s to 18.75 s) divides 150 s, so the live edge
-// closes a bucket and the plot ends at it.
-const edge = Math.floor(Date.UTC(2026, 10, 24, 15, 2, 8) / 150_000) * 150_000;
+// Align the newest row to the start of a 23 s mirror bucket and a 5 s area bucket.
+const edge = Math.floor(Date.UTC(2026, 10, 24, 15, 2, 8) / 115_000) * 115_000;
 const shortWindow = 5 * MINUTE_MS;
 const longWindow = 15 * MINUTE_MS;
 const keys = ["cpu.total", "gpu.util", "net.tx_total", "net.rx_total"];
@@ -57,15 +57,23 @@ function StreamData({ card, data }: { card: "cpu" | "gpu"; data: ChartData }) {
   return null;
 }
 
-function NetworkData({ data }: { data: ChartData }) {
-  const bars = useNetworkBars(MOCK_HOST_ID);
+function NetworkData({ data, compact }: { data: ChartData; compact: boolean }) {
+  const bars = useNetworkBars(MOCK_HOST_ID, compact);
   useLayoutEffect(() => {
     data.network = bars;
   }, [data, bars]);
   return null;
 }
 
-function Cards({ onlyCpu, data }: { onlyCpu: boolean; data: ChartData }) {
+function Cards({
+  onlyCpu,
+  compactNetwork,
+  data,
+}: {
+  onlyCpu: boolean;
+  compactNetwork: boolean;
+  data: ChartData;
+}) {
   useHostLiveSubscription(MOCK_HOST_ID);
   const { set } = usePhoneSettingsActions();
   const chrome = {
@@ -86,7 +94,7 @@ function Cards({ onlyCpu, data }: { onlyCpu: boolean; data: ChartData }) {
       {!onlyCpu && <LiveCard {...chrome} card="gpu" />}
       {!onlyCpu && <StreamData card="gpu" data={data} />}
       {!onlyCpu && <LiveCard {...chrome} card="network" />}
-      {!onlyCpu && <NetworkData data={data} />}
+      {!onlyCpu && <NetworkData data={data} compact={compactNetwork} />}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Use a five-minute window"
@@ -106,8 +114,10 @@ function chart(subject: string, minutes: number, busy = false) {
 }
 
 function historyReply(request: HostHistoryRequest): HostHistoryPage {
-  const bucket_ms = longWindow / request.max_points;
-  const start = edge - longWindow;
+  const points = Math.min(request.max_points, 90);
+  const span = (request.to_ms ?? edge) - request.from_ms;
+  const bucket_ms = span / points;
+  const start = edge - span;
   return {
     tier: "live1s",
     bucket_ms,
@@ -117,7 +127,7 @@ function historyReply(request: HostHistoryRequest): HostHistoryPage {
       return {
         key,
         hold_ms: bucket_ms,
-        points: [0, 1, 3, request.max_points - 1].map((index) => ({
+        points: [0, 1, 3, points - 1].map((index) => ({
           t: start + index * bucket_ms,
           avg,
           min: avg,
@@ -132,27 +142,42 @@ function historyReply(request: HostHistoryRequest): HostHistoryPage {
   };
 }
 
+function serveHistory(transport: MockTransport) {
+  return jest
+    .spyOn(transport, "hostHistory")
+    .mockImplementation(async (request) => ({
+      status: "ok",
+      data: historyReply(request),
+    }));
+}
+
 async function renderCards(
   transport: MockTransport,
   chartWindowMs: number,
   {
     onlyCpu = false,
+    compactNetwork = false,
     paused = false,
     backfill = true,
     interval = 1000,
     rows: rowCount,
+    statusInterval = interval,
   }: {
     onlyCpu?: boolean;
+    compactNetwork?: boolean;
     paused?: boolean;
     backfill?: boolean;
     interval?: number;
     rows?: number;
+    statusInterval?: number;
   } = {}
 ) {
   const rows = rowCount ?? shortWindow / interval + 1;
   const data: ChartData = {};
   const routes = getMockContext({
-    index: () => <Cards onlyCpu={onlyCpu} data={data} />,
+    index: () => (
+      <Cards onlyCpu={onlyCpu} compactNetwork={compactNetwork} data={data} />
+    ),
   });
   await renderWithProviders(<ExpoRoot context={routes} location="/" />, {
     transport,
@@ -162,8 +187,8 @@ async function renderCards(
   await act(() => {
     transport.push({
       kind: "status",
-      interval_ms: interval,
-      frame_period_ms: interval,
+      interval_ms: statusInterval,
+      frame_period_ms: statusInterval,
       paused,
       display_idle: false,
       on_battery: false,
@@ -213,14 +238,20 @@ function expectRequest(
   expect(request?.to_ms).toBeGreaterThanOrEqual(edge);
 }
 
+let setAppState: ReturnType<typeof mockAppState>;
+
 beforeEach(() => {
   jest.useFakeTimers({ now: edge });
-  mockAppState();
+  setAppState = mockAppState();
 });
 
 afterEach(() => {
   jest.useRealTimers();
 });
+
+function fiveMinuteValues(value: number) {
+  return [...Array<number>(298).fill(value), null, value];
+}
 
 test("a ring starting exactly five minutes before the live edge draws CPU and GPU without a history read", async () => {
   const transport = createMockTransport({ autoTick: false, historyRows: 0 });
@@ -232,19 +263,19 @@ test("a ring starting exactly five minutes before the live edge draws CPU and GP
   expect(chart("CPU", 5)).toBeOnTheScreen();
   expect(chart("GPU", 5)).toBeOnTheScreen();
   expect(screen.getAllByText("5m", child)).toHaveLength(2);
-  expect(data.cpu?.series[0]?.values).toEqual(Array<number>(60).fill(20));
-  expect(data.gpu?.series[0]?.values).toEqual(Array<number>(60).fill(30));
+  expect(data.cpu?.series[0]?.values).toEqual(fiveMinuteValues(20));
+  expect(data.gpu?.series[0]?.values).toEqual(fiveMinuteValues(30));
   expect(history).not.toHaveBeenCalled();
 });
 
-test("a ring one second short of five minutes still fills every bucket and reads no history", async () => {
+test("the first row at the oldest bucket start needs no history", async () => {
   const transport = createMockTransport({ autoTick: false, historyRows: 0 });
   const history = jest.spyOn(transport, "hostHistory");
   const data = await renderCards(transport, shortWindow, { rows: 300 });
   await act(() => jest.advanceTimersByTimeAsync(1000));
 
   expect(chart("CPU", 5)).toBeOnTheScreen();
-  expect(data.cpu?.series[0]?.values).toEqual(Array<number>(60).fill(20));
+  expect(data.cpu?.series[0]?.values).toEqual(fiveMinuteValues(20));
   expect(history).not.toHaveBeenCalled();
 });
 
@@ -267,12 +298,7 @@ test("a ten-second host fills the same five-minute plot with 30 buckets", async 
 test("on a paused host with ring data, the history request ends where the plot stops", async () => {
   jest.setSystemTime(edge + 10 * MINUTE_MS);
   const transport = createMockTransport({ autoTick: false, historyRows: 0 });
-  const history = jest
-    .spyOn(transport, "hostHistory")
-    .mockImplementation(async (request) => ({
-      status: "ok",
-      data: historyReply(request),
-    }));
+  const history = serveHistory(transport);
   const data = await renderCards(transport, longWindow, {
     onlyCpu: true,
     paused: true,
@@ -292,12 +318,7 @@ test("on a paused host with ring data, the history request ends where the plot s
 
 test("a paused host without live rows can draw stored history", async () => {
   const transport = createMockTransport({ autoTick: false, historyRows: 0 });
-  const history = jest
-    .spyOn(transport, "hostHistory")
-    .mockImplementation(async (request) => ({
-      status: "ok",
-      data: historyReply(request),
-    }));
+  const history = serveHistory(transport);
   const data = await renderCards(transport, longWindow, {
     onlyCpu: true,
     paused: true,
@@ -311,14 +332,14 @@ test("a paused host without live rows can draw stored history", async () => {
       90,
       null,
       90,
-      ...Array<null>(55).fill(null),
+      ...Array<null>(85).fill(null),
       90,
     ]);
   });
-  expectRequest(history.mock.calls[0]?.[0], ["cpu.total"], 60);
+  expectRequest(history.mock.calls[0]?.[0], ["cpu.total"], 500);
 });
 
-test("a 15-minute window draws CPU and GPU history, gaps and live averages, and follows a settings change", async () => {
+test("15-minute CPU and GPU cards stitch 900 points and follow a settings change", async () => {
   const transport = createMockTransport({ autoTick: false, historyRows: 0 });
   const release = Promise.withResolvers<void>();
   const history = jest
@@ -332,17 +353,19 @@ test("a 15-minute window draws CPU and GPU history, gaps and live averages, and 
   expect(chart("GPU", 15, true)).toBeOnTheScreen();
   await act(() => release.resolve());
 
-  function expected(stored: number, recent: number, newest = recent) {
-    const buckets = Array<number | null>(60).fill(null);
-    buckets[0] = buckets[1] = buckets[3] = stored;
-    buckets.fill(recent, 39, 59);
-    buckets[59] = newest;
+  function expected(stored: number, recent: number) {
+    // The first point starts one second into the first ten-second history bucket.
+    const buckets = Array<number | null>(900).fill(null);
+    buckets.fill(stored, 0, 19);
+    buckets.fill(stored, 29, 39);
+    buckets.fill(recent, 599);
+    buckets[898] = null;
     return buckets;
   }
 
   await waitFor(() => {
-    expect(chart("CPU", 15)).toBeOnTheScreen();
-    expect(chart("GPU", 15)).toBeOnTheScreen();
+    expect(chart("CPU", 15)).toHaveStyle({ height: 88 });
+    expect(chart("GPU", 15)).toHaveStyle({ height: 88 });
     expect(data.cpu?.series[0]?.values).toEqual(expected(90, 20));
     expect(data.gpu?.series[0]?.values).toEqual(expected(75, 30));
   });
@@ -352,14 +375,14 @@ test("a 15-minute window draws CPU and GPU history, gaps and live averages, and 
       ([request]) => request.series[0]?.metric === "cpu.total"
     )?.[0],
     ["cpu.total"],
-    60
+    500
   );
   expectRequest(
     history.mock.calls.find(
       ([request]) => request.series[0]?.metric === "gpu.util"
     )?.[0],
     ["gpu.util"],
-    60
+    500
   );
 
   function frame(seconds: number, cpu: number, gpu: number) {
@@ -375,26 +398,30 @@ test("a 15-minute window draws CPU and GPU history, gaps and live averages, and 
       });
     });
   }
-  // A frame past the edge opens the next fixed bucket: the plot moves one
-  // bucket left, history keeps its midpoints, and the new bucket holds the frame.
-  function moved(stored: number, recent: number, newest: number) {
-    const buckets = Array<number | null>(60).fill(null);
-    buckets[0] = buckets[2] = stored;
-    buckets.fill(recent, 38, 59);
-    buckets[59] = newest;
-    return buckets;
-  }
   await frame(1, 90, 86);
-  expect(data.cpu?.series[0]?.values).toEqual(moved(90, 20, 90));
-  expect(data.gpu?.series[0]?.values).toEqual(moved(75, 30, 86));
-  expect(data.cpu?.intervalMs).toBe(15_000);
-  expect(data.cpu?.tEndMs).toBe(edge + 15_000);
+  expect(data.cpu?.series[0]?.values).toEqual([
+    ...expected(90, 20).slice(1),
+    90,
+  ]);
+  expect(data.gpu?.series[0]?.values).toEqual([
+    ...expected(75, 30).slice(1),
+    86,
+  ]);
+  expect(data.cpu?.intervalMs).toBe(1000);
+  expect(data.cpu?.tEndMs).toBe(edge + 1000);
 
-  // Later frames in the same bucket change only the newest slot.
   await frame(2, 40, 36);
-  expect(data.cpu?.series[0]?.values).toEqual(moved(90, 20, 65));
-  expect(data.gpu?.series[0]?.values).toEqual(moved(75, 30, 61));
-  expect(data.cpu?.tEndMs).toBe(edge + 15_000);
+  expect(data.cpu?.series[0]?.values).toEqual([
+    ...expected(90, 20).slice(2),
+    90,
+    40,
+  ]);
+  expect(data.gpu?.series[0]?.values).toEqual([
+    ...expected(75, 30).slice(2),
+    86,
+    36,
+  ]);
+  expect(data.cpu?.tEndMs).toBe(edge + 2000);
   expect(history).toHaveBeenCalledTimes(3);
 
   await fireEvent.press(
@@ -405,6 +432,11 @@ test("a 15-minute window draws CPU and GPU history, gaps and live averages, and 
   expect(chart("Network", 5)).toBeOnTheScreen();
   expect(screen.getAllByText("5m", child)).toHaveLength(2);
   expect(screen.getByText("40%", child)).toBeOnTheScreen();
+  expect(data.cpu?.series[0]?.values).toEqual([
+    ...fiveMinuteValues(20).slice(2),
+    90,
+    40,
+  ]);
   expect(history).toHaveBeenCalledTimes(3);
 });
 
@@ -420,12 +452,13 @@ test("a failed history read leaves the older CPU slots blank and the ring visibl
     expect(history).toHaveBeenCalled();
     return history.mock.calls[0]?.[0];
   });
-  expectRequest(request, ["cpu.total"], 60);
+  expectRequest(request, ["cpu.total"], 500);
   await waitFor(() => {
     expect(chart("CPU", 15)).toBeOnTheScreen();
     expect(data.cpu?.series[0]?.values).toEqual([
-      ...Array<null>(39).fill(null),
-      ...Array<number>(21).fill(20),
+      ...Array<null>(599).fill(null),
+      20,
+      ...fiveMinuteValues(20),
     ]);
   });
 });
@@ -437,12 +470,15 @@ test("a failed history refresh keeps the older CPU slots from the last good repl
     .mockImplementation(async (request) => {
       const reply = historyReply(request);
       const [series] = reply.series;
-      const points = Array.from({ length: request.max_points }, (_, index) => ({
-        t: edge - longWindow + index * reply.bucket_ms,
-        avg: 90,
-        min: 90,
-        max: 90,
-      }));
+      const points = Array.from(
+        { length: longWindow / reply.bucket_ms },
+        (_, index) => ({
+          t: edge - longWindow + index * reply.bucket_ms,
+          avg: 90,
+          min: 90,
+          max: 90,
+        })
+      );
       return {
         status: "ok",
         data: { ...reply, series: series ? [{ ...series, points }] : [] },
@@ -476,17 +512,12 @@ test("a failed history refresh keeps the older CPU slots from the last good repl
 
 test("Network requests both directions once and draws old and new mirrored bars with gaps", async () => {
   const transport = createMockTransport({ autoTick: false, historyRows: 0 });
-  const history = jest
-    .spyOn(transport, "hostHistory")
-    .mockImplementation(async (request) => ({
-      status: "ok",
-      data: historyReply(request),
-    }));
+  const history = serveHistory(transport);
   const data = await renderCards(transport, longWindow);
   function expected(stored: number, recent: number) {
-    const buckets = Array<number | null>(48).fill(null);
-    buckets[0] = buckets[1] = buckets[3] = stored;
-    return buckets.fill(recent, 31);
+    const buckets = Array<number | null>(39).fill(null);
+    buckets[0] = buckets[2] = stored;
+    return buckets.fill(recent, 24);
   }
   await waitFor(() => {
     expect(chart("Network", 15)).toBeOnTheScreen();
@@ -494,10 +525,143 @@ test("Network requests both directions once and draws old and new mirrored bars 
     expect(data.network?.down).toEqual(expected(80_000, 40_000));
   });
   expectRequest(
-    history.mock.calls.find(([request]) => request.max_points === 48)?.[0],
+    history.mock.calls.find(([request]) => request.max_points === 40)?.[0],
     keys.slice(2),
-    48
+    40
   );
-  expect(data.network?.intervalMs).toBe(18_750);
+  expect(data.network?.intervalMs).toBe(23_000);
   expect(data.network?.tEndMs).toBe(edge);
+});
+
+test.each([
+  { density: "Overview", compactNetwork: false, up: [40_000, null, 40_000] },
+  { density: "compact", compactNetwork: true, up: [40_000, 40_000, null] },
+])(
+  "a stored Network bar half inside a gap keeps its measured average at $density density",
+  async ({ compactNetwork, up }) => {
+    const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+    jest.spyOn(transport, "hostHistory").mockImplementation(async (request) => {
+      const page = historyReply(request);
+      const first = page.series[0]?.points[0]?.t ?? 0;
+      // Asleep from the middle of the oldest stored bucket to the middle of the next.
+      const gap = {
+        start_ms: first + page.bucket_ms / 2,
+        end_ms: first + page.bucket_ms * 1.5,
+        module: null,
+        reason: "sleep" as const,
+      };
+      return { status: "ok", data: { ...page, gaps: [gap] } };
+    });
+    const data = await renderCards(transport, longWindow, { compactNetwork });
+    await waitFor(() => {
+      expect(data.network?.up.slice(0, 3)).toEqual(up);
+      expect(data.network?.down.slice(0, 3)).toEqual(
+        up.map((value) => (value === null ? null : value * 2))
+      );
+    });
+  }
+);
+
+function cpuFrame(
+  transport: MockTransport,
+  elapsedMs: number,
+  cpu: number | null
+) {
+  return act(() =>
+    transport.push({
+      kind: "frame",
+      layout_no: layout,
+      timeline: 0,
+      ts_ms: edge + elapsedMs,
+      values: [cpu, null, null, null],
+      held: [cpu ?? 45, null, null, null],
+    })
+  );
+}
+
+test("the bucket ending on the first ring row takes history, even with a zero status interval", async () => {
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+  serveHistory(transport);
+  const cards = await renderCards(transport, longWindow, {
+    onlyCpu: true,
+    rows: 899,
+    statusInterval: 0,
+  });
+  await waitFor(() => expect(chart("CPU", 15)).toHaveStyle({ height: 88 }));
+  expect(cards.cpu?.intervalMs).toBe(1000);
+  expect(cards.cpu?.series[0]?.values).toEqual([
+    90,
+    ...Array<number>(897).fill(20),
+    null,
+    20,
+  ]);
+});
+
+test("compact demand draws the stored grid until a measured frame arrives", async () => {
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+  serveHistory(transport);
+  const cards = await renderCards(transport, longWindow, {
+    onlyCpu: true,
+    backfill: false,
+  });
+  await cpuFrame(transport, 0, null);
+  await waitFor(() => expect(cards.cpu?.intervalMs).toBe(10_000));
+  expect(cards.cpu?.series[0]?.values).toEqual([
+    90,
+    90,
+    null,
+    90,
+    ...Array<null>(85).fill(null),
+    90,
+  ]);
+  expect(screen.getByText("45%", child)).toBeOnTheScreen();
+  await cpuFrame(transport, 1000, 35);
+  expect(cards.cpu?.intervalMs).toBe(1000);
+  expect(cards.cpu?.series[0]?.values.slice(-3)).toEqual([90, null, 35]);
+});
+
+test("a late tick updates the open one-hour average without moving a closed spike", async () => {
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+  const cards = await renderCards(transport, 60 * MINUTE_MS, {
+    onlyCpu: true,
+    rows: 1,
+  });
+  await cpuFrame(transport, 5000, 80);
+  await cpuFrame(transport, 15_400, 30);
+  expect(cards.cpu?.intervalMs).toBe(5000);
+  expect(cards.cpu?.series[0]?.values.slice(-4)).toEqual([20, 80, null, 30]);
+
+  // Reprojecting closed rows on this tick's grid would put the spike at 4.75 s.
+  await cpuFrame(transport, 16_750, 40);
+  expect(cards.cpu?.series[0]?.values.slice(-4)).toEqual([20, 80, null, 35]);
+});
+
+test("a six-hour card stays on stored history even with a live reading", async () => {
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+  serveHistory(transport);
+  const cards = await renderCards(transport, 360 * MINUTE_MS, {
+    onlyCpu: true,
+  });
+  await waitFor(() => expect(cards.cpu?.intervalMs).toBe(4 * MINUTE_MS));
+  expect(cards.cpu?.series[0]?.values).toEqual([
+    90,
+    90,
+    null,
+    90,
+    ...Array<null>(85).fill(null),
+    90,
+  ]);
+  expect(screen.getByText("20%", child)).toBeOnTheScreen();
+});
+
+test("the card retains its rows through reconnect and resumes at the next frame", async () => {
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+  const cards = await renderCards(transport, shortWindow, { onlyCpu: true });
+  await cpuFrame(transport, 1000, 35);
+  await setAppState("background");
+  await setAppState("active");
+  await waitFor(() => expect(transport.subscriberCount()).toBe(1));
+  expect(cards.cpu?.series[0]?.values.slice(-3)).toEqual([null, 20, 35]);
+  await cpuFrame(transport, 2000, 40);
+  expect(cards.cpu?.series[0]?.values.slice(-3)).toEqual([20, 35, 40]);
 });

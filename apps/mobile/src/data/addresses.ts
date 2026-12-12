@@ -17,10 +17,19 @@ export interface AddressRow {
   hint?: string;
 }
 
+/** The public address lookup: still running, its answer, or no answer. */
+export interface PublicIp {
+  state: "pending" | "ready" | "unavailable";
+  ip?: string;
+}
+
 interface AddressLines {
   /** Interface and link speed from the address answer, for the header. */
   subtitle: string | null;
   rows: readonly AddressRow[];
+  /** The local address: the first IPv4, else the first IPv6 (as the Mac popover). */
+  lan: string | null;
+  publicIp: PublicIp;
   /** Why the addresses couldn't be read at all. */
   error: string | null;
   supported: boolean;
@@ -29,6 +38,8 @@ interface AddressLines {
 const NO_ADDRESSES: AddressLines = {
   subtitle: null,
   rows: [],
+  lan: null,
+  publicIp: { state: "unavailable" },
   error: null,
   supported: true,
 };
@@ -50,6 +61,12 @@ function publicRow(publicIp: HostAddressesInfo["public_ip"]): AddressRow {
   }
 }
 
+function publicIp(answer: HostAddressesInfo["public_ip"]): PublicIp {
+  if (answer.state === "known") return { state: "ready", ip: answer.detail.ip };
+  if (answer.state === "pending") return { state: "pending" };
+  return { state: "unavailable" };
+}
+
 function addressLines(answer: HostAddressesInfo): AddressLines {
   const { interface: iface, link_mbps, ipv4, ipv6, public_ip } = answer;
   const speed = link_mbps === null ? null : link_mbps * 1_000_000;
@@ -60,6 +77,8 @@ function addressLines(answer: HostAddressesInfo): AddressLines {
       ...ipv6.map((value) => ({ label: "IPv6", value })),
       publicRow(public_ip),
     ],
+    lan: ipv4[0] ?? ipv6[0] ?? null,
+    publicIp: publicIp(public_ip),
     error: null,
     supported: true,
   };

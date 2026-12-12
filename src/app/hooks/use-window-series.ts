@@ -1,14 +1,10 @@
 import { brushBucketMs } from "@core/brush";
+import { MAX_CHART_POINTS, plainBucketMs } from "@core/chart-buckets";
 import { gridIntervalMs, seriesWindow } from "@core/live-state";
 import { useHostStore } from "~/stores/host-store";
 import { useRingBuckets, useRingLoading } from "./use-ring";
 
-/**
- * At most this many points per series: two per pixel of a chart about 600 px
- * wide (plan 4.7: 15m and 1h are downsampled to 2 points per pixel).
- */
-export const MAX_CHART_POINTS = 1200;
-
+/** Chart series on a common time grid, with their loading and error state. */
 export interface WindowSeries {
   /** Per key, oldest first, `intervalMs` apart; `null` is a gap. */
   values: Record<string, (number | null)[]>;
@@ -33,6 +29,8 @@ export interface WindowSeries {
  * With `brush` (D-089) the points are a width that divides 10 s or is a
  * multiple of it (3 s at 1h becomes 5 s), so a selection snapped to 10 s
  * buckets lines up with them.
+ *
+ * @throws {RangeError} When `windowMs` or the grid interval is not a positive finite number.
  */
 export function useWindowSeries(
   keys: readonly string[],
@@ -41,7 +39,7 @@ export function useWindowSeries(
 ): WindowSeries {
   const store = useHostStore();
   const interval = gridIntervalMs(store.getState().status);
-  const plainMs = Math.ceil(windowMs / interval / MAX_CHART_POINTS) * interval;
+  const plainMs = plainBucketMs(windowMs, interval, MAX_CHART_POINTS);
   const bucketMs = brush ? brushBucketMs(plainMs, interval) : plainMs;
   const factor = bucketMs / interval;
   const ringLoading = useRingLoading(

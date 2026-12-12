@@ -5,10 +5,11 @@ import { historyGrid } from "@core/history-grid";
 import { gapBands } from "@core/history-state";
 import { currentLayout, held } from "@core/live-selectors";
 import { labelOf, seriesKeyString } from "@core/series-key";
+import { HEATMAP_COLUMNS } from "@core/series-stats";
 import { gapBandsModel } from "@core/widget-models/gap-band";
 import { heatMatrixModel } from "@core/widget-models/heat-matrix";
 import { memo, useMemo, useState } from "react";
-import { useWindowDimensions } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { shallow } from "zustand/shallow";
 import {
   type HistoryRange,
@@ -16,15 +17,12 @@ import {
   useRefreshOnRangeChange,
 } from "@/data/history";
 import { useHostLive } from "@/data/live";
+import { RangeTimeAxis } from "@/module/chart-axes";
 import { HistoryNotice } from "@/module/history-notice";
 import { ModuleNotice } from "@/module/module-notice";
 import { Card } from "@/ui/card";
 import { Text } from "@/ui/text";
-import {
-  type HeatColumns,
-  HeatMatrix,
-  squareCellColumns,
-} from "@/widgets/heat-matrix";
+import { type HeatColumns, HeatMatrix, scaled } from "@/widgets/heat-matrix";
 import { StatList } from "@/widgets/stat-list";
 
 const TEMPERATURE_DOMAIN = [20, 110] as const;
@@ -32,8 +30,53 @@ const TEMPERATURE_DOMAIN = [20, 110] as const;
 const ZONE_SIDES: HeatColumns = { label: 48, reading: 50 };
 /** Sensor names are longer; they wrap inside this column. */
 const SENSOR_SIDES: HeatColumns = { label: 96, reading: 50 };
-// The card's p-3 on each side.
-const CARD_PADDING = 24;
+const HEATMAP_WIDTH = { columns: HEATMAP_COLUMNS };
+/** Card horizontal padding (28 pt) plus the two gap-2 gutters (14 pt) around the cells. */
+const AXIS_CHROME_WIDTH = 42;
+
+function ThermalTimeAxis({
+  fromMs,
+  toMs,
+  nowMs,
+  cardWidth,
+  sides,
+}: {
+  fromMs: number;
+  toMs: number;
+  nowMs: number;
+  cardWidth: number;
+  sides: HeatColumns;
+}) {
+  const [axisWidth, setAxisWidth] = useState(0);
+  const { fontScale } = useWindowDimensions();
+  const side = scaled(sides, fontScale);
+  const axisScale = Math.min(1.5, fontScale);
+  const plotWidth =
+    axisWidth > 0
+      ? axisWidth
+      : Math.max(0, cardWidth - side.label - side.reading - AXIS_CHROME_WIDTH);
+  return (
+    <View className="flex-row items-center gap-2">
+      {/* Runtime scaled label column width to align ticks with the heatmap cells. */}
+      <View style={{ width: side.label }} />
+      <View
+        className="min-w-0 flex-1"
+        testID="thermal-time-axis"
+        onLayout={({ nativeEvent }) => setAxisWidth(nativeEvent.layout.width)}
+      >
+        <RangeTimeAxis
+          fromMs={fromMs}
+          toMs={toMs}
+          nowMs={nowMs}
+          width={plotWidth}
+          scale={axisScale}
+        />
+      </View>
+      {/* Runtime scaled reading column width to align ticks with the heatmap cells. */}
+      <View style={{ width: side.reading }} />
+    </View>
+  );
+}
 
 /** Render a heatmap and current readings for available temperature sensors. */
 export const ThermalHistory = memo(function ThermalHistory({
@@ -73,15 +116,11 @@ export const ThermalHistory = memo(function ThermalHistory({
   const windowMs = range.toMs - range.fromMs;
   const sides = zones ? ZONE_SIDES : SENSOR_SIDES;
   const [width, setWidth] = useState(0);
-  const { fontScale } = useWindowDimensions();
-  const count =
-    width > 0 ? squareCellColumns(width - CARD_PADDING, sides, fontScale) : 0;
-  const columns = useMemo(() => ({ columns: count }), [count]);
   const history = useHostHistory(
     host,
     selection,
     range,
-    rows.length && count > 0 ? columns : null
+    width > 0 && rows.length > 0 ? HEATMAP_WIDTH : null
   );
   useRefreshOnRangeChange(windowMs, history);
   const data = history.data;
@@ -152,6 +191,8 @@ export const ThermalHistory = memo(function ThermalHistory({
   const clamped = data?.page.clamped.some(
     ({ kind }) => kind === "series" || kind === "bytes"
   );
+  const displayedRange = data?.range ?? range;
+  const nowMs = Math.max(range.toMs, displayedRange.toMs);
   return (
     <Card
       className="gap-2"
@@ -162,6 +203,15 @@ export const ThermalHistory = memo(function ThermalHistory({
         {title}
       </Text>
       <HeatMatrix model={display} height={0} gapBands={gaps} sides={sides} />
+      {width > 0 && (
+        <ThermalTimeAxis
+          fromMs={displayedRange.fromMs}
+          toMs={displayedRange.toMs}
+          nowMs={nowMs}
+          cardWidth={width}
+          sides={sides}
+        />
+      )}
       {clamped && (
         <ModuleNotice message="History is available for only some temperature sensors." />
       )}

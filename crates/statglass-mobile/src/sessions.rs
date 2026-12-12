@@ -28,6 +28,7 @@ mod live;
 mod phone_id;
 mod processes;
 mod registry;
+mod samples;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -94,6 +95,7 @@ impl Sessions {
         device_key: &[u8],
         mut offered: Vec<statglass_ipc::mobile::OfferedHost>,
         unavailable: Vec<statglass_ipc::mobile::UnavailableHostInfo>,
+        units: Option<statglass_schema::SharedUnits>,
     ) -> Result<PairedHost, CommandError> {
         self.registry
             .update_hosts(Some((host.id, device_key)), |_, hosts, store, handover| {
@@ -107,6 +109,7 @@ impl Sessions {
                     name: host.name.clone(),
                     offered,
                     unavailable,
+                    units,
                 };
                 store.controllers.remove(&host.id);
                 *handover = (!paired.offered.is_empty()).then(|| PendingHandover::Pairing {

@@ -1,3 +1,4 @@
+import { formatClock } from "@core/format";
 import {
   type LiveMsg,
   RING_SPAN_MS,
@@ -10,7 +11,12 @@ import {
   reduceLive,
   seriesWindow,
 } from "./live-state";
-import { lastMeasuredMs, readFailure, readFailureMs } from "./read-failure";
+import {
+  lastMeasuredMs,
+  readFailure,
+  readFailureMs,
+  readFailureText,
+} from "./read-failure";
 
 const SERIES: SeriesKey[] = [
   { metric: "cpu.total", labels: [] },
@@ -118,5 +124,21 @@ describe("series disappeared", () => {
     expect(w.values).toEqual([60, 61, null, null]);
     // Gone from the layout is "not measured", not a failed read.
     expect(readFailure(s, "thermal.hottest")).toBeNull();
+  });
+});
+
+describe("readFailureText", () => {
+  it("says nothing while the read is fine", () => {
+    expect(readFailureText(undefined)).toBeUndefined();
+  });
+
+  it("names the last good reading's clock time when there is one", () => {
+    expect(readFailureText(1000)).toBe(
+      `Sensor read failed · last value ${formatClock(1000)}`
+    );
+  });
+
+  it("drops the time when the ring never measured the series", () => {
+    expect(readFailureText(null)).toBe("Sensor read failed");
   });
 });

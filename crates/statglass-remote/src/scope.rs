@@ -39,7 +39,7 @@ impl RestrictedCommand {
 pub enum SessionScope {
     /// The desktop or a full key: everything.
     Full,
-    /// A phone's restricted key: metrics, history and network addresses.
+    /// A phone's restricted key: metrics, history, recent samples and network addresses.
     Restricted { device: DeviceTag },
 }
 
@@ -47,7 +47,7 @@ impl SessionScope {
     /// Whether `query` is answered in this scope.
     pub fn allows(&self, query: &Query) -> bool {
         match query {
-            Query::History(_) | Query::NetworkAddresses => true,
+            Query::History(_) | Query::NetworkAddresses | Query::RecentSamples(_) => true,
             Query::UsageByApp { .. }
             | Query::HistoricalUsage(_)
             | Query::UsageProcesses(_)

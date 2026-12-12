@@ -67,6 +67,7 @@ async function installRestoredCore() {
     name: studio.display_name,
     offered: [],
     unavailable: [{ id: "warehouse", name: "Warehouse", reason: "proxy_jump" }],
+    units: null,
   };
   const native = new FakeNative();
   let keyChanged = true;

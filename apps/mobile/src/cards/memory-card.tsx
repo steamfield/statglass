@@ -8,8 +8,17 @@ import { MeterTrack } from "@/widgets/meter-track";
 import { StackBar } from "@/widgets/stack-bar";
 import { StatList } from "@/widgets/stat-list";
 
-export function MemoryCard({ memory, totalBytes, ...chrome }: MemoryCardProps) {
-  const card = memoryCard(memory, { totalBytes, compact: chrome.compact });
+export function MemoryCard({
+  memory,
+  totalBytes,
+  bytes,
+  ...chrome
+}: MemoryCardProps) {
+  const card = memoryCard(memory, {
+    ...(bytes !== undefined && { bytes }),
+    totalBytes,
+    compact: chrome.compact,
+  });
   const pressure = card.bars[0];
   const legend = [
     ...card.segments.map(({ label, value, step }) => ({

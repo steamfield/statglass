@@ -22,6 +22,7 @@ it("previews without waiting and approves on the next tick", async () => {
       name: "MacBook Pro",
       offered: [],
       unavailable: [],
+      units: null,
     },
   });
 });

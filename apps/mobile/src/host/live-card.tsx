@@ -1,12 +1,11 @@
+/** Connect host readings and chart windows to the card renderers. */
 import { formatPercent } from "@core/format";
-import type { HostId } from "@core/generated/types";
 import {
   selectBattery,
   selectCpu,
   selectGpu,
   selectMemory,
   selectNetwork,
-  selectPower,
   selectPowerSource,
 } from "@core/live-selectors";
 import {
@@ -15,42 +14,32 @@ import {
   gpuCard,
   memoryCard,
   networkCard,
-  powerCard,
 } from "@core/popover/cards";
 import { memo } from "react";
-import type { ViewProps } from "react-native";
 import { shallow } from "zustand/shallow";
 import { BatteryCard } from "@/cards/battery-card";
+import { AREA_HEIGHT } from "@/cards/card-stream";
 import { CpuCard } from "@/cards/cpu-card";
 import { GpuCard } from "@/cards/gpu-card";
 import { MemoryCard } from "@/cards/memory-card";
 import { NetworkCard } from "@/cards/network-card";
-import { PowerCard } from "@/cards/power-card";
 import type {
   BatteryCardProps,
-  CardChrome,
   CpuCardProps,
   GpuCardProps,
   MemoryCardProps,
   ModuleCardProps,
   NetworkCardProps,
-  PowerCardProps,
 } from "@/cards/types";
-import { type PhoneLive, subscribing, useHostLive } from "@/data/live";
+import { useHostAddresses } from "@/data/addresses";
+import { useDisplayUnits } from "@/data/display-units";
+import { useHostLive } from "@/data/live";
 import { useCompactStream, useNetworkBars } from "@/data/live-stream";
+import { historyNoticeFor, useReadNotice } from "./card-notices";
+import { LivePower } from "./live-card-power";
+import { type LiveProps, selectAwaiting } from "./live-card-props";
 
-type LiveProps = CardChrome &
-  Pick<ViewProps, "accessibilityActions" | "onAccessibilityAction"> & {
-    host: HostId;
-  };
 const percentCeiling = { formatCeiling: formatPercent };
-/**
- * A subscribe is on its way but no layout has arrived, so nothing says yet
- * which series the host reports. A failed subscribe isn't awaiting anything.
- */
-const selectAwaiting = (state: PhoneLive) =>
-  state.layoutNo === null && subscribing(state);
-
 // The raw readings and stream props still feed the scaffold's card bodies.
 // Content and controls use the same ModuleCardProps contract as the polish.
 const CpuPresentation = memo(function CpuPresentation(props: CpuCardProps) {
@@ -73,9 +62,19 @@ function Cpu({ host, ...chrome }: LiveProps) {
     seriesKey: "cpu.total",
     subject: "CPU",
     now: formatPercent(cpu.total),
-    height: 52,
+    height: AREA_HEIGHT,
+    compact: chrome.compact,
   });
-  return <CpuPresentation {...chrome} cpu={cpu} stream={stream} />;
+  const notice = useReadNotice(host, "cpu.total");
+  return (
+    <CpuPresentation
+      {...chrome}
+      cpu={cpu}
+      stream={stream}
+      notice={notice}
+      historyNotice={historyNoticeFor(stream.historyFailure)}
+    />
+  );
 }
 
 function Memory({
@@ -85,6 +84,7 @@ function Memory({
   ...chrome
 }: LiveProps & { totalBytes: number | null; macOs: boolean }) {
   const reading = useHostLive(host, selectMemory, shallow);
+  const { bytes } = useDisplayUnits();
   const awaiting = useHostLive(host, selectAwaiting);
   // Until the layout arrives, an expanded Mac card keeps the shape it will
   // have (pressure and composition rows, as dashes) so data doesn't resize it.
@@ -94,10 +94,16 @@ function Memory({
       : reading;
   const props: MemoryCardProps & ModuleCardProps = {
     ...chrome,
+    notice: useReadNotice(host, "mem.used"),
     card: "memory",
-    content: memoryCard(memory, { totalBytes, compact: chrome.compact }),
+    content: memoryCard(memory, {
+      bytes,
+      totalBytes,
+      compact: chrome.compact,
+    }),
     memory,
     totalBytes,
+    bytes,
   };
   return <MemoryCard {...props} />;
 }
@@ -119,41 +125,21 @@ function Gpu({ host, ...chrome }: LiveProps) {
     seriesKey: "gpu.util",
     subject: "GPU",
     now: formatPercent(gpu.util),
-    height: 40,
+    height: AREA_HEIGHT,
+    compact: chrome.compact,
     yMax: 100,
   });
-  return <GpuPresentation {...chrome} gpu={gpu} stream={stream} />;
-}
-
-function Power({
-  host,
-  includeBattery,
-  macOs,
-  ...chrome
-}: LiveProps & { includeBattery: boolean; macOs: boolean }) {
-  const reading = useHostLive(host, selectPower, shallow);
-  const awaiting = useHostLive(host, selectAwaiting);
-  // A Mac reports power by component; keep those rails while the layout loads.
-  const power = awaiting && macOs ? { ...reading, components: true } : reading;
-  const source = useHostLive(host, selectPowerSource);
-  const battery = useHostLive(
-    host,
-    includeBattery ? selectBattery : noBattery,
-    shallow
+  const notice = useReadNotice(host, "gpu.util");
+  return (
+    <GpuPresentation
+      {...chrome}
+      gpu={gpu}
+      stream={stream}
+      notice={notice}
+      historyNotice={historyNoticeFor(stream.historyFailure)}
+    />
   );
-  const props: PowerCardProps & ModuleCardProps = {
-    ...chrome,
-    card: "power",
-    content: powerCard(power, { battery, powerSource: source }),
-    power,
-    source,
-    battery,
-    awaiting,
-  };
-  return <PowerCard {...props} />;
 }
-
-const noBattery = () => null;
 
 const NetworkPresentation = memo(function NetworkPresentation(
   props: NetworkCardProps
@@ -161,15 +147,34 @@ const NetworkPresentation = memo(function NetworkPresentation(
   const presentation: ModuleCardProps = {
     ...props,
     card: "network",
-    content: networkCard(props.network, { chartLabel: props.bars?.ariaLabel }),
+    content: networkCard(props.network, {
+      ...(props.rate !== undefined && { rate: props.rate }),
+      chartLabel: props.bars?.ariaLabel,
+    }),
   };
   return <NetworkCard {...props} {...presentation} />;
 });
 
 function Network({ host, ...chrome }: LiveProps) {
   const network = useHostLive(host, selectNetwork, shallow);
-  const bars = useNetworkBars(host);
-  return <NetworkPresentation {...chrome} bars={bars} network={network} />;
+  const { rate } = useDisplayUnits();
+  const bars = useNetworkBars(host, chrome.compact);
+  // Only the expanded card shows address lines, and a host that isn't live
+  // gets its connection state rather than a failed addresses read.
+  const live = useHostLive(host, (state) => state.connection === "live");
+  const addresses = useHostAddresses(host, !chrome.compact && live);
+  const notice = useReadNotice(host, "net.rx_total", "net.tx_total");
+  return (
+    <NetworkPresentation
+      {...chrome}
+      bars={bars}
+      network={network}
+      rate={rate}
+      addresses={addresses}
+      notice={notice}
+      historyNotice={historyNoticeFor(bars.historyFailure)}
+    />
+  );
 }
 
 function Battery({ host, ...chrome }: LiveProps) {
@@ -177,6 +182,7 @@ function Battery({ host, ...chrome }: LiveProps) {
   const source = useHostLive(host, selectPowerSource);
   const props: BatteryCardProps & ModuleCardProps = {
     ...chrome,
+    notice: useReadNotice(host, "battery.charge"),
     card: "battery",
     content: batteryCard(battery, { powerSource: source }),
     source,
@@ -185,6 +191,7 @@ function Battery({ host, ...chrome }: LiveProps) {
   return <BatteryCard {...props} />;
 }
 
+/** Render the selected host module at the requested density. */
 export const LiveCard = memo(function LiveCard({
   card,
   totalBytes,
@@ -206,7 +213,9 @@ export const LiveCard = memo(function LiveCard({
     case "gpu":
       return <Gpu {...props} />;
     case "power":
-      return <Power {...props} includeBattery={includeBattery} macOs={macOs} />;
+      return (
+        <LivePower {...props} includeBattery={includeBattery} macOs={macOs} />
+      );
     case "network":
       return <Network {...props} />;
     case "battery":

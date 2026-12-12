@@ -1,25 +1,52 @@
+/** Bounded history reads for dashboard host cards, on each host's clock. */
+import { bucketCount } from "@core/chart-buckets";
+import { HISTORY_TIERS, type HistoryPage } from "@core/generated/types";
 import { historyGrid } from "@core/history-grid";
 import { gapBands } from "@core/history-state";
 import { CLOCK_STEP_THRESHOLD_MS, hostClock } from "@core/host-clock";
-import { historyKeys, sameHost } from "@core/query-keys";
-import { MINUTE_MS } from "@core/time-grid";
+import { historyKeys } from "@core/query-keys";
 import { unwrap } from "@core/transport";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import {
+  type ChartWindowState,
+  useChartWindow,
+} from "~/hooks/use-chart-window";
 import { useHostSelection } from "~/lib/host-selection";
-import { holdWhile } from "~/lib/queries/hold";
 import { useTransport } from "~/lib/transport-context";
 
 const KEYS = ["cpu.total", "mem.used"];
-const WINDOW_MS = 10 * MINUTE_MS;
+const SELECTORS = KEYS.map((metric) => ({ metric, labels: [] }));
+const CARD_BUCKETS = 60;
 
-/** Read mirrors directly: cards never open a remote detail subscription. */
-export function useHostRecentHistory(hostId: string, offsetMs = 0) {
-  const transport = useTransport();
+function cardRange(hostId: string, range: ChartWindowState | null) {
+  const windowMs = range?.windowMs ?? 0;
+  const endMs = range?.endMs ?? null;
+  const bucketMs = Math.max(
+    HISTORY_TIERS[0].bucket_ms,
+    Math.ceil(windowMs / CARD_BUCKETS)
+  );
+  const points = range ? bucketCount(windowMs, bucketMs) : 0;
+  const queryKey =
+    endMs === null
+      ? historyKeys.recent(hostId, windowMs)
+      : historyKeys.hostHistory(
+          hostId,
+          SELECTORS,
+          { fromMs: endMs - windowMs, toMs: endMs },
+          points
+        );
+  return { windowMs, endMs, bucketMs, points, queryKey };
+}
+
+function useCardClock(
+  hostId: string,
+  offsetMs: number,
+  rollingMs: number | null
+) {
   const cache = useQueryClient();
   const selected = useHostSelection()?.selected;
-  const queryKey = historyKeys.recent(hostId, WINDOW_MS);
-  const clock = useRef<() => number>(hostClock(offsetMs));
+  const clock = useRef(hostClock(offsetMs));
   const previousClock = useRef({ hostId, offsetMs });
   useLayoutEffect(() => {
     clock.current = hostClock(offsetMs);
@@ -27,47 +54,79 @@ export function useHostRecentHistory(hostId: string, offsetMs = 0) {
   useEffect(() => {
     const previous = previousClock.current;
     previousClock.current = { hostId, offsetMs };
+    // LocalHost invalidates the selected host's history on a clock step.
     if (
+      rollingMs !== null &&
       hostId !== selected &&
       previous.hostId === hostId &&
       Math.abs(previous.offsetMs - offsetMs) >= CLOCK_STEP_THRESHOLD_MS
     )
       void cache.invalidateQueries(
-        { queryKey: historyKeys.recent(hostId, WINDOW_MS) },
+        { queryKey: historyKeys.recent(hostId, rollingMs) },
         { cancelRefetch: false }
       );
-  }, [cache, hostId, offsetMs, selected]);
+  }, [cache, hostId, offsetMs, selected, rollingMs]);
+  return clock;
+}
+
+function cardHistory({
+  page,
+  fromMs,
+  toMs,
+}: {
+  page: HistoryPage;
+  fromMs: number;
+  toMs: number;
+}) {
+  const grid = historyGrid(page, KEYS, fromMs, toMs);
+  const gaps = (module: "cpu" | "memory") =>
+    gapBands(page.gaps, fromMs, toMs, { module }).map((gap) => ({
+      ...gap,
+      showCaption: false,
+    }));
+  return { ...grid, toMs, cpuGaps: gaps("cpu"), memoryGaps: gaps("memory") };
+}
+
+/** Read the dashboard range from the host's mirror without opening a detail subscription. */
+export function useHostRecentHistory(hostId: string, offsetMs = 0) {
+  const transport = useTransport();
+  const range = useChartWindow();
+  const { windowMs, endMs, bucketMs, points, queryKey } = cardRange(
+    hostId,
+    range
+  );
+  const clock = useCardClock(
+    hostId,
+    offsetMs,
+    range && endMs === null ? windowMs : null
+  );
   const query = useQuery({
+    enabled: range !== null,
     queryKey,
-    placeholderData: holdWhile(queryKey, sameHost),
     queryFn: async () => {
-      const toMs = clock.current();
-      const fromMs = toMs - WINDOW_MS;
+      const toMs = endMs ?? Math.floor(clock.current());
+      const fromMs = toMs - windowMs;
       const page = await unwrap(
         transport.queryHistory({
           host: hostId,
-          selectors: KEYS.map((metric) => ({ metric, labels: [] })),
+          selectors: SELECTORS,
           from_ms: fromMs,
           to_ms: toMs,
-          tier: "s10",
-          max_points: 61,
+          tier: "auto",
+          max_points: points,
         })
       );
       return { page, fromMs, toMs };
     },
-    refetchInterval: 10_000,
+    refetchInterval:
+      endMs === null
+        ? () => bucketMs - (Math.floor(clock.current()) % bucketMs)
+        : false,
+    ...(endMs === null ? {} : { staleTime: "static" }),
   });
-  const data = query.data;
-  const history = useMemo(() => {
-    if (!data) return null;
-    const { page, fromMs, toMs } = data;
-    const grid = historyGrid(page, KEYS, fromMs, toMs);
-    const gaps = (module: "cpu" | "memory") =>
-      gapBands(page.gaps, fromMs, toMs, { module }).map((gap) => ({
-        ...gap,
-        showCaption: false,
-      }));
-    return { ...grid, cpuGaps: gaps("cpu"), memoryGaps: gaps("memory") };
-  }, [data]);
-  return { history, query };
+  const history = useMemo(
+    () => (query.data ? cardHistory(query.data) : null),
+    [query.data]
+  );
+  return { history, query, window: range?.window ?? null };
 }

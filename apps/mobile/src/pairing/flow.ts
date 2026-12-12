@@ -1,3 +1,7 @@
+/**
+ * State machine for pairing one host from QR scan or pasted code through
+ * preview, host approval and storing any units the host shared.
+ */
 import { commandError, commandErrorText } from "@core/command-error";
 import type {
   CommandError,
@@ -8,9 +12,11 @@ import { isNativeError, type NativeError } from "@core/native-errors";
 import type { CommandResult } from "@core/transport";
 import { deviceName, modelName } from "expo-device";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { usePhoneSettingsActions } from "@/data/phone-settings";
 import { isDemoPairingCode, usePhonePairing } from "@/session/pairing";
 
 type Method = "scan" | "paste";
+/** Camera permission and readiness state during QR scanning. */
 export type CameraStep = "priming" | "granted" | "denied" | "unavailable";
 type PairingError = CommandError | NativeError;
 
@@ -20,6 +26,7 @@ type Offer = {
   preview: PairingPreview;
 };
 
+/** Current stage of a single pairing attempt. */
 export type PairingStep =
   | { kind: "idle" }
   | { kind: "scanning"; camera: CameraStep }
@@ -44,6 +51,7 @@ function pairingError(error: unknown): PairingError {
 /** Local state for one offer. Leaving a step abandons its pending reply. */
 export function usePairingFlow() {
   const pairing = usePhonePairing();
+  const { set: setPhoneSettings } = usePhoneSettingsActions();
   const [step, setStep] = useState<PairingStep>(IDLE);
   const inFlight = useRef<AbortController | null>(null);
 
@@ -113,6 +121,15 @@ export function usePairingFlow() {
   function confirm() {
     if (step.kind !== "previewing") return;
     const { method, text, preview } = step;
+    const demo = isDemoPairingCode(text);
+    // Rust persists the host once the native call starts, even if the user cancelled
+    // while waiting, so the Mac's units are kept wherever an ok reply lands.
+    const storeMacUnits = (result: CommandResult<PairedHost>) => {
+      if (result.status === "ok" && !demo && result.data.units) {
+        setPhoneSettings({ units: result.data.units });
+      }
+      return result;
+    };
     void run<PairedHost>(
       (signal) =>
         preview.expires_ms <= Date.now()
@@ -120,15 +137,12 @@ export function usePairingFlow() {
               status: "error",
               error: { kind: "pairing", reason: "expired", message: "" },
             })
-          : pairing.pair(
-              text,
-              deviceName ?? "iPhone",
-              modelName ?? "iPhone",
-              signal
-            ),
+          : pairing
+              .pair(text, deviceName ?? "iPhone", modelName ?? "iPhone", signal)
+              .then(storeMacUnits),
       { ...step, kind: "waiting" },
       { method, host: preview.name },
-      (result) => ({ kind: "paired", result, demo: isDemoPairingCode(text) })
+      (paired) => ({ kind: "paired", result: paired, demo })
     );
   }
 

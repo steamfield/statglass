@@ -471,7 +471,7 @@ impl<R: tauri::Runtime> SettingsFile for PluginStoreFile<R> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::cell::RefCell;
     use std::sync::Arc;
 
@@ -481,7 +481,7 @@ mod tests {
 
     /// A settings file in memory that outlives the owner, so a test can "restart".
     #[derive(Clone, Default)]
-    pub(super) struct MemFile {
+    pub(crate) struct MemFile {
         pub(super) value: Arc<Mutex<Option<serde_json::Value>>>,
         pub(super) fail: Arc<Mutex<bool>>,
         pub(super) saves: Arc<Mutex<u32>>,
@@ -502,7 +502,7 @@ mod tests {
     }
 
     #[derive(Default)]
-    pub(super) struct Recorder {
+    pub(crate) struct Recorder {
         pub(super) calls: RefCell<Vec<String>>,
         pub(super) refuse: bool,
     }

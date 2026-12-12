@@ -250,7 +250,8 @@ test("More shows the saved six-hour window and its selected row when a module re
 });
 
 test("scrubbing reads the selected bucket, a long press pins a gap and plays a haptic", async () => {
-  const transport = createMockTransport({ autoTick: false, historyRows: 2 });
+  // No live rows, so the 15-minute chart draws the stubbed history.
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
   const history = observeHistory(transport, async (request) => ({
     status: "ok",
     data: cpuPage(request),
@@ -287,15 +288,21 @@ test("scrubbing reads the selected bucket, a long press pins a gap and plays a h
   });
   expect(selection).toHaveBeenCalledTimes(1);
   expect(selection).toHaveBeenCalledWith(Haptics.ImpactFeedbackStyle.Medium);
-  expect(screen.getByText("Total · —")).toBeOnTheScreen();
+  expect(screen.getAllByText(PAUSE_EXPLANATION).length).toBeGreaterThanOrEqual(
+    1
+  );
+  expect(screen.queryByText("Total · —")).not.toBeOnTheScreen();
   expect(
     screen.getByText(formatClockSeconds(from + MINUTE_MS))
   ).toBeOnTheScreen();
+  expect(screen.getByText("1 min avg")).toBeOnTheScreen();
   expect(chart).toHaveAccessibilityValue({
-    text: `${formatClockSeconds(from + MINUTE_MS)}, Total: No samples, System: No samples`,
+    text: `${formatClockSeconds(from + MINUTE_MS)}, 1 min avg, ${PAUSE_EXPLANATION}`,
   });
   await fireEvent.press(screen.getByRole("button", { name: "Clear pin" }));
-  expect(screen.queryByText("Total · —")).not.toBeOnTheScreen();
+  expect(
+    screen.queryByText(formatClockSeconds(from + MINUTE_MS))
+  ).not.toBeOnTheScreen();
 });
 
 test("loading resolves to explicit empty history and events", async () => {
@@ -314,7 +321,8 @@ test("loading resolves to explicit empty history and events", async () => {
 });
 
 test("the ceiling sits outside the plot and VoiceOver double-tap pins and clears", async () => {
-  const transport = createMockTransport({ autoTick: false, historyRows: 2 });
+  // No live rows, so the 15-minute chart draws the stubbed history.
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
   observeHistory(transport, async (request) => ({
     status: "ok",
     data: cpuPage(request),
@@ -335,13 +343,13 @@ test("the ceiling sits outside the plot and VoiceOver double-tap pins and clears
     nativeEvent: { actionName: "increment" },
   });
   expect(plot).toHaveAccessibilityValue({
-    text: /Total: 30%, System: No samples/,
+    text: /1 min avg, Total: 30%, System: No samples/,
   });
   await fireEvent(plot, "accessibilityAction", {
     nativeEvent: { actionName: "increment" },
   });
   expect(plot).toHaveAccessibilityValue({
-    text: /Total: No samples, System: No samples/,
+    text: new RegExp(`1 min avg, ${PAUSE_EXPLANATION.replace(".", "\\.")}`),
   });
   await fireEvent(plot, "accessibilityTap");
   expect(screen.getByRole("button", { name: "Clear pin" })).toBeOnTheScreen();
@@ -354,7 +362,8 @@ test("the ceiling sits outside the plot and VoiceOver double-tap pins and clears
 });
 
 test("the right edge pins the last returned bucket time within the requested window", async () => {
-  const transport = createMockTransport({ autoTick: false, historyRows: 2 });
+  // No live rows, so the 15-minute chart draws the stubbed history.
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
   const history = observeHistory(transport, async (request) => ({
     status: "ok",
     data: cpuPage(request),
@@ -377,7 +386,7 @@ test("the right edge pins the last returned bucket time within the requested win
     pin.end();
   });
   expect(plot).toHaveAccessibilityValue({
-    text: `${formatClockSeconds(request.to_ms - MINUTE_MS)}, Total: No samples, System: No samples`,
+    text: `${formatClockSeconds(request.to_ms - MINUTE_MS)}, 1 min avg, No samples`,
   });
 });
 
@@ -407,7 +416,8 @@ test("a minute refresh keeps plotted samples, event rows, and the pinned reading
   const initialAppState = AppState.currentState;
   AppState.currentState = "active";
   try {
-    const transport = createMockTransport({ autoTick: false, historyRows: 2 });
+    // No live rows, so the 15-minute chart draws the stubbed history.
+    const transport = createMockTransport({ autoTick: false, historyRows: 0 });
     const history = observeHistory(transport, async (request) => ({
       status: "ok",
       data: {
@@ -442,7 +452,7 @@ test("a minute refresh keeps plotted samples, event rows, and the pinned reading
       const request = history.charts().at(-1);
       if (!request) throw new Error("History request did not run");
       const value = {
-        text: `${formatClockSeconds(request.from_ms)}, Total: 30%, System: No samples`,
+        text: `${formatClockSeconds(request.from_ms)}, 1 min avg, Total: 30%, System: No samples`,
       };
       await layoutChart("history-chart-plot");
       expect(screen.getByText("now")).toBeOnTheScreen();
@@ -457,7 +467,8 @@ test("a minute refresh keeps plotted samples, event rows, and the pinned reading
       history.read.mockImplementation(() => new Promise<never>(() => {}));
       await act(() => jest.advanceTimersByTimeAsync(MINUTE_MS));
       expect(history.charts()).toHaveLength(2);
-      expect(screen.queryByText("now")).not.toBeOnTheScreen();
+      // The pin freezes the frame, axis included.
+      expect(screen.getByText("now")).toBeOnTheScreen();
       expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen();
       expect(screen.getAllByText(eventLabel(record))).toHaveLength(2);
       expect(
@@ -590,7 +601,7 @@ test("the first query for a skewed remote uses its host clock for history and ev
 });
 
 test("reports a locked history store once for the shared reply", async () => {
-  const transport = createMockTransport({ autoTick: false, historyRows: 2 });
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
   transport.failNext("hostHistory", {
     kind: "history_unavailable",
     reason: { kind: "locked" },
@@ -790,13 +801,13 @@ test("VoiceOver steps past a leading partial bucket and reads a right-aligned sh
     nativeEvent: { actionName: "increment" },
   });
   expect(plot).toHaveAccessibilityValue({
-    text: `${formatClockSeconds(now - 1.5 * MINUTE_MS)}, Total: 30%, System: No samples`,
+    text: `${formatClockSeconds(now - 1.5 * MINUTE_MS)}, 1 min avg, Total: 30%, System: No samples`,
   });
   await fireEvent(plot, "accessibilityAction", {
     nativeEvent: { actionName: "increment" },
   });
   expect(plot).toHaveAccessibilityValue({
-    text: `${formatClockSeconds(now - 0.5 * MINUTE_MS)}, Total: 40%, System: 7%`,
+    text: `${formatClockSeconds(now - 0.5 * MINUTE_MS)}, 1 min avg, Total: 40%, System: 7%`,
   });
 });
 

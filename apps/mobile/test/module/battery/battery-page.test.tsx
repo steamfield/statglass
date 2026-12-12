@@ -1,5 +1,6 @@
 import "react-native-gesture-handler/jestSetup";
 
+import { wattsParts } from "@core/format";
 import type { Event, LiveMsg } from "@core/generated/types";
 import { PAUSE_EXPLANATION } from "@core/history-state";
 import { PROCESSES } from "@core/mock/fixtures";
@@ -9,12 +10,15 @@ import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 import {
   layoutChart,
   openModule,
+  reading,
   selectMoreRange,
   setModuleClock,
   waitForLiveSubscriber,
+  watchHeld,
 } from "@test/helpers/module-screen";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import * as Localization from "expo-localization";
+import * as moduleChart from "@/module/module-chart";
 
 beforeEach(setModuleClock);
 
@@ -82,6 +86,9 @@ test("shows battery charge, capacity, signed power and energy-ranked processes",
       };
     });
   await openBattery(transport);
+  // A fixed 7-day window reads stored history, which this test seeds.
+  await screen.findByRole("tab", { name: "More, History range" });
+  await selectMoreRange("Last 7 days");
   await layoutCharge();
 
   expect(screen.getByText("On battery · 6:12 remaining")).toBeOnTheScreen();
@@ -129,7 +136,9 @@ test("shows battery charge, capacity, signed power and energy-ranked processes",
   );
   expect(screen.getByText("Charge · 81%")).toBeOnTheScreen();
   expect(screen.queryByText(/Alert.*12%/)).not.toBeOnTheScreen();
-  await selectMoreRange("Last 5 minutes");
+  // The chosen 7-day range now sits in the control's third segment.
+  await fireEvent.press(screen.getByRole("tab", { name: "7d, History range" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Last 5 minutes" }));
   await waitFor(() =>
     expect(
       read.mock.calls.some(
@@ -182,6 +191,8 @@ test("retries a busy host, then distinguishes an empty history and its gap from 
       message: "Try again",
     });
   await openBattery(transport);
+  await screen.findByRole("tab", { name: "More, History range" });
+  await selectMoreRange("Last 7 days");
   await layoutCharge();
   expect(screen.getByText("Loading history…")).toBeOnTheScreen();
   await act(() => jest.advanceTimersByTimeAsync(3000));
@@ -302,3 +313,29 @@ test.each([
     ).toHaveAccessibilityValue({ text: figure });
   }
 );
+
+test("a live tick on a stored range redraws the readings, not the charge chart", async () => {
+  const transport = createMockTransport({ autoTick: false, historyRows: 3 });
+  const charts = jest.spyOn(moduleChart, "ModuleChart");
+  const nextTick = watchHeld(transport);
+  await openModule(transport, "battery");
+  await nextTick();
+  await selectMoreRange("Last 7 days");
+  await layoutCharge();
+  const drawn = () =>
+    charts.mock.calls
+      .map(([{ label }]) => label)
+      .filter((label) => label === "Battery charge history");
+  await waitFor(() => expect(drawn().length).toBeGreaterThan(0));
+  await nextTick();
+  charts.mockClear();
+
+  const held = await nextTick();
+
+  expect(
+    screen.getByRole("image", { name: "Battery power (W)" })
+  ).toHaveAccessibilityValue({
+    text: wattsParts(Math.abs(reading(held, "battery.power"))).value,
+  });
+  expect(drawn()).toEqual([]);
+});

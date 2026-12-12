@@ -23,6 +23,7 @@ mod docker;
 mod history;
 mod live;
 mod registry;
+mod samples;
 
 pub(super) const WAIT: Duration = Duration::from_secs(5);
 const NOW: i64 = 1_788_220_800_000;

@@ -12,7 +12,7 @@ import type { MirrorBarsData } from "@core/widget-models/mirror-bars";
 import type { StreamAreaData } from "@core/widget-models/stream-area";
 import type { Accent } from "@core/widget-models/tokens";
 import { useMemo, useRef } from "react";
-import { useCardWindow } from "./card-window";
+import { type CardHistoryQuery, useCardWindow } from "./card-window";
 import { useNiceCeiling } from "./nice-ceiling";
 import { usePhoneSettings } from "./phone-settings";
 
@@ -49,6 +49,11 @@ function useLiveChartLabel(
   return chartLabel({ subject, spanMs: windowMs, now: held.current.now });
 }
 
+/** A card plot with the failed first history read, when it has one. */
+export type WithHistoryFailure<T> = T & {
+  historyFailure: CardHistoryQuery | null;
+};
+
 /** Display options for a single series on a live card. */
 export interface CompactStreamOptions {
   /** The live series key to draw, such as `gpu.util`. */
@@ -59,6 +64,8 @@ export interface CompactStreamOptions {
   subject: string;
   /** The formatted current figure. Omit it to leave the figure out of the name. */
   now?: string | undefined;
+  /** Compact cards keep the popover grid. */
+  compact?: boolean;
   /** Plot height in points. */
   height: number;
   /** A fixed ceiling, such as 100 for a percentage. Omit it to autoscale. */
@@ -71,7 +78,11 @@ export interface CompactStreamOptions {
   bare?: boolean;
 }
 
-/** Prepare a compact chart over the saved chart window. */
+/**
+ * Prepare an area chart over the saved chart window.
+ * @throws {Error} When no phone transport is available.
+ * @throws {RangeError} When the saved window is invalid.
+ */
 export function useCompactStream(
   host: HostId,
   {
@@ -80,12 +91,13 @@ export function useCompactStream(
     subject,
     now,
     height,
+    compact = false,
     yMax,
     minCeiling = 10,
     formatCeiling = formatPercent,
     bare = false,
   }: CompactStreamOptions
-): StreamAreaData {
+): WithHistoryFailure<StreamAreaData> {
   const windowMs = usePhoneSettings((s) => s.chartWindowMs);
   const keys = useMemo(() => [seriesKey], [seriesKey]);
   const {
@@ -95,7 +107,8 @@ export function useCompactStream(
     intervalMs,
     edgeMs,
     loading,
-  } = useCardWindow(host, keys, windowMs, STREAM_SLOTS);
+    historyFailure,
+  } = useCardWindow(host, keys, windowMs, compact ? STREAM_SLOTS : "area");
   // The ceiling decays on the 1 Hz edge, not the bucket boundary.
   const auto = useNiceCeiling(values, edgeMs ?? tEndMs, minCeiling, {
     intervalMs,
@@ -109,8 +122,9 @@ export function useCompactStream(
     edgeMs
   );
   const ceiling = yMax ?? auto;
-  return useMemo<StreamAreaData>(
+  return useMemo<WithHistoryFailure<StreamAreaData>>(
     () => ({
+      historyFailure,
       loading,
       series: [{ key: seriesKey, values, step: 1 }],
       tEndMs,
@@ -126,6 +140,7 @@ export function useCompactStream(
       }),
     }),
     [
+      historyFailure,
       loading,
       seriesKey,
       values,
@@ -142,8 +157,15 @@ export function useCompactStream(
   );
 }
 
-/** Prepare the upload and download bars and their held ceilings for a Network card. */
-export function useNetworkBars(host: HostId): MirrorBarsData {
+/**
+ * Prepare the Network card's upload and download bars with held ceilings.
+ * @throws {Error} When no phone transport is available.
+ * @throws {RangeError} When the saved window is invalid.
+ */
+export function useNetworkBars(
+  host: HostId,
+  compact = false
+): WithHistoryFailure<MirrorBarsData> {
   const windowMs = usePhoneSettings((s) => s.chartWindowMs);
   const {
     values: [up = EMPTY_VALUES, down = EMPTY_VALUES],
@@ -152,7 +174,14 @@ export function useNetworkBars(host: HostId): MirrorBarsData {
     bucketMs,
     edgeMs,
     loading,
-  } = useCardWindow(host, NETWORK_KEYS, windowMs, NETWORK_SLOTS);
+    historyFailure,
+  } = useCardWindow(
+    host,
+    NETWORK_KEYS,
+    windowMs,
+    compact ? NETWORK_SLOTS : "mirror",
+    true
+  );
   const upMax = useNiceCeiling(up, edgeMs ?? tEndMs, 100_000, {
     intervalMs,
     scope: `${host}:${windowMs}`,
@@ -161,8 +190,9 @@ export function useNetworkBars(host: HostId): MirrorBarsData {
     intervalMs,
     scope: `${host}:${windowMs}`,
   });
-  return useMemo<MirrorBarsData>(
+  return useMemo<WithHistoryFailure<MirrorBarsData>>(
     () => ({
+      historyFailure,
       loading,
       up,
       down,
@@ -180,6 +210,16 @@ export function useNetworkBars(host: HostId): MirrorBarsData {
         loading
       ),
     }),
-    [loading, up, down, bucketMs, tEndMs, upMax, downMax, windowMs]
+    [
+      historyFailure,
+      loading,
+      up,
+      down,
+      bucketMs,
+      tEndMs,
+      upMax,
+      downMax,
+      windowMs,
+    ]
   );
 }

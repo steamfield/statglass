@@ -1,49 +1,156 @@
-/** The hosts-list row's sparkline data. */
+/**
+ * The hosts-list row's data: one history read over the chart window at the
+ * row's bucket count, compact summaries folded into the open bucket while the
+ * row is visible, and a refetch each time a bucket closes (RFC 4.4).
+ */
 import { commandError } from "@core/command-error";
-import type {
-  HistoryPage,
-  HostHistoryPage,
-  HostId,
-  LiveMsg,
-  Module,
-} from "@core/generated/types";
-import { historyGrid } from "@core/history-grid";
-import { gapBands } from "@core/history-state";
+import type { HostId, LiveMsg } from "@core/generated/types";
 import { hostClock } from "@core/host-clock";
+import { liveWindowTicks } from "@core/live-window";
 import { hostKeys } from "@core/query-keys";
+import { bucketIndex } from "@core/series-stats";
+import { HOUR_MS } from "@core/time-grid";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useIsFocused } from "expo-router";
-import { useCallback, useContext, useMemo, useState } from "react";
-import { useWindowDimensions } from "react-native";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { RowCharts, RowLatest } from "@/hosts/row-model";
 import { QUERY_DEFAULTS } from "@/lib/query-client";
 import { RowVisibility, useFocusDemand } from "./demand";
-import {
-  type HistoryRange,
-  historyPointBudget,
-  useHostHistory,
-} from "./history";
+import { type HistoryRange, useHostHistory } from "./history";
 import { ROW_METRICS, ROW_SERIES, sparklineKey, useHostStatus } from "./hosts";
 import { useFocusedAppEffect } from "./live";
+import { usePhoneSettings } from "./phone-settings";
+import type { PhoneTransport } from "./seam";
 import {
   appendSummary,
-  networkSparkbars,
-  percentSparkline,
-  SPARKLINE_MS,
+  cpuSparkline,
+  emptyCpuSparkline,
+  loadingCpuSparkline,
+  rowBucketCount,
+  rowBucketMs,
+  rowCpuWindow,
+  rowGapBands,
   SUMMARY_MS,
   type Summary,
-  sparkWindow,
 } from "./sparkline-model";
 import { usePhoneTransport } from "./transport-context";
 
+/** What the summary stream reports back to the row's state. */
+interface SummaryHandlers {
+  onSummary: (summary: Summary) => void;
+  onStatus: (periodMs: number, paused: boolean) => void;
+  onStale: (stale: boolean) => void;
+  onFailure: (reason: unknown) => void;
+  onSubscribed: () => void;
+}
+
+/**
+ * Subscribes to the row's compact summaries, retrying as queries do, and
+ * flags the row stale after three missed periods. Returns the stop function.
+ */
+function streamSummaries(
+  transport: PhoneTransport,
+  id: HostId,
+  handlers: SummaryHandlers
+): () => void {
+  let stopped = false;
+  let unsubscribe: (() => void) | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let staleTimer: ReturnType<typeof setTimeout> | undefined;
+  let periodMs = SUMMARY_MS;
+  let expecting = true;
+  let layout: number | undefined;
+  let indices: number[] = [];
+  const expectSummary = () => {
+    clearTimeout(staleTimer);
+    if (expecting)
+      staleTimer = setTimeout(() => handlers.onStale(true), 3 * periodMs);
+  };
+  const onMessage = (message: LiveMsg) => {
+    if (stopped) return;
+    if (message.kind === "status") {
+      periodMs = Math.max(SUMMARY_MS, message.frame_period_ms);
+      expecting = !message.paused && message.frame_period_ms > 0;
+      handlers.onStatus(periodMs, message.paused);
+      if (!expecting) handlers.onStale(false);
+      expectSummary();
+    } else if (message.kind === "layout") {
+      layout = message.layout_no;
+      indices = ROW_METRICS.map((metric) =>
+        message.series.findIndex(
+          (key) => key.metric === metric && !key.labels.length
+        )
+      );
+    } else if (message.kind === "frame" && message.layout_no === layout) {
+      handlers.onStale(false);
+      expectSummary();
+      const { ts_ms: ts, held, timeline } = message;
+      const values = indices.map((i) => held[i] ?? null);
+      handlers.onSummary({ ts, timeline, intervalMs: periodMs, values });
+    }
+  };
+  const start = async (attempt: number): Promise<void> => {
+    try {
+      const subscription = await transport.subscribeLive(id, onMessage, {
+        series: ROW_SERIES,
+        backfillMs: 0,
+        minPeriodMs: SUMMARY_MS,
+      });
+      if (stopped || subscription.info.status === "error") {
+        subscription.unsubscribe();
+        if (subscription.info.status === "error") throw subscription.info.error;
+        return;
+      }
+      unsubscribe = subscription.unsubscribe;
+      handlers.onSubscribed();
+    } catch (reason) {
+      if (stopped) return;
+      if (QUERY_DEFAULTS.queries.retry(attempt, reason)) {
+        retry = setTimeout(() => void start(attempt + 1), 1_000);
+      } else handlers.onFailure(reason);
+    }
+  };
+  expectSummary();
+  void start(0);
+  return () => {
+    stopped = true;
+    clearTimeout(retry);
+    clearTimeout(staleTimer);
+    unsubscribe?.();
+  };
+}
+
+/**
+ * Where a summary lands: the chart window, the end of the last history read,
+ * and whether the host has no history to fill closed buckets.
+ */
+interface SummaryPlacement {
+  windowMs: number;
+  coveredToMs: number;
+  historyless: boolean;
+}
+
+/**
+ * The summaries not yet in history and the stream's state while the row is
+ * visible and connected. The stream outlives range changes and history reads,
+ * so it reads `placement` when each summary lands.
+ */
 function useRowSummaries(
   id: HostId,
-  visible: boolean,
+  live: boolean,
   refresh: number,
-  width: number
+  placement: { readonly current: SummaryPlacement }
 ) {
   const transport = usePhoneTransport();
-  const cache = useQueryClient();
   const [summaries, setSummaries] = useState<Summary[]>([]);
+  const [periodMs, setPeriodMs] = useState(SUMMARY_MS);
   const [stale, setStale] = useState(false);
   const [paused, setPaused] = useState(false);
   const [failure, setFailure] = useState<{
@@ -52,263 +159,211 @@ function useRowSummaries(
   } | null>(null);
   useFocusedAppEffect(
     useCallback(() => {
-      return visible
-        ? () => {
-            setSummaries([]);
-            setStale(false);
-            setPaused(false);
-            // The next opening needs the history the row missed while hidden.
-            cache.removeQueries({
-              queryKey: sparklineKey(id, width),
-              exact: true,
-            });
-          }
-        : undefined;
-    }, [cache, id, visible, width])
-  );
-  useFocusedAppEffect(
-    useCallback(() => {
-      if (!visible) return;
-      let stopped = false;
-      let unsubscribe: (() => void) | undefined;
-      let retry: ReturnType<typeof setTimeout> | undefined;
-      let staleTimer: ReturnType<typeof setTimeout> | undefined;
-      let intervalMs = SUMMARY_MS;
-      let expecting = true;
-      let layout: number | undefined;
-      let indices: number[] = [];
-      const expectSummary = () => {
-        clearTimeout(staleTimer);
-        if (expecting)
-          staleTimer = setTimeout(() => setStale(true), 3 * intervalMs);
-      };
-      expectSummary();
-      const onMessage = (message: LiveMsg) => {
-        if (stopped) return;
-        switch (message.kind) {
-          case "status":
-            intervalMs = Math.max(SUMMARY_MS, message.frame_period_ms);
-            expecting = !message.paused && message.frame_period_ms > 0;
-            setPaused(message.paused);
-            if (!expecting) setStale(false);
-            expectSummary();
-            break;
-          case "layout":
-            layout = message.layout_no;
-            indices = ROW_METRICS.map((metric) =>
-              message.series.findIndex(
-                (key) => key.metric === metric && !key.labels.length
-              )
-            );
-            break;
-          case "frame": {
-            if (message.layout_no !== layout) break;
-            setStale(false);
-            expectSummary();
-            const { ts_ms: ts, held, timeline } = message;
-            const values = indices.map((i) => held[i] ?? null);
-            setSummaries((previous) =>
-              appendSummary(previous, { ts, timeline, intervalMs, values })
-            );
-            break;
-          }
-        }
-      };
-      const reportFailure = (reason: unknown, attempt: number) => {
-        if (stopped) return;
-        if (QUERY_DEFAULTS.queries.retry(attempt, reason)) {
-          retry = setTimeout(() => void start(attempt + 1), 1_000);
-        } else {
-          setFailure({ refresh, reason });
-        }
-      };
-      const start = async (attempt: number): Promise<void> => {
-        try {
-          const subscription = await transport.subscribeLive(id, onMessage, {
-            series: ROW_SERIES,
-            backfillMs: 0,
-            minPeriodMs: SUMMARY_MS,
-          });
-          if (stopped || subscription.info.status === "error") {
-            subscription.unsubscribe();
-            if (subscription.info.status === "error")
-              throw subscription.info.error;
-            return;
-          }
-          unsubscribe = subscription.unsubscribe;
-          setFailure(null);
-        } catch (reason) {
-          reportFailure(reason, attempt);
-        }
-      };
-      void start(0);
+      if (!live) return;
+      const stop = streamSummaries(transport, id, {
+        onSummary: (summary) => {
+          const { windowMs, coveredToMs, historyless } = placement.current;
+          const bucketMs = rowBucketMs(windowMs, summary.intervalMs);
+          setSummaries((previous) =>
+            appendSummary(
+              previous,
+              summary,
+              bucketMs,
+              coveredToMs,
+              historyless ? rowBucketCount(windowMs, bucketMs) : null
+            )
+          );
+        },
+        onStatus: (period, isPaused) => {
+          setPeriodMs(period);
+          setPaused(isPaused);
+        },
+        onStale: setStale,
+        onFailure: (reason) => setFailure({ refresh, reason }),
+        onSubscribed: () => setFailure(null),
+      });
       return () => {
-        stopped = true;
-        clearTimeout(retry);
-        clearTimeout(staleTimer);
-        unsubscribe?.();
+        stop();
+        setSummaries([]);
+        setStale(false);
+        setPaused(false);
         setFailure(null);
       };
-    }, [id, refresh, transport, visible])
+    }, [id, live, placement, refresh, transport])
   );
-  return {
-    summaries,
-    stale,
-    paused,
-    error: failure?.refresh === refresh ? failure.reason : null,
-  };
+  const error = failure?.refresh === refresh ? failure.reason : null;
+  return { summaries, periodMs, stale, paused, error };
 }
 
-function rowHistory(page: HostHistoryPage, range: HistoryRange) {
-  const gridFor = (page: HistoryPage) =>
-    historyGrid(page, ROW_METRICS, range.fromMs, range.toMs);
-  return {
-    averages: gridFor(page),
-    bands: gapBands(page.gaps, range.fromMs, range.toMs).map((band) => ({
-      ...band,
-      showCaption: false,
-    })),
-    maxima: gridFor({
-      ...page,
-      series: page.series.map((series) => ({
-        ...series,
-        points: series.points.map((point) => ({
-          ...point,
-          avg: point.max ?? point.avg,
-        })),
-      })),
-    }),
-    // A full reply also covers the right edge of the requested plot.
-    endMs:
-      page.complete_to_ms < range.toMs ? page.complete_to_ms - 1 : range.toMs,
-  };
-}
-
-function rowCharts(
-  history: ReturnType<typeof rowHistory> | null,
-  summaries: readonly Summary[],
-  memoryBytes: number,
-  width: number
-) {
-  const historyEnd = history?.endMs ?? 0;
-  const {
-    values: [cpu = [], bytes = [], down = [], up = []],
-    ...timing
-  } = sparkWindow(
-    history?.averages ?? null,
-    historyEnd,
-    summaries,
-    ROW_METRICS
-  );
-  const {
-    values: [cpuMax = [], bytesMax = [], downMax = [], upMax = []],
-  } = sparkWindow(history?.maxima ?? null, historyEnd, summaries, ROW_METRICS);
-  const memory = bytes.map((value) => memoryPercent(value, memoryBytes));
-  const memoryMax = bytesMax.map((value) => memoryPercent(value, memoryBytes));
-  const latest = summaries.at(-1)?.values;
-  const bandsFor = (module: Module) =>
-    history?.bands.filter(
-      (band) => band.module === null || band.module === module
-    ) ?? [];
-  return {
-    data: percentSparkline("cpu", cpu, cpuMax, timing, bandsFor("cpu")),
-    memory: percentSparkline(
-      "mem",
-      memory,
-      memoryMax,
-      timing,
-      bandsFor("memory")
-    ),
-    network: networkSparkbars(
-      down,
-      up,
-      downMax,
-      upMax,
-      timing,
-      historyPointBudget(width),
-      bandsFor("network")
-    ),
-    latest: latest && {
-      cpu_pct: latest[0] ?? null,
-      memory_pct: memoryPercent(latest[1] ?? null, memoryBytes),
-      net_rx_bps: latest[2] ?? null,
-      net_tx_bps: latest[3] ?? null,
-    },
-  };
-}
-
-/** One bounded history read, with subsequent summaries appended while the row is visible. */
-export function useHostSparkline(id: HostId, memoryBytes = 0, allowed = true) {
+/** Whether the row's host can be read, its clock offset and memory capacity. */
+function useRowHost(id: HostId, visible: boolean, allowed: boolean) {
   const transport = usePhoneTransport();
   const focused = useIsFocused();
-  const row = useContext(RowVisibility);
-  const window = useWindowDimensions();
-  const visible = row?.visible ?? true;
-  useFocusDemand(visible && allowed ? id : null, "compact");
   const status = useHostStatus(id);
-  const local = useQuery({
+  const record = useQuery({
     queryKey: hostKeys.list(),
     queryFn: () => transport.listHosts(),
-    select: (hosts) => hosts.some((host) => host.id === id && host.is_local),
+    select: (hosts) => hosts.find((host) => host.id === id) ?? null,
     enabled: visible && focused && status.isSuccess && status.data === null,
     // The visible hosts query and registry events already keep this cache fresh.
     staleTime: Infinity,
   });
   const remote = status.data?.status;
-  const offsetMs = local.data
+  const offsetMs = record.data?.is_local
     ? 0
     : remote?.state === "connected"
       ? remote.clock_offset_ms
       : null;
-  const width = row?.width ?? window.width;
-  const connected = allowed && status.isSuccess && offsetMs !== null;
+  return {
+    connected: allowed && status.isSuccess && offsetMs !== null,
+    offline: remote !== undefined && remote.state !== "connected",
+    offsetMs,
+    memoryBytes: record.data?.info.mem_total_bytes ?? 0,
+  };
+}
+
+/**
+ * Drops the row's history when it leaves view at windows of an hour or less,
+ * so it comes back with what it missed; longer windows keep their cached reply
+ * rather than reread days over SSH. An offline host's reply is dropped too.
+ */
+function useDropRowHistory(
+  key: ReturnType<typeof sparklineKey>,
+  windowMs: number,
+  live: boolean,
+  offline: boolean
+) {
+  const cache = useQueryClient();
+  useFocusedAppEffect(
+    useCallback(() => {
+      if (!live || windowMs > HOUR_MS) return;
+      return () => cache.removeQueries({ queryKey: key, exact: true });
+    }, [cache, key, live, windowMs])
+  );
+  useEffect(() => {
+    if (offline) void cache.resetQueries({ queryKey: key, exact: true });
+  }, [cache, key, offline]);
+}
+
+/** Rereads history once when a summary opens a bucket past the reply's last one. */
+function useRefetchOnBucketClose(
+  latestMs: number | undefined,
+  historyToMs: number | undefined,
+  bucketMs: number,
+  refetch: () => Promise<unknown>
+) {
+  const requested = useRef<number | null>(null);
+  useEffect(() => {
+    if (latestMs === undefined || historyToMs === undefined) return;
+    const open = bucketIndex(latestMs, bucketMs);
+    if (open <= bucketIndex(historyToMs, bucketMs)) return;
+    if (requested.current === open) return;
+    requested.current = open;
+    void refetch();
+  }, [bucketMs, historyToMs, latestMs, refetch]);
+}
+
+function latestReadings(
+  summary: Summary | undefined,
+  memoryBytes: number
+): RowLatest | undefined {
+  if (!summary) return undefined;
+  const [cpu = null, bytes = null, rx = null, tx = null] = summary.values;
+  return {
+    cpu_pct: cpu,
+    memory_pct:
+      bytes === null || memoryBytes <= 0 ? null : (bytes / memoryBytes) * 100,
+    net_rx_bps: rx,
+    net_tx_bps: tx,
+  };
+}
+
+/**
+ * The row's CPU history over the phone's chart window and its latest summary.
+ * @throws {Error} Outside PhoneTransportProvider or PhoneSettingsProvider.
+ */
+export function useHostSparkline(id: HostId, allowed = true): RowCharts {
+  const row = useContext(RowVisibility);
+  const visible = row?.visible ?? true;
+  useFocusDemand(visible && allowed ? id : null, "compact");
+  const windowMs = usePhoneSettings((settings) => settings.chartWindowMs);
+  const host = useRowHost(id, visible, allowed);
+  const live = visible && host.connected;
+  const placement = useRef<SummaryPlacement>({
+    windowMs,
+    coveredToMs: -Infinity,
+    historyless: false,
+  });
+  const stream = useRowSummaries(id, live, row?.refresh ?? 0, placement);
+  const bucketMs = rowBucketMs(windowMs, stream.periodMs);
+  const columns = rowBucketCount(windowMs, bucketMs);
   const range = useMemo<HistoryRange>(() => {
-    const toMs = Math.floor(hostClock(offsetMs ?? 0)());
+    const toMs = Math.floor(hostClock(host.offsetMs ?? 0)());
     return {
       rolling: true,
-      offsetMs: offsetMs ?? 0,
-      fromMs: toMs - SPARKLINE_MS,
+      offsetMs: host.offsetMs ?? 0,
+      fromMs: toMs - windowMs,
       toMs,
     };
-  }, [offsetMs]);
+  }, [host.offsetMs, windowMs]);
   const history = useHostHistory(
     id,
     ROW_SERIES,
     range,
-    width,
-    null,
-    visible && connected,
-    false
+    { columns },
+    {
+      connected: live,
+      refresh: false,
+      ...(windowMs > HOUR_MS ? { cacheMs: HOUR_MS } : {}),
+    }
   );
-  const { summaries, error, stale, paused } = useRowSummaries(
-    id,
-    visible && connected,
-    row?.refresh ?? 0,
-    width
+  const historyKey = useMemo(
+    () => sparklineKey(id, windowMs, columns),
+    [columns, id, windowMs]
   );
-  const { data: answer } = history;
-  const grid = useMemo(
-    () => (answer ? rowHistory(answer.page, answer.range) : null),
-    [answer]
-  );
-  const charts = useMemo(
-    () => rowCharts(grid, summaries, memoryBytes, width),
-    [grid, memoryBytes, summaries, width]
-  );
+  useDropRowHistory(historyKey, windowMs, live, host.offline);
+  const { data: answer, refetch } = history;
+  // An older host answers remote_unsupported: summaries are all its row has.
+  const historyless =
+    commandError(history.error)?.kind === "remote_unsupported";
+  useEffect(() => {
+    placement.current = {
+      windowMs,
+      coveredToMs: answer?.range.toMs ?? -Infinity,
+      historyless,
+    };
+  }, [answer, historyless, windowMs]);
+  const latest = stream.summaries.at(-1);
+  useRefetchOnBucketClose(latest?.ts, answer?.range.toMs, bucketMs, refetch);
+  const cpu = useMemo(() => {
+    if (history.isLoading) return loadingCpuSparkline(windowMs);
+    const reply = answer
+      ? { page: answer.page, toMs: answer.range.toMs }
+      : null;
+    const plotted = rowCpuWindow(reply, stream.summaries, windowMs, bucketMs);
+    // Before the read starts (a query not yet enabled) the plot is still loading.
+    if (!plotted)
+      return history.isPending
+        ? loadingCpuSparkline(windowMs)
+        : emptyCpuSparkline(windowMs);
+    const gaps = answer ? rowGapBands(answer.page, plotted.timing) : [];
+    return cpuSparkline(plotted.values, plotted.timing, gaps);
+  }, [
+    answer,
+    bucketMs,
+    history.isLoading,
+    history.isPending,
+    stream.summaries,
+    windowMs,
+  ]);
   return {
-    ...charts,
-    /** The row's history read is out; a row not yet asked for isn't pending. */
+    cpu,
+    cpuTicks: liveWindowTicks(windowMs),
+    latest: latestReadings(latest, host.memoryBytes),
     pending: history.isLoading,
-    stale,
-    paused,
-    summaryError: error,
-    error:
-      commandError(history.error)?.kind === "remote_unsupported"
-        ? null
-        : history.error,
+    stale: stream.stale,
+    paused: stream.paused,
+    summaryError: stream.error,
+    error: historyless ? null : history.error,
   };
-}
-
-function memoryPercent(value: number | null, capacity: number) {
-  return value === null || capacity <= 0 ? null : (value / capacity) * 100;
 }

@@ -4,15 +4,17 @@ import { formatTemperature, formatWatts, temperatureParts } from "@core/format";
 import type { Event } from "@core/generated/types";
 import { capabilities, PROCESSES } from "@core/mock/fixtures";
 import { createMockTransport } from "@core/mock-transport";
-import { DAY_MS, HOUR_MS, MINUTE_MS } from "@core/time-grid";
+import { HOUR_MS, MINUTE_MS } from "@core/time-grid";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 import {
   layoutChart,
   MODULE_TEST_NOW as now,
   openModule,
+  reading,
   selectMoreRange,
   setModuleClock,
   waitForLiveSubscriber,
+  watchHeld,
 } from "@test/helpers/module-screen";
 import {
   act,
@@ -22,6 +24,7 @@ import {
   within,
 } from "@testing-library/react-native";
 import * as Localization from "expo-localization";
+import * as moduleChart from "@/module/module-chart";
 
 beforeEach(setModuleClock);
 
@@ -198,7 +201,7 @@ test("shows Mac power figures, isolated chart history and energy-ranked live pro
   );
   expect(plot.getByText("System · 17.2 W")).toBeOnTheScreen();
   expect(
-    screen.getByRole("header", { name: "Battery charge, last 24 hours" })
+    screen.getByRole("header", { name: "Battery charge" })
   ).toBeOnTheScreen();
   const [xcode, , , safari] = PROCESSES;
   if (!xcode || !safari) throw new Error("Missing process fixtures");
@@ -241,19 +244,26 @@ test("shows Mac power figures, isolated chart history and energy-ranked live pro
       request.series.map(({ metric }) => metric)
     )
   ).toContainEqual(Array.from({ length: 10 }, () => "thermal.zone"));
-  // The 300 pt card, less padding and the zone and reading columns at the test
-  // renderer's font scale of 2, fits this many 10 pt square cells.
+  // Thermal heatmaps always request the desktop's 60 columns.
   expect(
     history.mock.calls.find(
       ([request]) => request.series[0]?.metric === "thermal.zone"
     )?.[0].max_points
-  ).toBe(5);
+  ).toBe(60);
   expect(
     history.mock.calls.some(
       ([request]) =>
         request.series[0]?.metric === "battery.charge" &&
         request.events_for === null &&
-        request.to_ms === request.from_ms + DAY_MS
+        request.to_ms === request.from_ms + 15 * MINUTE_MS
+    )
+  ).toBe(true);
+  expect(
+    history.mock.calls.some(
+      ([request]) =>
+        request.series[0]?.metric === "battery.charge" &&
+        request.events_for === null &&
+        request.to_ms === request.from_ms + 5 * MINUTE_MS
     )
   ).toBe(true);
 });
@@ -507,4 +517,33 @@ test("shows passive cooling on a fanless Mac", async () => {
   expect(
     screen.queryByRole("image", { name: "Fan speed (RPM)" })
   ).not.toBeOnTheScreen();
+});
+
+test("a live tick on a stored range re-renders the subtitle, not the history charts", async () => {
+  const transport = createMockTransport({ autoTick: false, historyRows: 3 });
+  const charts = jest.spyOn(moduleChart, "ModuleChart");
+  const nextTick = watchHeld(transport);
+  await openModule(transport, "power");
+  await nextTick();
+  await selectMoreRange("Last 7 days");
+  await layoutChart("history-plot-layout", 310);
+  await layoutChart("battery-charge-layout", 310);
+  const historyCharts = ["Power & Sensors history", "Battery charge history"];
+  const drawn = () =>
+    charts.mock.calls
+      .map(([{ label }]) => label)
+      .filter((label) => historyCharts.includes(label ?? ""));
+  await waitFor(() => expect(new Set(drawn())).toEqual(new Set(historyCharts)));
+  await nextTick();
+  charts.mockClear();
+
+  const held = await nextTick();
+
+  expect(
+    screen.getByText(
+      `On battery · ${formatWatts(reading(held, "power.system"))} system draw`,
+      { exact: false }
+    )
+  ).toBeOnTheScreen();
+  expect(drawn()).toEqual([]);
 });

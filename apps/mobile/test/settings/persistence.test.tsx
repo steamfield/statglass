@@ -1,10 +1,12 @@
+/** Exercises phone settings through the storage adapter and the screens that use it. */
 import { expect, jest, test } from "@jest/globals";
 import { renderWithProviders } from "@test/render";
 import { FakeNative } from "@test/transport/fake-native";
 import { act, fireEvent, screen } from "@testing-library/react-native";
-import { Appearance, Text } from "react-native";
+import { Alert, Appearance, Text } from "react-native";
 import AppearanceSettings from "@/app/settings/appearance";
 import DataSettings from "@/app/settings/data";
+import { useDisplayUnits } from "@/data/display-units";
 import {
   PhoneSettingsProvider,
   type PhoneSettingsStorage,
@@ -130,26 +132,66 @@ test("starts at the Mac's default chart window and restores a saved one", async 
   expect(screen.getByTestId("chart-window")).toHaveTextContent("21600000");
 });
 
-test("logs subsequent write failures only once per session", async () => {
+const saveFailure = ["Couldn't save settings. Nothing changed."];
+
+test("alerts once per failed write and restores every field to the last save", async () => {
   jest.useFakeTimers();
   try {
     const storage = storageFixture();
-    storage.write.mockRejectedValue(new Error("Disk unavailable"));
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     const warning = jest
       .spyOn(console, "warn")
       .mockImplementation(() => undefined);
     await renderSettings(storage);
-    for (const value of [false, true]) {
-      await fireEvent(liveSwitch(), "valueChange", value);
+    await fireEvent.press(screen.getByRole("button", { name: "Dark" }));
+    await act(() => jest.advanceTimersByTimeAsync(500));
+    const failure = new Error("Disk unavailable");
+    storage.write.mockRejectedValue(failure);
+    for (const appearance of ["Light", "System"]) {
+      await fireEvent.press(screen.getByRole("button", { name: appearance }));
+      await fireEvent(liveSwitch(), "valueChange", false);
+      expect(screen.getByRole("button", { name: appearance })).toBeSelected();
+      expect(liveSwitch()).not.toBeChecked();
       await act(() => jest.advanceTimersByTimeAsync(500));
+      expect(screen.getByRole("button", { name: "Dark" })).toBeSelected();
+      expect(liveSwitch()).toBeChecked();
     }
-    expect(storage.write).toHaveBeenCalledTimes(2);
-    expect(warning).toHaveBeenCalledTimes(1);
-    expect(warning).toHaveBeenCalledWith(
-      "[phone settings] Could not save settings",
-      expect.any(Error)
-    );
+    await act(() => jest.advanceTimersByTimeAsync(500));
+    expect(alert.mock.calls).toEqual([saveFailure, saveFailure]);
+    expect(warning.mock.calls).toEqual([
+      ["[phone settings] Could not save settings", failure],
+    ]);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("discards queued and debouncing edits on failure before saving a fresh change", async () => {
+  jest.useFakeTimers();
+  try {
+    const storage = storageFixture('{"appearance":"dark"}');
+    const write = Promise.withResolvers<void>();
+    storage.write.mockReturnValueOnce(write.promise);
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    const view = await renderSettings(storage);
+    await fireEvent.press(screen.getByRole("button", { name: "Light" }));
+    await act(() => jest.advanceTimersByTimeAsync(500));
+    await fireEvent(liveSwitch(), "valueChange", false);
+    await act(() => jest.advanceTimersByTimeAsync(500));
+    await fireEvent.press(screen.getByRole("button", { name: "System" }));
+    await act(() => write.reject(new Error("Disk full")));
+    expect(screen.getByRole("button", { name: "Dark" })).toBeSelected();
     expect(liveSwitch()).toBeChecked();
+    await act(() => jest.advanceTimersByTimeAsync(500));
+    expect(await storage.read()).toBe('{"appearance":"dark"}');
+    expect(alert.mock.calls).toEqual([saveFailure]);
+
+    await fireEvent(liveSwitch(), "valueChange", false);
+    await view.unmount();
+    await renderSettings(storage);
+    expect(screen.getByRole("button", { name: "Dark" })).toBeSelected();
+    expect(liveSwitch()).not.toBeChecked();
   } finally {
     jest.useRealTimers();
   }
@@ -181,3 +223,91 @@ test("shows a failed data policy push inline until a later push succeeds", async
   await fireEvent(liveSwitch(), "valueChange", true);
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+function UnitsProbe() {
+  const display = useDisplayUnits();
+  const stored = usePhoneSettings((settings) => settings.units);
+  const windowMs = usePhoneSettings((settings) => settings.chartWindowMs);
+  return (
+    <>
+      <Text testID="display-units">{`${display.bytes}:${display.rate}`}</Text>
+      <Text testID="stored-units">
+        {stored ? `${stored.memory}:${stored.network}` : "none"}
+      </Text>
+      <Text testID="chart-window">{windowMs}</Text>
+    </>
+  );
+}
+
+test("defaults display units on an upgraded phone with no stored units and restores valid units", async () => {
+  const upgraded = await renderWithProviders(
+    <PhoneSettingsProvider
+      storage={storageFixture(
+        JSON.stringify({ appearance: "dark", liveOnCellular: false })
+      )}
+    >
+      <AppearanceSettings />
+      <UnitsProbe />
+    </PhoneSettingsProvider>,
+    { settings: {} }
+  );
+  expect(screen.getByRole("button", { name: "Dark" })).toBeSelected();
+  expect(screen.getByTestId("stored-units")).toHaveTextContent("none");
+  expect(screen.getByTestId("display-units")).toHaveTextContent("GB:MBps");
+  await upgraded.unmount();
+
+  await renderWithProviders(
+    <PhoneSettingsProvider
+      storage={storageFixture(
+        JSON.stringify({
+          units: { memory: "binary", network: "bits_per_sec" },
+        })
+      )}
+    >
+      <UnitsProbe />
+    </PhoneSettingsProvider>,
+    { settings: {} }
+  );
+  expect(screen.getByTestId("stored-units")).toHaveTextContent(
+    "binary:bits_per_sec"
+  );
+  expect(screen.getByTestId("display-units")).toHaveTextContent("GiB:Mbps");
+});
+
+test.each([
+  { memory: "terabytes", network: "bytes_per_sec" },
+  { memory: "binary", network: "packets_per_sec" },
+  { memory: "binary" },
+  "binary",
+  42,
+  [],
+])(
+  "drops invalid stored units %j leniently without resetting other settings",
+  async (badUnits) => {
+    const warning = jest
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    const storage = storageFixture(
+      JSON.stringify({
+        appearance: "dark",
+        liveOnCellular: false,
+        chartWindowMs: 21_600_000,
+        units: badUnits,
+      })
+    );
+    await renderWithProviders(
+      <PhoneSettingsProvider storage={storage}>
+        <AppearanceSettings />
+        <DataSettings />
+        <UnitsProbe />
+      </PhoneSettingsProvider>,
+      { settings: {} }
+    );
+    expect(screen.getByRole("button", { name: "Dark" })).toBeSelected();
+    expect(liveSwitch()).not.toBeChecked();
+    expect(screen.getByTestId("chart-window")).toHaveTextContent("21600000");
+    expect(screen.getByTestId("stored-units")).toHaveTextContent("none");
+    expect(screen.getByTestId("display-units")).toHaveTextContent("GB:MBps");
+    expect(warning).not.toHaveBeenCalled();
+  }
+);

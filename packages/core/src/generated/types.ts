@@ -49,6 +49,8 @@ export const LOW_DISK_FREE_BYTES = 20000000000.0 as const;
 
 export const MAX_NET_SPAN_MS = 7776000000 as const;
 
+export const MAX_SAMPLE_SELECTORS = 64 as const;
+
 export const METRIC_CODES = {"mem.pressure_level":{"critical":2,"normal":0,"warn":1},"power.cpu_source":{"calibrated":2,"seeded":3,"uncalibrated":1},"thermal.state":{"critical":3,"fair":1,"nominal":0,"serious":2}} as const;
 
 export const METRIC_KINDS = {"battery.capacity_wh":"gauge","battery.charge":"gauge","battery.charging":"gauge","battery.cycles":"gauge","battery.design_wh":"gauge","battery.external":"gauge","battery.health":"gauge","battery.power":"gauge","battery.temp":"gauge","battery.time_remaining":"gauge","cgroup.cpu":"mean","cgroup.io_read":"rate","cgroup.io_write":"rate","cgroup.mem":"gauge","cgroup.mem_max":"gauge","cgroup.mem_psi":"mean","cgroup.other_count":"gauge","cpu.cluster.active":"mean","cpu.cluster.freq":"mean","cpu.cluster.power":"mean","cpu.cluster.residency":"mean","cpu.iowait":"mean","cpu.load":"mean","cpu.loadavg":"gauge","cpu.psi":"mean","cpu.steal":"mean","cpu.system":"mean","cpu.total":"mean","cpu.user":"mean","disk.free":"gauge","disk.psi":"mean","disk.read":"rate","disk.read_ops":"rate","disk.read_ops_total":"rate","disk.read_time":"rate","disk.read_time_total":"rate","disk.read_timed_ops":"rate","disk.read_timed_ops_total":"rate","disk.read_total":"rate","disk.total":"gauge","disk.used":"gauge","disk.write":"rate","disk.write_ops":"rate","disk.write_ops_total":"rate","disk.write_time":"rate","disk.write_time_total":"rate","disk.write_timed_ops":"rate","disk.write_timed_ops_total":"rate","disk.write_total":"rate","fan.max":"gauge","fan.mode":"gauge","fan.rpm":"gauge","gpu.freq":"mean","gpu.render":"gauge","gpu.residency":"mean","gpu.tiler":"gauge","gpu.util":"gauge","mem.app":"gauge","mem.cached":"gauge","mem.compressed":"gauge","mem.free":"gauge","mem.pressure":"gauge","mem.pressure_level":"gauge","mem.psi":"mean","mem.swap_in":"rate","mem.swap_out":"rate","mem.swap_used":"gauge","mem.used":"gauge","mem.wired":"gauge","net.link_rate":"gauge","net.rx":"rate","net.rx_total":"rate","net.tx":"rate","net.tx_total":"rate","power.ane":"mean","power.cpu":"mean","power.cpu_source":"gauge","power.dram":"mean","power.gpu":"mean","power.package":"mean","power.sensor":"gauge","power.system":"gauge","self.cpu":"mean","thermal.cpu":"gauge","thermal.gpu":"gauge","thermal.hottest":"gauge","thermal.sensor":"gauge","thermal.state":"gauge","thermal.zone":"gauge"} as const;
@@ -1810,6 +1812,18 @@ export type HostRecord = {
 	info: HostInfo,
 };
 
+/**  The host's ring rows per requested series; a series the ring doesn't hold is absent. */
+export type HostSamples = {
+	series: SampleSeries[],
+};
+
+/**  Raw live-ring samples for `series` since `since_ms` on the host's clock (D-165). */
+export type HostSamplesRequest = {
+	host: HostId,
+	series: SeriesSelector[],
+	since_ms: number,
+};
+
 export type HostVitals = {
 	as_of_ms: number | null,
 	cpu_pct: number | null,
@@ -2263,6 +2277,8 @@ export type MobileCall =
 { method: "network_addresses"; args: {
 	host: HostId,
 } } |
+/**  `HostSamples`. Fails `remote_unsupported` on a host without the feature (D-165). */
+{ method: "recent_samples"; args: HostSamplesRequest } |
 /**  `null`. Replaces a stream's process interest. */
 { method: "set_process_interest"; args: {
 	host: HostId,
@@ -2587,6 +2603,11 @@ export type PairedHost = {
 	name: string,
 	offered: OfferedHost[],
 	unavailable: UnavailableHostInfo[],
+	/**
+	 *  The approving Mac's units; `None` from hosts that don't share them. The phone keeps
+	 *  its stored units when this is `None`.
+	 */
+	units: SharedUnits | null,
 };
 
 /**  Why a pairing request failed. */
@@ -3056,6 +3077,19 @@ export type RrJob = {
 /**  The agent's opaque rule revision crosses IPC as a JavaScript number. */
 export type RulesRevision = number;
 
+/**  Rows `interval_ms` apart from `start_ms`; `null` is a row that measured nothing. */
+export type SampleRun = {
+	start_ms: number,
+	interval_ms: number,
+	values: (number | null)[],
+};
+
+/**  One series' rows, in runs that share a sampling interval. */
+export type SampleSeries = {
+	key: SeriesKey,
+	runs: SampleRun[],
+};
+
 export type SamplingPatch = {
 	interval_ms?: number | null,
 	slow_on_battery?: boolean | null,
@@ -3215,6 +3249,15 @@ export type SettingsPatch = {
 export type SettingsSnapshot = {
 	revision: number,
 	settings: Settings,
+};
+
+/**
+ *  The units a Mac shares with a phone it pairs, so both show the same numbers
+ *  (plan/rfc-ios-parity.md 4.5). Temperature stays the phone's locale choice.
+ */
+export type SharedUnits = {
+	network: NetworkUnit,
+	memory: MemoryUnit,
 };
 
 /**  What to ask of the process. */

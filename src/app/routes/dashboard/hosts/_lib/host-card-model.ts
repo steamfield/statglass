@@ -1,9 +1,7 @@
 import {
-  fixed,
-  formatBytes,
+  displayUnits,
   formatDateTime,
   formatPercent,
-  formatRate,
   MISSING,
 } from "@core/format";
 import type {
@@ -12,6 +10,7 @@ import type {
   RemoteHostRecord,
   RrJob,
 } from "@core/generated/types";
+import { type HostReadingUnits, hostReadings } from "@core/host-readings";
 import { remoteConnectionView } from "@core/remote-connection";
 import {
   agentVersionState,
@@ -292,53 +291,6 @@ function errorMessage(remote: RemoteHostRecord): string {
   return remoteConnectionView(remote).shortReason;
 }
 
-function pressure(vitals: HostVitals | null): string {
-  const pressure = vitals?.memory_pressure;
-  if (!pressure) return MISSING;
-  if (pressure.kind === "stall")
-    return `Some ${formatPercent(pressure.some_pct, { significantDigits: 3 })}`;
-  return pressure.kind === "level"
-    ? (["Normal", "Warn", "Critical"][pressure.level] ?? MISSING)
-    : MISSING;
-}
-
-/** Formatting of Rust facts only; the low-disk decision is never inferred here. */
-function readings(vitals: HostVitals | null, live: boolean) {
-  const v = live ? vitals : null;
-  const disk =
-    v?.disk_used_bytes != null &&
-    v.disk_total_bytes != null &&
-    v.disk_total_bytes > 0
-      ? formatPercent((v.disk_used_bytes / v.disk_total_bytes) * 100)
-      : MISSING;
-  return {
-    diskWarning: v?.disk_low ? `Disk ${disk}` : null,
-    vitals: [
-      {
-        label: "Load",
-        value: v?.load_1m == null ? MISSING : fixed(v.load_1m, 2),
-        ...(v?.cores == null ? {} : { secondary: `of ${v.cores} cores` }),
-      },
-      { label: "Mem pressure", value: pressure(v) },
-      {
-        label: "Disk",
-        value: disk,
-        ...(v?.disk_free_bytes == null
-          ? {}
-          : { secondary: `${formatBytes(v.disk_free_bytes)} free` }),
-      },
-      {
-        label: "Network",
-        value:
-          v?.net_rx_bps == null ? MISSING : `↓ ${formatRate(v.net_rx_bps)}`,
-        ...(v?.net_tx_bps == null
-          ? {}
-          : { secondary: `↑ ${formatRate(v.net_tx_bps)}` }),
-      },
-    ],
-  };
-}
-
 function rrBand(
   job: RrJob | null,
   live: boolean,
@@ -361,8 +313,16 @@ function rrBand(
   };
 }
 
+/** The Units defaults, for callers that show no readings (alerts, host settings). */
+export const DEFAULT_READING_UNITS: HostReadingUnits = displayUnits(null);
+
+/**
+ * A remote host's card. `units` is the Units setting (`useUnits()`) the disk and
+ * network readings format in.
+ */
 export function remoteHostCardModel(
   remote: RemoteHostRecord,
+  units: HostReadingUnits,
   host?: HostRecord,
   hosts: readonly HostRecord[] = []
 ): HostCardModel {
@@ -388,15 +348,20 @@ export function remoteHostCardModel(
     memoryFraction: percentFraction(
       state.isLive ? remote.status.vitals.memory_pct : null
     ),
-    ...readings(remote.status.vitals, state.isLive),
+    ...hostReadings(remote.status.vitals, state.isLive, units),
   };
 }
 
+/**
+ * This Mac's card. `units` is the Units setting (`useUnits()`) the disk and network
+ * readings format in.
+ */
 export function localHostCardModel(
   host: HostRecord,
   vitals: HostVitals | null,
   version: string,
   target: string | null,
+  units: HostReadingUnits,
   job: RrJob | null = null,
   hosts: readonly HostRecord[] = []
 ): HostCardModel {
@@ -417,6 +382,6 @@ export function localHostCardModel(
     cpu: MISSING,
     memory: formatPercent(vitals?.memory_pct),
     memoryFraction: percentFraction(vitals?.memory_pct),
-    ...readings(vitals, true),
+    ...hostReadings(vitals, true, units),
   };
 }

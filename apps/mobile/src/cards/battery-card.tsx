@@ -28,13 +28,26 @@ export function BatteryCard({ battery, source, ...chrome }: BatteryCardProps) {
   );
 }
 
+/** The battery's read-failure notice, by its meter as the Mac popover places it. */
+export function BatteryNotice({ notice }: { notice: string | undefined }) {
+  if (!notice) return null;
+  return (
+    <Text variant="label" accessibilityLiveRegion="polite">
+      {notice}
+    </Text>
+  );
+}
+
 /** The battery section of both cards, with its own accent in the Power card. */
 export function BatteryDetails({
   card,
   showCharge = false,
+  notice,
 }: {
   card: ReturnType<typeof batteryCard>;
   showCharge?: boolean;
+  /** The battery's read-failure notice; the standalone card shows its own under the card. */
+  notice?: string | undefined;
 }) {
   return (
     <WidgetAccent value="battery">
@@ -47,6 +60,7 @@ export function BatteryDetails({
         </View>
       )}
       <MeterTrack fraction={card.chargeFraction} wide />
+      <BatteryNotice notice={notice} />
       <StatList layout="grid" items={card.items} />
     </WidgetAccent>
   );

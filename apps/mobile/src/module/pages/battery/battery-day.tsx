@@ -1,3 +1,4 @@
+/** Battery charge card and embedded charge-history chart shared by Battery and Power & Sensors. */
 import {
   formatPercent,
   formatTemperature,
@@ -6,23 +7,24 @@ import {
   type TemperatureUnits,
 } from "@core/format";
 import { batteryTime } from "@core/format/battery";
-import type { Event, HostId } from "@core/generated/types";
+import type { Event, Gap, HostId } from "@core/generated/types";
 import { historyGrid } from "@core/history-grid";
 import { held, selectBattery, selectPowerSource } from "@core/live-selectors";
 import type { HostLive } from "@core/live-state";
 import { BATTERY_HERO } from "@core/module-hero";
-import { DAY_MS } from "@core/time-grid";
 import { useRouter } from "expo-router";
-import { memo, useMemo, useState } from "react";
+import { memo, type ReactNode, useMemo, useState } from "react";
 import { shallow } from "zustand/shallow";
 import {
-  useHistoryRange,
+  type HistoryRange,
   useHostHistory,
-  type useModuleHistory,
+  useRefreshOnRangeChange,
 } from "@/data/history";
 import { useHostLive } from "@/data/live";
+
 import { HistoryNotice } from "@/module/history-notice";
 import { ModuleChart } from "@/module/module-chart";
+import type { SeriesView } from "@/module/series-chart";
 import { Card } from "@/ui/card";
 import { ListRow } from "@/ui/list-row";
 import { Text } from "@/ui/text";
@@ -72,46 +74,26 @@ export function batteryTimeField(
     : time;
 }
 
-type ChargeHistory = Pick<
-  ReturnType<typeof useModuleHistory>,
-  | "data"
-  | "displayedRange"
-  | "grid"
-  | "isPending"
-  | "isFetching"
-  | "isError"
-  | "isSuccess"
-  | "error"
-  | "failureReason"
-  | "refetch"
->;
+/** Plot height of the battery charge chart, matching the desktop. */
+const CHARGE_CHART_HEIGHT = 140;
 
-export function BatteryDayCard({
-  hostName,
-  history,
-  onWidth,
-  units,
-  readings,
-  clockOffset,
+/** The battery charge line over the points `view` supplies. */
+export function ChargeChart({
+  view,
+  gaps,
   requestedTo,
+  clockOffset,
   events = [],
   formatEvent,
-  onOpenBattery,
 }: {
-  hostName: string | undefined;
-  history: ChargeHistory;
-  onWidth(width: number): void;
-  units: TemperatureUnits;
-  readings: ReturnType<typeof useBatteryReadings>;
-  clockOffset: number;
+  view: SeriesView;
+  gaps: readonly Gap[];
   requestedTo: number;
+  clockOffset: number;
   events?: readonly Event[] | undefined;
   formatEvent?: ((event: Event) => string) | undefined;
-  onOpenBattery?: () => void;
 }) {
-  const { displayedRange, grid, data } = history;
-  const { charge, health, cycles, capacityWh, designWh, tempC } = readings;
-  const time = batteryTimeField(readings);
+  const { grid, displayedRange, loading } = view;
   const series = useMemo(
     () =>
       BATTERY_HERO.lines(grid?.values ?? {}).map((line) => ({
@@ -120,10 +102,51 @@ export function BatteryDayCard({
       })),
     [grid]
   );
-  const hasSamples = useMemo(
-    () => series.some(({ values }) => values.some((value) => value !== null)),
-    [series]
+  return (
+    <ModuleChart
+      key={displayedRange.toMs - displayedRange.fromMs}
+      series={series}
+      gaps={gaps}
+      ceiling={100}
+      format={formatPercent}
+      range={displayedRange}
+      nowMs={Math.max(requestedTo, displayedRange.toMs)}
+      events={events}
+      formatEvent={formatEvent}
+      clockOffsetMs={clockOffset}
+      height={CHARGE_CHART_HEIGHT}
+      accent="battery"
+      module="battery"
+      label="Battery charge history"
+      grid={grid}
+      loading={loading}
+    />
   );
+}
+
+/**
+ * The battery card: readings above `chart`, which draws the charge history. The card
+ * reads the live readings itself, so a tick re-renders it while `chart`, an element
+ * its parent built, keeps its identity and is skipped.
+ */
+export function BatteryDayCard({
+  chart,
+  onWidth,
+  units,
+  host,
+  live,
+  onOpenBattery,
+}: {
+  chart: ReactNode;
+  onWidth(width: number): void;
+  units: TemperatureUnits;
+  host: HostId;
+  live: boolean;
+  onOpenBattery?: () => void;
+}) {
+  const readings = useBatteryReadings(host, live);
+  const { charge, health, cycles, capacityWh, designWh, tempC } = readings;
+  const time = batteryTimeField(readings);
   return (
     <Card
       className="gap-3"
@@ -131,7 +154,7 @@ export function BatteryDayCard({
       onLayout={({ nativeEvent }) => onWidth(nativeEvent.layout.width)}
     >
       <Text variant="cardTitle" accessibilityRole="header">
-        {onOpenBattery ? "Battery charge, last 24 hours" : BATTERY_HERO.subject}
+        {BATTERY_HERO.subject}
       </Text>
       <StatList
         items={[
@@ -153,29 +176,7 @@ export function BatteryDayCard({
           { label: "Temperature", value: formatTemperature(tempC, { units }) },
         ]}
       />
-      <ModuleChart
-        key={displayedRange.toMs - displayedRange.fromMs}
-        series={series}
-        gaps={data?.gaps ?? []}
-        ceiling={100}
-        format={formatPercent}
-        range={displayedRange}
-        nowMs={Math.max(requestedTo, displayedRange.toMs)}
-        events={events}
-        formatEvent={formatEvent}
-        clockOffsetMs={clockOffset}
-        height={140}
-        accent="battery"
-        module="battery"
-        label="Battery charge history"
-        grid={grid}
-        loading={history.isPending}
-      />
-      <HistoryNotice
-        query={history}
-        hostName={hostName}
-        hasSamples={hasSamples}
-      />
+      {chart}
       {onOpenBattery && (
         <ListRow
           title="Open Battery"
@@ -187,23 +188,33 @@ export function BatteryDayCard({
   );
 }
 
+function hasChargeSamples(grid: SeriesView["grid"]) {
+  return BATTERY_HERO.lines(grid?.values ?? {}).some(({ values }) =>
+    values.some((value) => value !== null)
+  );
+}
+
+/** Embedded battery card on Power & Sensors; draws the page's chart range. */
 export const EmbeddedBatteryDay = memo(function EmbeddedBatteryDay({
   host,
   hostName,
+  range,
   clockOffset,
   live,
   units,
 }: {
   host: HostId;
   hostName: string | undefined;
+  range: HistoryRange;
   clockOffset: number;
   live: boolean;
   units: TemperatureUnits;
 }) {
   const router = useRouter();
   const [width, setWidth] = useState<number | null>(null);
-  const range = useHistoryRange(DAY_MS, clockOffset);
+  const windowMs = range.toMs - range.fromMs;
   const query = useHostHistory(host, SELECTION, range, width);
+  useRefreshOnRangeChange(windowMs, query);
   const displayedRange = query.data?.range ?? range;
   const data = query.data?.page;
   const grid = useMemo(
@@ -218,16 +229,33 @@ export const EmbeddedBatteryDay = memo(function EmbeddedBatteryDay({
         : null,
     [data, displayedRange]
   );
-  const readings = useBatteryReadings(host, live);
   return (
     <BatteryDayCard
-      hostName={hostName}
-      history={{ ...query, grid, data, displayedRange }}
+      chart={
+        <>
+          <ChargeChart
+            view={{
+              grid,
+              displayedRange,
+              source: "history",
+              loading: query.isPending,
+              error: query.error,
+            }}
+            gaps={data?.gaps ?? []}
+            requestedTo={range.toMs}
+            clockOffset={clockOffset}
+          />
+          <HistoryNotice
+            query={query}
+            hostName={hostName}
+            hasSamples={hasChargeSamples(grid)}
+          />
+        </>
+      }
       onWidth={setWidth}
       units={units}
-      readings={readings}
-      clockOffset={clockOffset}
-      requestedTo={range.toMs}
+      host={host}
+      live={live}
       onOpenBattery={() =>
         router.push({
           pathname: "/(hosts)/[host]/[module]",

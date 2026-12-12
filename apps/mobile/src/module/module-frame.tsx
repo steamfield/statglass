@@ -1,3 +1,4 @@
+/** Navigation header, entering sections, history-range note, and virtualized events for a module page. */
 import type { Event } from "@core/generated/types";
 import { Stack } from "expo-router";
 import {
@@ -6,6 +7,7 @@ import {
   Fragment,
   isValidElement,
   type ReactNode,
+  useCallback,
   useContext,
   useState,
 } from "react";
@@ -14,7 +16,24 @@ import { Entrance, EntranceProvider } from "@/ui/entrance";
 import { ScreenScroll } from "@/ui/screen-scroll";
 import { Text } from "@/ui/text";
 import { EventsList } from "./events-list";
+import { ModuleNotice } from "./module-notice";
 import { rangeHeaderOptions } from "./range-control";
+
+/** Desktop-matching note shown when the module's main chart reads recorded history. */
+export const HISTORY_RANGE_NOTE =
+  "Charts and totals use recorded history. Current readings stay live. Hatched areas have missing data.";
+
+/** Chart-derived state reported by `SeriesChart` up to its enclosing `ModuleFrame`. */
+export interface ModuleFrameChartState {
+  /** Already false unless history is the chart's source. */
+  showHistoryNote: boolean;
+  eventsTruncated: boolean;
+}
+
+/** Reports a page's main chart state to `ModuleFrame` without changing page props. */
+export const ModuleFrameChartReporter = createContext<
+  ((state: ModuleFrameChartState | null) => void) | null
+>(null);
 
 /** Carries a failed status refresh to the frame while keeping its page mounted. */
 export const ModuleStatusNotice = createContext<ReactNode>(null);
@@ -72,7 +91,8 @@ export function ModuleFrame({
   showDate,
 }: {
   title: string;
-  subtitle: string | null;
+  /** Text, or a component that reads its own live values so a tick re-renders only it. */
+  subtitle: ReactNode;
   range: number;
   onRange(ms: number): void;
   children: ReactNode;
@@ -81,6 +101,19 @@ export function ModuleFrame({
   showDate?: boolean;
 }) {
   const statusNotice = useContext(ModuleStatusNotice);
+  const [chartState, setChartState] = useState<ModuleFrameChartState | null>(
+    null
+  );
+  const reportChartState = useCallback((next: ModuleFrameChartState | null) => {
+    setChartState((previous) =>
+      previous?.showHistoryNote === next?.showHistoryNote &&
+      previous?.eventsTruncated === next?.eventsTruncated
+        ? previous
+        : next
+    );
+  }, []);
+  const showHistoryNote = chartState?.showHistoryNote ?? false;
+  const truncated = chartState?.eventsTruncated ?? false;
   // Each section of the page enters in reading order, as a desktop module page does.
   const body = (
     <EntranceProvider>
@@ -95,6 +128,11 @@ export function ModuleFrame({
           </Entrance>
         )}
         {statusNotice && <Section>{statusNotice}</Section>}
+        {showHistoryNote && (
+          <Section>
+            <ModuleNotice message={HISTORY_RANGE_NOTE} />
+          </Section>
+        )}
         {sections(children).map(({ key, node }) => (
           <Section key={key}>{node}</Section>
         ))}
@@ -102,7 +140,7 @@ export function ModuleFrame({
     </EntranceProvider>
   );
   return (
-    <>
+    <ModuleFrameChartReporter.Provider value={reportChartState}>
       <Stack.Screen
         options={{
           title,
@@ -115,10 +153,10 @@ export function ModuleFrame({
           {body}
         </ScreenScroll>
       ) : (
-        <EventsList events={events} showDate={showDate}>
+        <EventsList events={events} showDate={showDate} truncated={truncated}>
           {body}
         </EventsList>
       )}
-    </>
+    </ModuleFrameChartReporter.Provider>
   );
 }

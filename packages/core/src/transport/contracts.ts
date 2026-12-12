@@ -62,6 +62,8 @@ import type {
   HostHistoryRequest,
   HostId,
   HostRecord,
+  HostSamples,
+  HostSamplesRequest,
   HostsChanged,
   HostVitals,
   LiveMsg,
@@ -121,6 +123,10 @@ export interface PhoneQueries {
     request: HostHistoryRequest
   ): Promise<CommandResult<HostHistoryPage>>;
   networkAddresses(host: HostId): Promise<CommandResult<HostAddressesInfo>>;
+  /** Raw live-ring rows for a module's series since a time (D-165); `remote_unsupported` from older hosts. */
+  recentSamples(
+    request: HostSamplesRequest
+  ): Promise<CommandResult<HostSamples>>;
   setDemand(demand: HostDemand[]): Promise<CommandResult<null>>;
   pairingState(): Promise<CommandResult<PairingState>>;
 }

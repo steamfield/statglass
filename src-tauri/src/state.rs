@@ -71,7 +71,7 @@ pub struct AppState {
     pub local: HostId,
     pub hosts: HostRegistry,
     pub live: LiveRegistry,
-    pub settings: SettingsOwner,
+    pub settings: Arc<SettingsOwner>,
     pub star_prompt: crate::star_prompt::StarPromptOwner,
     /// Alert destinations and their deliveries (`alert-destinations.json`).
     pub alerts: crate::alerts::AlertsService,
@@ -176,7 +176,7 @@ impl AppState {
             local,
             hosts: HostRegistry::new(),
             live: LiveRegistry::with_refusals(Arc::new(crate::process_signal::DesktopRefusals)),
-            settings,
+            settings: Arc::new(settings),
             star_prompt,
             alerts: crate::alerts::AlertsService::open(&data_dir),
             history: Arc::new(history),

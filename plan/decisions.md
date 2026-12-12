@@ -125,6 +125,8 @@ See [README](README.md) for the roadmap and [architecture.md](architecture.md) f
 | D-153 | A Utilities sidebar group, starting with the disk space report | Accepted |
 | D-154 | The phone keeps no history; the host answers bounded history queries | Accepted |
 | D-158 | StatGlass for iPhone ships on the App Store | Accepted |
+| D-164 | The iPhone app matches the Mac, and the Mac is the spec | Accepted |
+| D-165 | Phones ask for recent raw samples, and pairing carries the Mac's units | Accepted |
 | D-163 | The engine-core allocation gate counts only ticks with no process churn | Accepted |
 
 ---
@@ -5022,3 +5024,59 @@ A new process's identity work no longer moves the engine-core figure, so a busy 
 fails the gate as too busy instead of over budget. Engine allocations that only happen on
 churn (first-seen process rows reaching the store or the bus) are no longer gated here;
 the processes collector's own steady state is still gated by `processesSteady`.
+
+## D-164: The iPhone app matches the Mac, and the Mac is the spec
+
+Date: 2026-12-12. The maintainer's call after using the iPhone app: "We really want
+parity between iOS and Mac from a ui and UX perspective. They should look and feel the
+same." Design in `plan/rfc-ios-parity.md`.
+
+### Decision
+
+1. Where a phone screen shows the same thing as a Mac screen, the Mac's behavior is the
+   spec: point counts, chart heights scaled to the phone's width, widget variants, range
+   handling, readouts, gap bands and events. A difference is a defect unless the RFC
+   names it with a phone reason (touch, width, cellular data, background limits).
+2. Both apps size chart points from the window and the point cap with the shared
+   `@core/chart-buckets` math, and each point is its bucket's average. No min/max
+   envelopes and no peak readout (RFC decision 10, the common monitoring convention).
+3. The chart range is one setting per app, used by the hosts list and every module page.
+4. Disk, Containers and Processes stay off the phone, and the phone has no touch range
+   selection (the phone is for monitoring).
+5. The phone takes its network and memory units from the Mac it paired with (D-165);
+   temperature stays the phone's locale choice.
+
+### Consequences
+
+Parity is checked by screenshot against the desktop for every phone UI change
+(`ios-simulator` skill). Layout values stay per platform (`rules/shared-packages.md`);
+only the math that decides what a chart plots is shared.
+
+## D-165: Phones ask for recent raw samples, and pairing carries the Mac's units
+
+Date: 2026-12-12. Wire changes for D-164, written before the change per
+`plan/architecture.md`.
+
+### Decision
+
+1. A new on-demand query, `Query::RecentSamples(RecentSamplesQuery { series, since_ms })`,
+   answered with `Answer::RecentSamples(RecentSamplesAnswer)`: per series, runs of
+   `{ start_ms, interval_ms, values: Vec<Option<f32>> }` read from the host's live ring.
+   Runs carry the host's real tick (2 s when backgrounded, 10 s for IOReport series), so
+   the phone never assumes 1 Hz. `since_ms` is clamped to the ring's span.
+2. Hosts that answer it advertise `query.recent-samples.v1` in `Hello.features`. The
+   phone checks the feature before asking and treats its absence, or `Unsupported`, as
+   "keep the 10 s history" silently. Phone-scoped keys may ask it.
+3. The phone uses it as an overlay over the module chart's history, for the open
+   module's series only. Its rows never enter the live ring or the store.
+4. `PairReply::Approved` gains an optional `units: Option<SharedUnits>` (network and
+   memory units). It is skipped when absent and decoded leniently: an unknown unit from a
+   newer Mac decodes as absent rather than failing the pairing. The host reads it at
+   approval time through a `UnitsSource` seam; the headless agent sends none. A phone
+   that gets none keeps its stored units.
+
+### Consequences
+
+Older hosts keep working with newer phones and the reverse: the query is feature-gated
+and the pairing field is optional on both sides. The overlay adds one request per open
+module page, bounded by `MAX_WIRE_BYTES`; the ring's one-hour span bounds the reply.

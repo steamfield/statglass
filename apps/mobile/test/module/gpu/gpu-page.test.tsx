@@ -16,6 +16,7 @@ import {
   layoutChart,
   openModule,
   reading,
+  selectMoreRange,
   setModuleClock,
   watchHeld,
   watchHistory,
@@ -212,6 +213,9 @@ test("GPU explains missing power samples even when utilization history is presen
     };
   });
   await openModule(transport, "gpu");
+  // The 15-minute ring has power samples; a 7-day window reads the filtered history.
+  await screen.findByRole("tab", { name: "More, History range" });
+  await selectMoreRange("Last 7 days");
   await layoutChart();
   expect(
     await screen.findByText("No power samples in this range")

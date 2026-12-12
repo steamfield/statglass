@@ -39,7 +39,7 @@ it("gives CPU its own chart and memory a meter row with its percentage", async (
   await mount();
   const card = within(await screen.findByRole("region", { name: "This Mac" }));
   expect(
-    card.getByRole("img", { name: /^CPU, last 10 minutes/ })
+    card.getByRole("img", { name: /^CPU, last 15 minutes/ })
   ).toBeVisible();
   expect(card.queryByRole("img", { name: /^Memory/ })).toBeNull();
   const row = (await card.findByText("Memory")).parentElement;

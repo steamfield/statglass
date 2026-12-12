@@ -41,14 +41,15 @@ function Debug() {
 
 function Sparkline() {
   const chart = useHostSparkline(MOCK_HOST_ID);
-  const points = chart.data?.series[0]?.values ?? [];
+  const points = chart.cpu?.series[0]?.values ?? [];
   return (
     <>
       <Text accessibilityLabel="Recent sparkline">
         {JSON.stringify(points.slice(-3))}
       </Text>
+      {/* Eight 15 s buckets: two stored minutes with the missed one between. */}
       <Text accessibilityLabel="First history buckets">
-        {JSON.stringify(points.slice(0, 3))}
+        {JSON.stringify(points.slice(0, 8))}
       </Text>
       <Text accessibilityLabel="Summary and history boundary">
         {JSON.stringify(points.slice(-8))}
@@ -190,9 +191,9 @@ test("the list replaces compact demand on scroll and reads one scoped history pe
   });
   if (!first || first.to_ms === null)
     throw new Error("Expected a bounded history query");
-  expect(first.to_ms - first.from_ms).toBe(30 * 60_000);
-  expect(first.max_points).toBeGreaterThanOrEqual(30);
-  expect(first.max_points).toBeLessThanOrEqual(200);
+  // The default 15-minute chart window, at the row's 60 buckets.
+  expect(first.to_ms - first.from_ms).toBe(15 * 60_000);
+  expect(first.max_points).toBe(60);
   await act(() => jest.advanceTimersByTimeAsync(65_000));
   expect(history).toHaveBeenCalledTimes(1);
   const both = [one.id, two.id]
@@ -280,7 +281,8 @@ test("an older host's sparkline grows from summaries and keeps a missed interval
   expect(screen.getByLabelText("Recent sparkline")).toHaveTextContent(
     "[null,null,12]"
   );
-  await act(() => jest.advanceTimersByTimeAsync(10_000));
+  // Buckets are 15 s at the 15-minute window: 30 s on skips one.
+  await act(() => jest.advanceTimersByTimeAsync(30_000));
   await act(() => pushSummary(transport, 16));
   expect(screen.getByLabelText("Recent sparkline")).toHaveTextContent(
     "[12,null,16]"
@@ -288,13 +290,15 @@ test("an older host's sparkline grows from summaries and keeps a missed interval
   expect(query).toHaveBeenCalledTimes(1);
 });
 
-test("keeps timed gaps and distinct summaries when extending a bounded history reply", async () => {
+test("keeps stored gaps and averages summaries into the open bucket when extending a bounded history reply", async () => {
   const transport = createMockTransport({ autoTick: false });
   const baseline = Date.now();
-  jest.spyOn(transport, "hostHistory").mockImplementation(async (request) =>
+  const minute = 60_000;
+  // Stored minutes on the wall-clock grid, as the host's m1 tier returns them.
+  jest.spyOn(transport, "hostHistory").mockImplementation(async () =>
     ok({
       tier: "m1",
-      bucket_ms: 60_000,
+      bucket_ms: minute,
       complete_to_ms: baseline - 10_000,
       gaps: [],
       events: [],
@@ -303,11 +307,11 @@ test("keeps timed gaps and distinct summaries when extending a bounded history r
       series: [
         {
           key: { metric: "cpu.total", labels: [] },
-          hold_ms: 60_000,
+          hold_ms: minute,
           points: [
-            { t: request.from_ms, min: 11, max: 13, avg: 12 },
-            { t: request.from_ms + 120_000, min: 15, max: 17, avg: 16 },
-            { t: request.from_ms + 29 * 60_000, min: 23, max: 25, avg: 24 },
+            { t: baseline - 15 * minute, min: 11, max: 13, avg: 12 },
+            { t: baseline - 13 * minute, min: 15, max: 17, avg: 16 },
+            { t: baseline - minute, min: 23, max: 25, avg: 24 },
           ],
         },
       ],
@@ -317,22 +321,22 @@ test("keeps timed gaps and distinct summaries when extending a bounded history r
     <ExpoRoot context={routes} location={new URL("statglass:///sparkline")} />,
     { transport }
   );
+  // 15 s buckets: the first stored minute starts one bucket before the plot,
+  // the missed minute stays four empty buckets.
   await waitFor(() =>
     expect(screen.getByLabelText("First history buckets")).toHaveTextContent(
-      "[12,null,16]"
+      "[12,12,12,null,null,null,null,16]"
     )
   );
   await act(() => {
     jest.setSystemTime(baseline + 1_000);
     pushSummary(transport, 31);
-    jest.setSystemTime(baseline + 2_000);
+    jest.setSystemTime(baseline + 6_000);
     pushSummary(transport, 32);
-    jest.setSystemTime(baseline + 20_000);
-    pushSummary(transport, 33);
   });
   expect(
     screen.getByLabelText("Summary and history boundary")
-  ).toHaveTextContent("[24,null,31,32,null,null,null,33]");
+  ).toHaveTextContent("[null,null,null,24,24,24,24,31.5]");
 });
 
 test("row history recovers from a transient connection failure", async () => {
@@ -351,9 +355,11 @@ test("row history recovers from a transient connection failure", async () => {
     "[]"
   );
   await act(() => jest.advanceTimersByTimeAsync(1_000));
+  // The fixture's stored minutes start at the retried read's from_ms, 1 s past
+  // the 15 s grid, so each also reaches 1 s into the next bucket.
   await waitFor(() =>
     expect(screen.getByLabelText("First history buckets")).toHaveTextContent(
-      "[12,null,16]"
+      "[12,12,12,12,null,null,null,16]"
     )
   );
   expect(history).toHaveBeenCalledTimes(2);

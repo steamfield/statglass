@@ -1,4 +1,5 @@
-import type { RemoteHostRecord } from "@core/generated/types";
+/** The dashboard's host summary, including its connection state and metric lanes. */
+import type { ChartWindow, RemoteHostRecord } from "@core/generated/types";
 import { Settings } from "lucide-react";
 import { memo, useId } from "react";
 import { Link } from "react-router";
@@ -20,11 +21,13 @@ import { HostCardVersion } from "./host-card-version";
 import { HostMemoryMeter } from "./host-memory-meter";
 import { HostMetricLane } from "./host-metric-lane";
 
+/** Show the host's metrics or its reconnect panel when offline. */
 export const HostCard = memo(function HostCard({
   model,
   local = false,
   remote,
   history,
+  window,
   origin,
   onShow,
   onSelect,
@@ -33,6 +36,7 @@ export const HostCard = memo(function HostCard({
   model: HostCardModel;
   local?: boolean;
   remote?: RemoteHostRecord;
+  window: ChartWindow;
   history: ReturnType<typeof useHostRecentHistory>["history"];
   origin: Corner;
   onShow: () => void;
@@ -100,6 +104,7 @@ export const HostCard = memo(function HostCard({
             memory={model.memory}
             memoryFraction={model.memoryFraction}
             history={history}
+            window={window}
           />
           <div className="grid @min-[408px]:grid-cols-4 grid-cols-2 gap-3 [&>dl]:contents">
             <StatList
@@ -154,7 +159,9 @@ const MetricLanes = memo(function MetricLanes({
   memory,
   memoryFraction,
   history,
+  window,
 }: {
+  window: ChartWindow;
   cpu: string;
   memory: string;
   memoryFraction: number | null;
@@ -164,6 +171,8 @@ const MetricLanes = memo(function MetricLanes({
   return (
     <div className="flex flex-col gap-3.5">
       <HostMetricLane
+        window={window}
+        toMs={history?.toMs ?? 0}
         local={local}
         value={cpu}
         values={history?.values["cpu.total"] ?? []}

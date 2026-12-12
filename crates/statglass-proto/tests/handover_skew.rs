@@ -148,7 +148,8 @@ fn handover_approval_decodes_an_old_reply_without_unavailable() {
         PairReply::Approved {
             device,
             hosts,
-            unavailable: vec![]
+            unavailable: vec![],
+            units: None,
         }
     );
 }
@@ -161,6 +162,7 @@ fn handover_approval_is_readable_by_the_old_phone() {
         device: device.clone(),
         hosts: hosts.clone(),
         unavailable: vec![unavailable()],
+        units: None,
     })
     .unwrap();
     assert_eq!(

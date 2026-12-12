@@ -19,13 +19,14 @@ use statglass_engine::wall_ms;
 use statglass_proto::pairing::{BundleHost, encode_payload};
 use statglass_remote::{
     AuthorizedKeys, ControlRequest, ControlResponse, DeviceKeys, DeviceSeenLog, DeviceTag,
-    HandoverSource, PairingHost,
+    HandoverSource, PairCommands, PairingHost, UnitsSource,
 };
-use statglass_schema::{HostRecord, lock::LockExt};
+use statglass_schema::{HostRecord, SharedUnits, lock::LockExt};
 use tauri::State;
 
 use crate::error::{CommandError, PairingFailure};
 use crate::handover::HandoverState;
+use crate::settings::SettingsOwner;
 pub use status::{PairedDeviceInfo, PairingOffer, PairingStatus};
 use status::{
     device_keys_error, monitoring_off_status, pairing_error, pairing_message, unavailable,
@@ -47,31 +48,69 @@ struct LocalPairing {
     key_edits: Mutex<()>,
 }
 
+/// Reads this Mac's memory and network units on demand at pairing approval time.
+struct SettingsUnits(Arc<SettingsOwner>);
+
+impl UnitsSource for SettingsUnits {
+    fn units(&self) -> Option<SharedUnits> {
+        Some(self.0.settings().units.into())
+    }
+}
+
+/// Builds a [`UnitsSource`] backed by the app's settings owner.
+pub(crate) fn units_source(settings: Arc<SettingsOwner>) -> Arc<dyn UnitsSource> {
+    Arc::new(SettingsUnits(settings))
+}
+
+/// Keep the device keys available for revocation even if the helper cannot be installed.
+pub(crate) struct PairingFiles {
+    commands: Result<PairCommands, String>,
+    keys: Result<Arc<AuthorizedKeys>, String>,
+    seen: DeviceSeenLog,
+}
+
+impl PairingFiles {
+    pub(crate) fn for_current_user(data_dir: &Path) -> Self {
+        Self {
+            commands: helper_link::install(data_dir).map_err(|error| format!("{error:#}")),
+            keys: AuthorizedKeys::for_current_user()
+                .map(Arc::new)
+                .map_err(|error| error.to_string()),
+            seen: device_seen(data_dir),
+        }
+    }
+}
+
 impl PairingState {
     pub(crate) fn initialize(
         &self,
-        data_dir: &Path,
+        files: PairingFiles,
         record: HostRecord,
         handover: Option<Arc<dyn HandoverSource>>,
+        units: Arc<dyn UnitsSource>,
     ) {
-        let commands = helper_link::install(data_dir).map_err(|error| format!("{error:#}"));
-        let keys = AuthorizedKeys::for_current_user()
-            .map(Arc::new)
-            .map_err(|error| error.to_string());
+        let PairingFiles {
+            commands,
+            keys,
+            seen,
+        } = files;
         let host =
             commands.and_then(|commands| keys.clone().map(|keys| PairingHost::new(keys, commands)));
-        if let (Ok(host), Some(source)) = (&host, handover) {
-            host.set_handover(source);
-        }
-        if let Err(message) = &host {
-            tracing::info!(%message, "iPhone pairing unavailable");
+        match &host {
+            Ok(host) => {
+                if let Some(source) = handover {
+                    host.set_handover(source);
+                }
+                host.set_units(units);
+            }
+            Err(message) => tracing::info!(%message, "iPhone pairing unavailable"),
         }
         let local = LocalPairing {
             record,
             host,
             keys,
             enabled: AtomicBool::new(false),
-            seen: device_seen(data_dir),
+            seen,
             monitoring_off: Mutex::default(),
             key_edits: Mutex::default(),
         };
@@ -367,11 +406,12 @@ pub async fn revoke_device(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::settings::tests::{MemFile, Recorder};
     use statglass_proto::handover::{HandoverReason, UnavailableHost};
     use statglass_proto::pairing::{
         BundleRoute, BundleTarget, MAX_PAIR_FRAME_BYTES, PairReply, PairStart, decode_payload,
     };
-    use statglass_remote::{ControlRequest, EcdsaP256Public, Handover, PairCommands};
+    use statglass_remote::{ControlRequest, EcdsaP256Public, Handover};
     use statglass_schema::{HostId, HostInfo, OsKind};
     use tauri::{
         Manager,
@@ -488,27 +528,21 @@ pub(crate) mod tests {
                 kernel: None,
             },
         };
-        let host = PairingHost::new(
-            keys.clone(),
-            PairCommands {
+        let files = PairingFiles {
+            commands: Ok(PairCommands {
                 pair: "/helper pair".into(),
                 restricted: "/helper restricted".into(),
-            },
-        );
-        let local = LocalPairing {
-            record,
-            host: Ok(host),
+            }),
             keys: Ok(keys),
-            enabled: AtomicBool::new(false),
             seen: device_seen(dir),
-            monitoring_off: Mutex::default(),
-            key_edits: Mutex::default(),
         };
+        let settings = Arc::new(SettingsOwner::load(Box::new(MemFile::default())));
+        let pairing = PairingState::default();
+        pairing.initialize(files, record, None, units_source(Arc::clone(&settings)));
         mock_builder()
             .manage(HandoverState::default())
-            .manage(PairingState {
-                local: OnceLock::from(Arc::new(local)),
-            })
+            .manage(settings)
+            .manage(pairing)
             .build(mock_context(noop_assets()))
             .unwrap()
     }
@@ -726,5 +760,75 @@ pub(crate) mod tests {
             ));
         }
         assert!(paired_devices(app.state()).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn approval_shares_current_unit_settings_in_the_pairing_reply() {
+        use crate::settings::{SettingsPatch, UnitsPatch};
+        use statglass_schema::settings::{MemoryUnit, NetworkUnit};
+
+        let dir = tempfile::tempdir().unwrap();
+        let app = app(dir.path());
+        let state = app.state::<PairingState>();
+        state.set_enabled(true);
+        let host = state.host().unwrap();
+        let local = state.local.get().unwrap();
+
+        let mac = BundleHost {
+            host_id: HostId(uuid::Uuid::nil()),
+            name: "This Mac".into(),
+            os: "macos".into(),
+            user: "test".into(),
+            port: None,
+            targets: vec![],
+            host_keys: vec![],
+        };
+        let now = wall_ms();
+        let nonce = local.offer(mac.clone(), now).unwrap().nonce;
+        let reply = host.control_reply(
+            ControlRequest::PairStart {
+                start: PairStart {
+                    nonce: nonce.clone(),
+                    device_name: "Travel iPhone".into(),
+                    model: "iPhone 16".into(),
+                    device_key: DEVICE_KEY.into(),
+                },
+                attempt: [1; 16],
+            },
+            now,
+        );
+        assert_eq!(reply.pairing, Some(PairReply::Waiting));
+
+        // Change units after offer creation so the test proves they are read on approval.
+        app.state::<Arc<SettingsOwner>>()
+            .update(
+                &SettingsPatch {
+                    units: Some(UnitsPatch {
+                        memory: Some(MemoryUnit::Binary),
+                        network: Some(NetworkUnit::BitsPerSec),
+                        ..UnitsPatch::default()
+                    }),
+                    ..SettingsPatch::default()
+                },
+                &Recorder::default(),
+            )
+            .unwrap();
+
+        let status = pairing_approve(nonce.clone(), app.state()).await.unwrap();
+        assert!(matches!(status, PairingStatus::Paired { .. }));
+
+        let receipt = host.control_reply(ControlRequest::PairStatus { nonce }, now);
+        assert_eq!(
+            receipt.pairing,
+            Some(PairReply::Approved {
+                device: DeviceTag::from_key(&EcdsaP256Public(DEVICE_KEY)).to_string(),
+                hosts: vec![mac],
+                unavailable: Vec::new(),
+                units: Some(SharedUnits {
+                    network: NetworkUnit::BitsPerSec,
+                    memory: MemoryUnit::Binary,
+                }),
+            })
+        );
     }
 }

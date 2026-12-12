@@ -265,6 +265,8 @@ fn negotiate(
     let mut features = statglass_proto::local_features();
     // Clients can read addresses as soon as a host implements and advertises its resolver.
     features.insert(statglass_proto::ADDRESSES_QUERY_FEATURE.into());
+    // Recent samples likewise, from hosts that advertise them (D-165).
+    features.insert(statglass_proto::RECENT_SAMPLES_FEATURE.into());
     statglass_proto::negotiate(&Offer::local(features), &Offer::from(hello)).map_err(|error| {
         let side = match error {
             HandshakeError::Incompatible {

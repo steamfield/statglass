@@ -56,7 +56,6 @@ export function PowerRings({
   units,
   pFreqKey,
   source,
-  systemW,
   hasPower,
   showPassiveCooling,
 }: {
@@ -65,7 +64,6 @@ export function PowerRings({
   units: TemperatureUnits;
   pFreqKey: string;
   source: PowerSource | null;
-  systemW: number | null;
   hasPower: boolean;
   showPassiveCooling: boolean;
 }) {
@@ -90,6 +88,9 @@ export function PowerRings({
       },
       shallow
     );
+  const systemW = useHostLive(host, (s) =>
+    live ? held(s, "power.system") : null
+  );
   const ceiling = useWattRingCeiling(
     host,
     "power.system",

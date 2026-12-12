@@ -1,8 +1,9 @@
+/** Live host chart models, density and spoken readings. */
 import { formatWatts } from "@core/format";
 import type { LiveMsg } from "@core/generated/types";
 import { selectCpu } from "@core/live-selectors";
 import { MOCK_HOST_ID } from "@core/mock/fixtures";
-import { createMockTransport } from "@core/mock-transport";
+import { createMockTransport, type MockTransport } from "@core/mock-transport";
 import { MINUTE_MS } from "@core/time-grid";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 import { mockAppState } from "@test/helpers/mock-app-state";
@@ -14,6 +15,7 @@ import { useLayoutEffect, useState } from "react";
 import { Pressable } from "react-native";
 import { useHostLive, useHostLiveSubscription } from "@/data/live";
 import { useCompactStream, useNetworkBars } from "@/data/live-stream";
+import { LiveCard } from "@/host/live-card";
 import { Text } from "@/ui/text";
 import { MirrorBars } from "@/widgets/mirror-bars";
 import { StreamArea } from "@/widgets/stream-area";
@@ -152,7 +154,7 @@ test("a frame changing only the held CPU value leaves the GPU and Network window
     });
     useLayoutEffect(() => {
       gpuCommits.push(stream);
-    });
+    }, [stream]);
     return null;
   }
 
@@ -160,7 +162,7 @@ test("a frame changing only the held CPU value leaves the GPU and Network window
     const bars = useNetworkBars(MOCK_HOST_ID);
     useLayoutEffect(() => {
       networkCommits.push(bars);
-    });
+    }, [bars]);
     return null;
   }
 
@@ -222,4 +224,84 @@ test("a frame changing only the held CPU value leaves the GPU and Network window
   expect(networkCommits.at(-1)).toBe(network);
   expect(gpuCommits).toHaveLength(gpuCount);
   expect(networkCommits).toHaveLength(networkCount);
+});
+
+function fillHour(transport: MockTransport) {
+  const metrics = ["cpu.total", "net.tx_total", "net.rx_total"];
+  return act(() => {
+    transport.push({
+      kind: "layout",
+      layout_no: 42,
+      kinds: ["gauge", "rate", "rate"],
+      series: metrics.map((metric) => ({ metric, labels: [] })),
+    });
+    transport.push({
+      kind: "backfill",
+      layout_no: 42,
+      timeline: 0,
+      interval_ms: 1000,
+      start_ms: start - 3_599_000,
+      holds_ms: [1000, 1000, 1000],
+      rows: Array.from({ length: 3600 }, () => [20, 20_000, 40_000]),
+    });
+  });
+}
+
+function expectMirror(count: number, up: number, down: number) {
+  const bars = screen.getAllByTestId("mirror-bar", {
+    includeHiddenElements: true,
+  });
+  expect(bars).toHaveLength(count * 2);
+  for (const bar of bars.slice(0, count))
+    expect(bar).toHaveStyle({ height: up });
+  for (const bar of bars.slice(count))
+    expect(bar).toHaveStyle({ height: down });
+}
+
+test("one hour at Overview density draws 720 CPU averages and 40 mirrored bars before collapsing", async () => {
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+  const plots: { cpu?: ReturnType<typeof useCompactStream> } = {};
+  function DensityScreen() {
+    const [compact, setCompact] = useState(false);
+    useHostLiveSubscription(MOCK_HOST_ID);
+    const cpu = useCompactStream(MOCK_HOST_ID, {
+      accent: "cpu",
+      seriesKey: "cpu.total",
+      subject: "CPU",
+      height: 88,
+      compact,
+    });
+    useLayoutEffect(() => {
+      plots.cpu = cpu;
+    }, [cpu]);
+    return (
+      <LiveCard
+        card="network"
+        host={MOCK_HOST_ID}
+        compact={compact}
+        stale={false}
+        totalBytes={null}
+        includeBattery={false}
+        macOs
+        onOpen={() => {}}
+        onToggleDensity={() => setCompact(!compact)}
+      />
+    );
+  }
+  await renderWithProviders(
+    <ExpoRoot
+      context={getMockContext({ index: DensityScreen })}
+      location="/"
+    />,
+    { transport, settings: { chartWindowMs: 60 * MINUTE_MS } }
+  );
+  await waitFor(() => expect(transport.subscriberCount()).toBe(1));
+  await fillHour(transport);
+  expect(plots.cpu?.series[0]?.values).toEqual(Array<number>(720).fill(20));
+  expectMirror(40, 0.2 * 44, 0.4 * 44);
+  await fireEvent.press(
+    screen.getByRole("button", { name: "Compact Network card" })
+  );
+  expect(plots.cpu?.series[0]?.values).toEqual(Array<number>(60).fill(20));
+  expectMirror(48, 0.2 * 6, 0.4 * 8);
 });

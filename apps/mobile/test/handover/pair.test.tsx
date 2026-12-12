@@ -38,6 +38,7 @@ const offer: PairedHost = {
   name: "Studio",
   offered: [first, second],
   unavailable: [{ id: "jump", name: "Warehouse", reason: "proxy_command" }],
+  units: null,
 };
 
 test("finishes approval through the real chooser and retries a failed Add", async () => {

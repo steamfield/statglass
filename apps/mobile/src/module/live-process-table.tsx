@@ -1,5 +1,6 @@
 import { commandErrorText, errorTone } from "@core/command-error";
 import type { HostId, ProcessSort, ProcessView } from "@core/generated/types";
+import { useDisplayUnits } from "@/data/display-units";
 import { subscribing, useHostLive } from "@/data/live";
 import {
   PROCESS_COLUMNS,
@@ -33,6 +34,7 @@ export function LiveProcessTable({
   const error = useProcessDemand(host, supported ? view : null);
   const { rows, available } = useLiveProcesses(host, sort);
   const column = PROCESS_COLUMNS[sort];
+  const units = useDisplayUnits();
   return (
     <ListSection title="Live processes">
       {!supported ? (
@@ -50,7 +52,7 @@ export function LiveProcessTable({
             <ListRow
               key={key}
               title={name}
-              value={column.format(column.value(figures))}
+              value={column.format(column.value(figures), units)}
               accessibilityHint={column.label}
             />
           ))}

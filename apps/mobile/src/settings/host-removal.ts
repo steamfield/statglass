@@ -1,3 +1,4 @@
+/** Confirms removal from this iPhone and coordinates Settings roster updates. */
 import type { HostId, HostRecord } from "@core/generated/types";
 import { hostKeys } from "@core/query-keys";
 import { failureReason, remoteErrorText } from "@core/remote-errors";
@@ -10,6 +11,25 @@ import { isNativeTransport } from "@/transport";
 // Both Settings screens share the roster query and may be mounted together.
 const pendingRemovals = new WeakMap<QueryClient, Set<HostId>>();
 
+/** Shows the destructive action sheet for a host using its name on this phone. */
+export function confirmHostRemoval(name: string, remove: () => void) {
+  ActionSheetIOS.showActionSheetWithOptions(
+    {
+      options: [`Remove ${name}`, "Cancel"],
+      message: `This iPhone stops monitoring ${name}. Its history stays on the host.`,
+      destructiveButtonIndex: 0,
+      cancelButtonIndex: 1,
+    },
+    (index) => {
+      if (index === 0) remove();
+    }
+  );
+}
+
+/**
+ * Requests confirmation before removing a host from the Settings roster.
+ * @throws {Error} When the transport, query or settings provider is missing.
+ */
 export function useHostRemoval() {
   const transport = usePhoneTransport();
   const cache = useQueryClient();
@@ -56,18 +76,7 @@ export function useHostRemoval() {
 
   function confirm(host: HostRecord, onRemoved?: () => void) {
     if (pendingRemovals.get(cache)?.has(host.id)) return;
-    const name = host.display_name;
-    ActionSheetIOS.showActionSheetWithOptions(
-      {
-        options: [`Remove ${name}`, "Cancel"],
-        message: `This iPhone stops monitoring ${name}. Its history stays on the host.`,
-        destructiveButtonIndex: 0,
-        cancelButtonIndex: 1,
-      },
-      (index) => {
-        if (index === 0) void remove(host, onRemoved);
-      }
-    );
+    confirmHostRemoval(host.display_name, () => void remove(host, onRemoved));
   }
 
   return confirm;

@@ -9,6 +9,7 @@ import type {
   HostAddressesInfo,
   HostHistoryPage,
   HostRecord,
+  HostSamples,
   HostVitals,
   MobileCall,
   MobileRemoteHost,
@@ -41,6 +42,7 @@ type MobileCallResult = {
   unsubscribe_live: null;
   host_history: HostHistoryPage;
   network_addresses: HostAddressesInfo;
+  recent_samples: HostSamples;
   set_process_interest: null;
   preview_pairing: PairingPreview;
   pair: PairedHost;

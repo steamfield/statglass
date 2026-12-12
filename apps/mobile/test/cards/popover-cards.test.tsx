@@ -1,3 +1,4 @@
+/** Presentation and accessibility of host cards at both densities. */
 import { MISSING } from "@core/format";
 import { METRIC_CODES } from "@core/generated/types";
 import {
@@ -61,7 +62,7 @@ test("CPU opens from the body and has a separate 44 pt density control", async (
   expect(screen.getByText(MISSING)).toBeOnTheScreen();
   expect(
     screen.getByRole("image", { name: POPOVER_CPU_STREAM.ariaLabel })
-  ).toHaveStyle({ height: 52 });
+  ).toHaveStyle({ height: 88 });
   expect(screen.getByText("40%")).toBeOnTheScreen();
   const user = userEvent.setup();
   await user.press(button());

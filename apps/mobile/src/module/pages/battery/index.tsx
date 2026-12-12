@@ -1,16 +1,18 @@
 /** Battery readings and charge history for a host. */
 import { formatPercent, formatWatts, MISSING, wattsParts } from "@core/format";
-import type { PowerSource } from "@core/generated/types";
+import type { HostId, PowerSource } from "@core/generated/types";
+import { selectPowerSource } from "@core/live-selectors";
 import { BATTERY_HERO } from "@core/module-hero";
 import { moduleState, unavailableText } from "@core/module-state";
 import { FULL_TABLE } from "@core/process-interest";
 import { DAY_MS } from "@core/time-grid";
-import { type ModuleRead, useModuleHistory } from "@/data/history";
+import type { ModuleRead } from "@/data/history";
 import {
   remoteStatusLine,
   useHostLive,
   useHostLiveSubscription,
 } from "@/data/live";
+import { useModuleSeries } from "@/data/module-series";
 import { useTemperatureUnits } from "@/data/temperature-unit";
 import { useTemperatureEventLabel } from "@/module/event-labels";
 import { EventLabelContext } from "@/module/events-list";
@@ -20,10 +22,12 @@ import { ModuleNotice } from "@/module/module-notice";
 import type { ModulePageProps } from "@/module/pages/index";
 import { RingCard, RingCards } from "@/module/rings/ring-cards";
 import { useWattRingCeiling } from "@/module/rings/watt-ring-ceiling";
+import { SeriesChart } from "@/module/series-chart";
 import { useModulePage } from "@/module/use-module-page";
 import {
   BatteryDayCard,
   batteryTimeField,
+  ChargeChart,
   useBatteryReadings,
 } from "./battery-day";
 
@@ -49,13 +53,20 @@ function batterySubtitle(readings: ReturnType<typeof useBatteryReadings>) {
     : source;
 }
 
-function BatteryRings({
-  readings,
-  ceiling,
-}: {
-  readings: ReturnType<typeof useBatteryReadings>;
-  ceiling: number;
-}) {
+/** The live subtitle line; reads its own readings so a tick re-renders only it. */
+function BatterySubtitle({ host, live }: { host: HostId; live: boolean }) {
+  return batterySubtitle(useBatteryReadings(host, live));
+}
+
+function BatteryRings({ host, live }: { host: HostId; live: boolean }) {
+  const readings = useBatteryReadings(host, live);
+  const ceiling = useWattRingCeiling(
+    host,
+    "battery.power",
+    live,
+    readings.powerW,
+    10
+  );
   const { charge, health, cycles, powerW, systemW } = readings;
   const time = batteryTimeField(readings);
   const draw = powerW === null ? null : Math.abs(powerW);
@@ -128,20 +139,16 @@ export function BatteryPage({ host, remote }: ModulePageProps) {
   const caps = useHostLive(host, (s) => s.capabilities);
   const state = moduleState(caps, null, "battery");
   const available = caps !== null && state === "on";
-  const history = useModuleHistory(
+  const history = useModuleSeries(
     host,
     BATTERY_READ,
     range,
     width,
     connected && available
   );
-  const readings = useBatteryReadings(host, live);
-  const ceiling = useWattRingCeiling(
-    host,
-    "battery.power",
-    live && available,
-    readings.powerW,
-    10
+  // Only whether a source is known; the subtitle reads the per-tick values.
+  const hasSource = useHostLive(host, (s) =>
+    live ? selectPowerSource(s) !== null : false
   );
   const { events } = history;
   const formatEvent = useTemperatureEventLabel(units);
@@ -149,7 +156,9 @@ export function BatteryPage({ host, remote }: ModulePageProps) {
     <EventLabelContext.Provider value={formatEvent}>
       <ModuleFrame
         title="Battery"
-        subtitle={batterySubtitle(readings)}
+        subtitle={
+          hasSource ? <BatterySubtitle host={host} live={live} /> : null
+        }
         range={windowMs}
         onRange={setWindowMs}
         events={events}
@@ -170,17 +179,28 @@ export function BatteryPage({ host, remote }: ModulePageProps) {
             {!live && <ModuleNotice message={connection.label} />}
             {available && (
               <>
-                <BatteryRings readings={readings} ceiling={ceiling} />
+                <BatteryRings host={host} live={live} />
                 <BatteryDayCard
-                  hostName={record?.display_name}
-                  history={history}
+                  chart={
+                    <SeriesChart
+                      series={history}
+                      hostName={record?.display_name}
+                      render={(view) => (
+                        <ChargeChart
+                          view={view}
+                          gaps={history.data?.gaps ?? []}
+                          requestedTo={range.toMs}
+                          clockOffset={range.offsetMs}
+                          events={events}
+                          formatEvent={formatEvent}
+                        />
+                      )}
+                    />
+                  }
                   onWidth={setWidth}
                   units={units}
-                  readings={readings}
-                  clockOffset={range.offsetMs}
-                  requestedTo={range.toMs}
-                  events={events}
-                  formatEvent={formatEvent}
+                  host={host}
+                  live={live}
                 />
               </>
             )}

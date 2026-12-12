@@ -59,6 +59,9 @@ pub enum Query {
     },
     History(HistoryQuery),
     NetworkAddresses,
+    /// Raw rows from the host's live ring for a few series since a time
+    /// (plan/rfc-ios-parity.md 4.2, D-165).
+    RecentSamples(RecentSamplesQuery),
     /// The host's custom alert rules (plan/rfc-remote-alerts.md 5.1).
     AlertRules,
     /// Replaces the host's custom alert rules when `base_revision` is still current.
@@ -87,6 +90,7 @@ pub enum Answer {
     SpacePath(String),
     History(HistoryAnswer),
     NetworkAddresses(HostAddresses),
+    RecentSamples(RecentSamplesAnswer),
     /// The custom alert rules in force, answering both `AlertRules` and `SetAlertRules`.
     AlertRules(HostAlertRules),
     /// Done, with nothing to return (`SpaceCancel`, `SpaceClear`).
@@ -108,6 +112,37 @@ pub struct HistoryQuery {
     pub to_ms: Option<i64>,
     pub max_points: u32,
     pub events_for: Option<Module>,
+}
+
+/// Asks for the raw samples the host's live ring holds for `series` from `since_ms` on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecentSamplesQuery {
+    pub series: Vec<SeriesSelector>,
+    /// Host clock. The host clamps it to the ring's span (one hour).
+    pub since_ms: i64,
+}
+
+/// The ring's rows for each requested series, oldest first. A series the ring doesn't
+/// hold is absent. Rows are the host's real tick, not a promised 1 Hz.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RecentSamplesAnswer {
+    pub series: Vec<WireSampleSeries>,
+}
+
+/// One series' rows, in runs that share a sampling interval.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WireSampleSeries {
+    pub key: SeriesKey,
+    pub runs: Vec<WireSampleRun>,
+}
+
+/// Consecutive rows `interval_ms` apart starting at `start_ms`; `None` is a row that
+/// measured nothing for this series (a gap).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WireSampleRun {
+    pub start_ms: i64,
+    pub interval_ms: i64,
+    pub values: Vec<Option<f32>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

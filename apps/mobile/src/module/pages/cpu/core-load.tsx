@@ -10,6 +10,7 @@ import { gapBands } from "@core/history-state";
 import { selectCpuCores } from "@core/live-selectors";
 import { spanWords } from "@core/live-window";
 import { seriesKey, seriesKeyString } from "@core/series-key";
+import { HEATMAP_COLUMNS } from "@core/series-stats";
 import { DAY_MS } from "@core/time-grid";
 import { gapBandsModel } from "@core/widget-models/gap-band";
 import { heatMatrixModel } from "@core/widget-models/heat-matrix";
@@ -26,17 +27,11 @@ import { HistoryNotice } from "@/module/history-notice";
 import type { ModulePageProps } from "@/module/pages/index";
 import { Card } from "@/ui/card";
 import { Text } from "@/ui/text";
-import {
-  type HeatColumns,
-  HeatMatrix,
-  scaled,
-  squareCellColumns,
-} from "@/widgets/heat-matrix";
+import { type HeatColumns, HeatMatrix, scaled } from "@/widgets/heat-matrix";
 
 /** Room for "P11" and "100%" at the default text size. */
 const SIDES: HeatColumns = { label: 28, reading: 34 };
-// The card's p-3 on each side.
-const CARD_PADDING = 24;
+const HEATMAP_WIDTH = { columns: HEATMAP_COLUMNS };
 
 function HeatmapTimeScale({
   windowMs,
@@ -72,6 +67,7 @@ function coreGrouping(cores: readonly { letter: ClusterView["letter"] }[]) {
     : `${cores.length - efficiency} performance cores, ${efficiency} efficiency cores`;
 }
 
+/** Render the per-core CPU load heatmap card. */
 export function CoreLoad({
   host,
   hostName,
@@ -85,11 +81,6 @@ export function CoreLoad({
 }) {
   const [width, setWidth] = useState(0);
   const laidOut = width > 0;
-  const { fontScale } = useWindowDimensions();
-  const count = laidOut
-    ? squareCellColumns(width - CARD_PADDING, SIDES, fontScale)
-    : 0;
-  const columns = useMemo(() => ({ columns: count }), [count]);
   const cores = useMemo(
     () =>
       clusters.flatMap(({ letter, cores }) =>
@@ -108,7 +99,7 @@ export function CoreLoad({
     host,
     selection,
     range,
-    laidOut && selection.length > 0 ? columns : null
+    laidOut && selection.length > 0 ? HEATMAP_WIDTH : null
   );
   const windowMs = range.toMs - range.fromMs;
   useRefreshOnRangeChange(windowMs, history);
@@ -147,7 +138,7 @@ export function CoreLoad({
     })),
     timeline: {
       windowMs,
-      bucketMs: grid?.bucketMs ?? windowMs / Math.max(count, 1),
+      bucketMs: grid?.bucketMs ?? windowMs / HEATMAP_COLUMNS,
       endMs: grid?.endMs ?? null,
     },
     domain: [0, 100],

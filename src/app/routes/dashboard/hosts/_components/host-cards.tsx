@@ -1,3 +1,4 @@
+/** Supply local and remote host cards with their readings and dashboard history. */
 import { commandErrorText } from "@core/command-error";
 import type { HostRecord } from "@core/generated/types";
 import { hostKeys } from "@core/query-keys";
@@ -8,6 +9,7 @@ import { useNavigate } from "react-router";
 import { QueryNotice } from "~/components/query-notice";
 import { useHostRecentHistory } from "~/hooks/use-host-recent-history";
 import { useRemoteHosts } from "~/hooks/use-remote-hosts";
+import { useUnits } from "~/hooks/use-units";
 import { HostClockContext } from "~/lib/host-clock";
 import { useHostSelection } from "~/lib/host-selection";
 import { useTransport } from "~/lib/transport-context";
@@ -21,6 +23,7 @@ import {
 import { HostCard } from "./host-card";
 import { HostSettingsDialog } from "./host-settings-dialog";
 
+/** Show a saved host's connection state and mirrored history. */
 export const RemoteHostCard = memo(function RemoteHostCard({
   id,
   origin,
@@ -33,8 +36,9 @@ export const RemoteHostCard = memo(function RemoteHostCard({
   ).data;
   const selection = useHostSelection();
   const navigate = useNavigate();
+  const units = useUnits();
   const [editing, setEditing] = useState(false);
-  const { history, query } = useHostRecentHistory(
+  const { history, query, window } = useHostRecentHistory(
     id,
     remote?.status.clock_offset_ms ?? 0
   );
@@ -45,8 +49,8 @@ export const RemoteHostCard = memo(function RemoteHostCard({
     void navigate("/dashboard/overview");
   }, [select, navigate]);
   const openSettings = useCallback(() => setEditing(true), []);
-  if (!remote) return null;
-  const model = remoteHostCardModel(remote, host, selection?.hosts);
+  if (!remote || !window) return null;
+  const model = remoteHostCardModel(remote, units, host, selection?.hosts);
   return (
     <>
       <div className="flex h-full flex-col gap-2">
@@ -54,6 +58,7 @@ export const RemoteHostCard = memo(function RemoteHostCard({
           model={model}
           remote={remote}
           history={history}
+          window={window}
           origin={origin}
           onShow={show}
           onSelect={select}
@@ -89,6 +94,7 @@ function LocalCardData({
   const transport = useTransport();
   const selection = useHostSelection();
   const navigate = useNavigate();
+  const units = useUnits();
   const vitals = useQuery({
     queryKey: hostKeys.vitals(host.id),
     queryFn: () => unwrap(transport.hostVitals(host.id)),
@@ -103,7 +109,7 @@ function LocalCardData({
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
-  const { history, query } = useHostRecentHistory(host.id);
+  const { history, query, window } = useHostRecentHistory(host.id);
   const select = useCallback(
     () => selection?.select(host.id),
     [selection, host.id]
@@ -119,16 +125,19 @@ function LocalCardData({
         vitals.data ?? null,
         version,
         target,
+        units,
         rr.data ?? null,
         selection?.hosts
       ),
-    [host, vitals.data, target, rr.data, selection?.hosts]
+    [host, vitals.data, target, rr.data, selection?.hosts, units]
   );
+  if (!window) return null;
   return (
     <div className="flex h-full flex-col gap-2">
       <HostCard
         model={model}
         history={history}
+        window={window}
         origin={origin}
         local
         onSelect={select}
