@@ -10,11 +10,8 @@ import { resolveColor } from "./colors";
 import { GapBands } from "./gap-bands";
 
 const CELL_HEIGHT = 10;
-/** Tallest a square cell grows when history returns fewer columns than fit. */
-const MAX_CELL_HEIGHT = 16;
 /** Space between cells in a row, in points. */
 const CELL_GAP = 2;
-const ROW_GAP = 8;
 const SWATCH_WIDTH = 14;
 
 /** Fixed label and reading columns, in points at the default text size. */
@@ -31,20 +28,6 @@ export function scaled(columns: HeatColumns, fontScale: number): HeatColumns {
   };
 }
 
-/**
- * How many columns of roughly square cells fit a matrix `width` points wide,
- * after the label and reading columns and the gaps between them.
- */
-export function squareCellColumns(
-  width: number,
-  columns: HeatColumns,
-  fontScale: number
-): number {
-  const { label, reading } = scaled(columns, fontScale);
-  const plot = width - label - reading - 2 * ROW_GAP;
-  return Math.max(1, Math.floor((plot + CELL_GAP) / (CELL_HEIGHT + CELL_GAP)));
-}
-
 function sideStyle(width: number | undefined) {
   return width === undefined ? undefined : { width };
 }
@@ -58,6 +41,7 @@ const GAP_STRIPE = [
   `M${GAP_TILE - 1} ${GAP_TILE + 1}L${GAP_TILE + 1} ${GAP_TILE - 1}`,
 ].join(" ");
 
+/** Render a multi-row heat matrix with fixed-height rectangular cells. */
 export function HeatMatrix({
   model,
   height,
@@ -88,12 +72,6 @@ export function HeatMatrix({
   const slot = plotWidth / columns;
   // A fixed gap once cells are wide enough to show it; slivers keep a ratio.
   const cellWidth = slot > 3 * CELL_GAP ? slot - CELL_GAP : slot * 0.94;
-  // History may merge buckets into fewer columns than were asked for, so with
-  // fixed sides the row grows to keep cells square.
-  const cellHeight =
-    side && plotWidth > 0
-      ? Math.min(MAX_CELL_HEIGHT, Math.max(CELL_HEIGHT, cellWidth))
-      : CELL_HEIGHT;
   return (
     <View className="relative">
       <View
@@ -157,7 +135,7 @@ export function HeatMatrix({
                     : undefined
                 }
               >
-                <Svg accessible={false} height={cellHeight} width="100%">
+                <Svg accessible={false} height={CELL_HEIGHT} width="100%">
                   <Defs>
                     <Pattern
                       id={GAP_PATTERN}
@@ -185,7 +163,7 @@ export function HeatMatrix({
                           key={model.firstKey + col}
                           x={col * slot}
                           width={cellWidth}
-                          height={cellHeight}
+                          height={CELL_HEIGHT}
                           rx={1}
                           fill={paint}
                           fillOpacity={alpha ?? 1}

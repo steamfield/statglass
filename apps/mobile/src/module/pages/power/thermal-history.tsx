@@ -5,10 +5,10 @@ import { historyGrid } from "@core/history-grid";
 import { gapBands } from "@core/history-state";
 import { currentLayout, held } from "@core/live-selectors";
 import { labelOf, seriesKeyString } from "@core/series-key";
+import { HEATMAP_COLUMNS } from "@core/series-stats";
 import { gapBandsModel } from "@core/widget-models/gap-band";
 import { heatMatrixModel } from "@core/widget-models/heat-matrix";
 import { memo, useMemo, useState } from "react";
-import { useWindowDimensions } from "react-native";
 import { shallow } from "zustand/shallow";
 import {
   type HistoryRange,
@@ -20,11 +20,7 @@ import { HistoryNotice } from "@/module/history-notice";
 import { ModuleNotice } from "@/module/module-notice";
 import { Card } from "@/ui/card";
 import { Text } from "@/ui/text";
-import {
-  type HeatColumns,
-  HeatMatrix,
-  squareCellColumns,
-} from "@/widgets/heat-matrix";
+import { type HeatColumns, HeatMatrix } from "@/widgets/heat-matrix";
 import { StatList } from "@/widgets/stat-list";
 
 const TEMPERATURE_DOMAIN = [20, 110] as const;
@@ -32,8 +28,7 @@ const TEMPERATURE_DOMAIN = [20, 110] as const;
 const ZONE_SIDES: HeatColumns = { label: 48, reading: 50 };
 /** Sensor names are longer; they wrap inside this column. */
 const SENSOR_SIDES: HeatColumns = { label: 96, reading: 50 };
-// The card's p-3 on each side.
-const CARD_PADDING = 24;
+const HEATMAP_WIDTH = { columns: HEATMAP_COLUMNS };
 
 /** Render a heatmap and current readings for available temperature sensors. */
 export const ThermalHistory = memo(function ThermalHistory({
@@ -73,15 +68,11 @@ export const ThermalHistory = memo(function ThermalHistory({
   const windowMs = range.toMs - range.fromMs;
   const sides = zones ? ZONE_SIDES : SENSOR_SIDES;
   const [width, setWidth] = useState(0);
-  const { fontScale } = useWindowDimensions();
-  const count =
-    width > 0 ? squareCellColumns(width - CARD_PADDING, sides, fontScale) : 0;
-  const columns = useMemo(() => ({ columns: count }), [count]);
   const history = useHostHistory(
     host,
     selection,
     range,
-    rows.length && count > 0 ? columns : null
+    width > 0 && rows.length > 0 ? HEATMAP_WIDTH : null
   );
   useRefreshOnRangeChange(windowMs, history);
   const data = history.data;

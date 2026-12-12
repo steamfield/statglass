@@ -72,10 +72,8 @@ function assertCpuStats(held: Record<string, number | null>, linux: boolean) {
   }
 }
 
-// The 300 pt card layoutChart reports, less padding and the label and reading
-// columns at the test renderer's font scale of 2, fits this many 10 pt cells
-// with 2 pt gaps.
-const HEAT_COLUMNS = 11;
+// Per-core heatmaps always request the desktop's 60 columns.
+const HEAT_COLUMNS = 60;
 
 test("Mac CPU shows its live and range figures, two ramp series, and performance then efficiency cores", async () => {
   const transport = createMockTransport({ autoTick: false });
@@ -230,7 +228,7 @@ test("a 64-core host draws every row within the heatmap’s column budget", asyn
   );
 });
 
-test("a wider heatmap card asks for more columns so cells stay square", async () => {
+test("a wider heatmap card still asks for 60 columns", async () => {
   const transport = createMockTransport({ autoTick: false });
   uniformTopology(transport, ["P0"]);
   const { read } = watchHistory(transport);
@@ -239,7 +237,7 @@ test("a wider heatmap card asks for more columns so cells stay square", async ()
   await layoutChart("core-heatmap-layout", 600);
   await waitFor(() =>
     expect(read).toHaveBeenCalledWith(
-      expect.objectContaining({ events_for: null, max_points: 36 })
+      expect.objectContaining({ events_for: null, max_points: HEAT_COLUMNS })
     )
   );
 });
