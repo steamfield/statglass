@@ -85,7 +85,10 @@ export interface PowerCardProps extends CardChrome {
 
 /** What the host answered about its addresses, as the Network card needs it. */
 export interface CardAddresses {
-  rows: readonly { label: string; value: string }[];
+  /** The local address: the first IPv4, else the first IPv6; null when there is none. */
+  lan: string | null;
+  /** The public address lookup: still running, its answer, or no answer. */
+  publicIp: { state: "pending" | "ready" | "unavailable"; ip?: string };
   /** Why the addresses couldn't be read at all. */
   error: string | null;
 }
