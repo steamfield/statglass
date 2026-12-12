@@ -2,6 +2,7 @@ import {
   CHART_WINDOW_MS,
   CHART_WINDOWS,
   effectiveWindow,
+  liveWindowTicks,
   scaledWindowMs,
   slowestIntervalMs,
   spanWords,
@@ -112,5 +113,12 @@ describe("effectiveWindow", () => {
     expect(CHART_WINDOWS.map((w) => CHART_WINDOW_MS[w])).toEqual([
       300_000, 900_000, 1_800_000, 3_600_000,
     ]);
+  });
+});
+
+describe("liveWindowTicks", () => {
+  it("labels the window, its midpoint and now", () => {
+    expect(liveWindowTicks(900_000)).toEqual(["−15m", "−8m", "now"]);
+    expect(liveWindowTicks(3_600_000)).toEqual(["−1h", "−30m", "now"]);
   });
 });

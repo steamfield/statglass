@@ -6,9 +6,8 @@
  * Pure functions; the row's hook owns the reads and the clock.
  */
 import { bucketCount } from "@core/chart-buckets";
-import { niceCeiling } from "@core/chart-math/nice-ceiling";
-import { formatPercent, MISSING } from "@core/format";
 import type { Gap, HistoryPage } from "@core/generated/types";
+import { HISTORY_TIERS } from "@core/generated/types";
 import { gapBands } from "@core/history-state";
 import { spanWords } from "@core/live-window";
 import { bucketIndex } from "@core/series-stats";
@@ -21,10 +20,9 @@ export const SUMMARY_MS = 5_000;
 /** Buckets across the row's plot when the window is long enough to fill them. */
 export const ROW_BUCKETS = 60;
 /** The narrowest bucket: the host's finest stored tier, so no slot is finer than the data. */
-export const ROW_MIN_BUCKET_MS = 10_000;
+export const ROW_MIN_BUCKET_MS = HISTORY_TIERS[0].bucket_ms;
 
 const CPU_METRIC = "cpu.total";
-const CPU_FLOOR_PCT = 10;
 
 /** One compact summary: `values` follow `ROW_METRICS`, CPU first. */
 export type Summary = {
@@ -288,41 +286,35 @@ export function rowGapBands(
   ).map((band) => ({ ...band, showCaption: false }));
 }
 
-function peak(values: readonly (number | null)[]) {
-  return values.reduce<number | null>(
-    (max, value) => (value === null ? max : Math.max(max ?? value, value)),
-    null
-  );
-}
-
-/** The CPU plot's ceiling: a nice ceiling, with a 30% rung for the 20-30% band. */
-function cpuCeiling(max: number) {
-  return max > 20 && max <= 30 ? 30 : niceCeiling(max, CPU_FLOOR_PCT);
-}
+/** The CPU plot's fixed scale, as on the Mac card: 0 to 100 %, a gridline at the middle. */
+const CPU_SCALE_MAX = 100;
 
 /**
- * The row's CPU plot from its bucket averages, or null when no bucket has
- * a value. Its accessible name says the window in words ("last 15 minutes").
+ * The row's CPU plot from its bucket averages. A window with no value still
+ * plots, with its gap bands, so the lane keeps its height. Its accessible name
+ * says the window in words ("last 15 minutes").
  */
 export function cpuSparkline(
   values: (number | null)[],
   { tEndMs, bucketMs, windowMs }: RowTiming,
   gaps: readonly GapSpan[]
-): StreamAreaData | null {
-  const max = peak(values);
-  if (max === null) return null;
-  const yMax = cpuCeiling(max);
-  const gapText = values.includes(null) ? ", gaps in history" : "";
+): StreamAreaData {
+  const measured = values.some((value) => value !== null);
+  const note = !measured
+    ? ", no readings"
+    : values.includes(null)
+      ? ", gaps in history"
+      : "";
   return {
     accent: "cpu",
     height: ROW_CPU_HEIGHT,
     tEndMs,
     intervalMs: bucketMs,
-    yMax,
+    yMax: CPU_SCALE_MAX,
+    gridlines: [CPU_SCALE_MAX / 2],
     gaps,
-    ceilingLabel: formatPercent(yMax),
     series: [{ key: CPU_METRIC, values, step: 1 }],
-    ariaLabel: `${cpuHistoryLabel(windowMs)}, peak ${formatPercent(max)}${gapText}`,
+    ariaLabel: `${cpuHistoryLabel(windowMs)}${note}`,
   };
 }
 
@@ -330,20 +322,26 @@ function cpuHistoryLabel(windowMs: number) {
   return `CPU history over the ${spanWords(windowMs, null)}`;
 }
 
-/**
- * The CPU plot while the row's history is on its way: the frame and the
- * loading mark at the plot's height, so the row keeps its size when it lands.
- */
-export function loadingCpuSparkline(windowMs: number): StreamAreaData {
+/** The plot's frame with no values, at the plot's height so the row keeps its size. */
+function framePlot(windowMs: number, note: string): StreamAreaData {
   return {
-    loading: true,
     accent: "cpu",
     height: ROW_CPU_HEIGHT,
-    yMax: 100,
+    yMax: CPU_SCALE_MAX,
+    gridlines: [CPU_SCALE_MAX / 2],
     tEndMs: 0,
     intervalMs: ROW_MIN_BUCKET_MS,
-    ceilingLabel: MISSING,
     series: [{ key: CPU_METRIC, values: [], step: 1 }],
-    ariaLabel: `${cpuHistoryLabel(windowMs)}, loading`,
+    ariaLabel: `${cpuHistoryLabel(windowMs)}, ${note}`,
   };
+}
+
+/** The CPU plot while the row's history is on its way: the frame and the loading mark. */
+export function loadingCpuSparkline(windowMs: number): StreamAreaData {
+  return { ...framePlot(windowMs, "loading"), loading: true };
+}
+
+/** The CPU plot of a host with neither history nor a summary yet: the frame, no values. */
+export function emptyCpuSparkline(windowMs: number): StreamAreaData {
+  return framePlot(windowMs, "no readings");
 }

@@ -119,3 +119,12 @@ export function windowWords(ms: number): string {
 export function spanWords(windowMs: number, endMs: number | null): string {
   return endMs === null ? `last ${windowWords(windowMs)}` : "selected dates";
 }
+
+/**
+ * The three x-axis labels under a rolling live window, oldest first: the
+ * window, its midpoint, "now" ("−15m", "−8m", "now"). Both apps' host cards
+ * show these under the CPU plot.
+ */
+export function liveWindowTicks(windowMs: number): [string, string, string] {
+  return [`−${windowLabel(windowMs)}`, `−${windowLabel(windowMs / 2)}`, "now"];
+}
