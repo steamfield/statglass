@@ -387,6 +387,19 @@ test("buckets before the first ring row show history and later ones only the rin
   expectReading(EDGE - 3 * SECOND, 77, 7);
 });
 
+test("a ring one row short of the window leaves only the oldest bucket to history", async () => {
+  setModuleClock();
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+  storeHistory(transport);
+  await openCpu(transport);
+  await startRing(transport, rows(899, [20, 5]));
+
+  await chartAction("increment");
+  expectReading(EDGE - 899 * SECOND, 77, 7);
+  await chartAction("increment");
+  expectReading(EDGE - 898 * SECOND, 20, 5);
+});
+
 test("older ring rows arriving later replace the history head", async () => {
   setModuleClock();
   const transport = createMockTransport({ autoTick: false, historyRows: 0 });
@@ -413,7 +426,7 @@ test("older ring rows arriving later replace the history head", async () => {
   expectReading(EDGE - 11 * SECOND, 40, 4);
 });
 
-test("a failed history read keeps drawing the live ring and says why history is missing", async () => {
+test("a failed history read keeps drawing the live ring with no history notice", async () => {
   setModuleClock();
   const transport = createMockTransport({ autoTick: false, historyRows: 0 });
   const original = transport.hostHistory.bind(transport);
