@@ -195,6 +195,15 @@
     "regressionPct": 20,
     "blocking": false
   },
+  "mobile": {
+    "_doc": "Per-tick chart math on the phone, in milliseconds: the median of 300 ticks (after 30 warmup ticks) from `bun apps/mobile/scripts/chart-bench.ts`, Node on the dev Mac. A proxy for JS-thread cost, not device numbers. Phase 5 of plans/deliver-ios-parity.md sets the budget from these.",
+    "chartTickMs": {
+      "hostCardsRecompute": 0.1,
+      "moduleRawWindow15m": 0.05,
+      "bucketAveragesClosed1h": 0.05,
+      "historyGrid90": 0.05
+    }
+  },
   "store": {
     "_doc": "History reads on a 30-day synthetic fill of 150 series, release build (crates/statglass-store/tests/fill.rs `thirty_day_reads_meet_the_budget`; `make test-read-perf`, and CI through `make test-fill`). timeline30dMs: the Timeline's six 30d lane queries plus the 30-day heatmap, on new connections (v1.1 acceptance: first render under 500 ms). export30dMs: a 30-day CSV export of every series to a file (v1.1 acceptance: under 3 s).",
     "timeline30dMs": 500,

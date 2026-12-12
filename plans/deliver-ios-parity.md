@@ -60,6 +60,8 @@ Phase 4 scaffold: every struct literal of `PairReply::Approved` gains `units: No
 
 ### Phase 1: shared bucket widths, chart fixes and the baseline (MVP)
 
+Scaffold: 68b57603
+
 Demo: `bun run test -- packages/core/src/chart-buckets` passes; the desktop draws the same buckets as before; the phone CPU cores and thermal heatmaps show 60 columns at every text size; a pinned scrub reading on a module chart stays put while the chart updates; `bun apps/mobile/scripts/chart-bench.ts` prints per-tick baselines.
 Test cases:
 - plainBucketMs: raw interval while the window fits the cap (15 m, 20 m at 1 s); whole-interval widening (1 h at 1 s → 3 s, 1 h at 2 s → 4 s, 30 m at 1 s cap 500 → 4 s); 7 d at 5 s cap 500 → 1,210 s; window under one interval → interval; default cap 1,200; RangeError for non-positive or non-finite window or interval and cap below 1.
@@ -72,10 +74,10 @@ Test cases:
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | S | packages/core/src/chart-buckets.ts, src/app/hooks/use-window-series.ts, src/app/hooks/use-module-series.ts, src/app/components/live-mirror-chart.tsx, packages/core/src/chart-buckets-regressions.test.ts | packages/core/src/chart-buckets.ts, packages/core/src/brush.ts | packages/core/src/chart-buckets.test.ts, src/app/components/live-mirror-chart.test.ts, src/app/hooks/use-window-series.test.tsx | codex gpt-6.3-astra | pending | | chart-buckets and desktop tests pass, typecheck clean |
-| b | M | apps/mobile/src/module/module-chart.tsx, apps/mobile/src/module/chart-scrub.ts, apps/mobile/test/module/chart-pin.test.tsx | apps/mobile/test/helpers/module-screen.tsx, apps/mobile/test/module/cpu/cpu-page.test.tsx | | sonnet | pending | | chart-pin tests pass, existing module tests green |
-| c | S | apps/mobile/src/widgets/heat-matrix.tsx, apps/mobile/src/module/pages/cpu/core-load.tsx, apps/mobile/src/module/pages/power/thermal-history.tsx, apps/mobile/test/module/heatmap-columns.test.tsx | packages/core/src/series-stats.ts, src/app/widgets/heat-matrix.tsx | | agy gemini-4-neon | pending | | heatmap tests pass, existing cpu and power page tests green |
-| d | S | apps/mobile/scripts/chart-bench.ts, apps/mobile/tsconfig.node.json, perf-budget.json | packages/core/src/series-stats.ts, apps/mobile/src/data/card-window.ts | | sonnet | pending | | bench prints baselines; numbers recorded in perf-budget.json |
+| a | S | packages/core/src/chart-buckets.ts, src/app/hooks/use-window-series.ts, src/app/hooks/use-module-series.ts, src/app/components/live-mirror-chart.tsx, packages/core/src/chart-buckets-regressions.test.ts | packages/core/src/chart-buckets.ts, packages/core/src/brush.ts | packages/core/src/chart-buckets.test.ts, src/app/components/live-mirror-chart.test.ts, src/app/hooks/use-window-series.test.tsx | codex gpt-6.3-astra | running | foreman/parity-1a | chart-buckets and desktop tests pass, typecheck clean |
+| b | M | apps/mobile/src/module/module-chart.tsx, apps/mobile/src/module/chart-scrub.ts, apps/mobile/test/module/chart-pin.test.tsx | apps/mobile/test/helpers/module-screen.tsx, apps/mobile/test/module/cpu/cpu-page.test.tsx | | sonnet | running | deliver/ios-parity-1b | chart-pin tests pass, existing module tests green |
+| c | S | apps/mobile/src/widgets/heat-matrix.tsx, apps/mobile/src/module/pages/cpu/core-load.tsx, apps/mobile/src/module/pages/power/thermal-history.tsx, apps/mobile/test/module/heatmap-columns.test.tsx, apps/mobile/test/module/cpu/cpu-page.test.tsx, apps/mobile/test/module/power/power-page.test.tsx, apps/mobile/test/widgets/heat-ring/heat-ring.test.tsx | packages/core/src/series-stats.ts, src/app/widgets/heat-matrix.tsx | | agy gemini-4-neon | running | foreman/parity-1c | heatmap tests pass, existing cpu and power page tests green |
+| d | S | apps/mobile/scripts/chart-bench.ts, apps/mobile/tsconfig.node.json, perf-budget.json | packages/core/src/series-stats.ts, apps/mobile/src/data/card-window.ts | | sonnet | merged | deliver/ios-parity-1d | bench prints baselines; numbers recorded in perf-budget.json |
 
 #### Lane a brief
 
@@ -195,5 +197,7 @@ Depends on: phase 3, phase 6
 
 - 2026-12-12: scaffold deviation, accepted for speed: phase 1 UI lanes (b, c) write their own tests from the test-case list instead of a scaffold-written read-only file; the orchestrator reads them against the list before merge. Core chart-bucket tests are scaffold-written and read-only.
 - 2026-12-12: the gate drops `expo install --check` and `expo-doctor`; both fail on main today because Expo published newer patch versions.
+
+- 2026-12-12 lane 1/c asked to update three existing tests that assert square cells (cpu-page, power-page, heat-ring); added them to its Owns, since the brief changes that behavior.
 
 ## Follow-ups
