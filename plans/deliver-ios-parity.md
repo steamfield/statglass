@@ -37,7 +37,7 @@ Error model:
 - The overlay query maps an un-negotiated feature to `RemoteError::Unsupported` → `CommandError::RemoteUnsupported`; the hook then keeps the 10 s head silently. Any other overlay failure is logged with host and module and the chart keeps the head; it is never shown as a chart error, since the chart still has correct (coarser) data.
 - `units` in the pairing reply decodes leniently (the `lenient`/`Unknown` pattern in `statglass-proto/src/query.rs:261-272`): an unreadable or unknown value reads as absent, so it can never fail a pairing the Mac has already authorized, and a future unit variant can't break older phones. A reply without readable `units` leaves the phone's stored units unchanged (pairing a Linux agent after a GiB Mac keeps GiB).
 - The phone reads a stored `units` value leniently too: an invalid value is dropped, never thrown, because `readSettings` throwing resets every phone setting to defaults (`phone-settings.tsx:114-141, 214-222`).
-- A settings write failure (debounced whole-state JSON) shows one alert per failing write ("Couldn't save settings. Changes may not be kept after StatGlass closes.") and retries with the next change; in-memory state is kept, since a revert would clobber newer edits.
+- A settings write failure (debounced whole-state JSON) shows one alert per failing write ("Couldn't save settings. Changes may not be kept after StatGlass closes.") and reverts the store to the last saved state, as the desktop does (RFC section 7, lane 6/d); a later edit writes again.
 
 ## Contracts (scaffold commits)
 
@@ -420,7 +420,7 @@ Depends on: phase 3, phase 6
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | apps/mobile/src/module/pages/network/, apps/mobile/src/data/display-units.ts, apps/mobile/src/hosts/row-context.tsx, apps/mobile/src/hosts/host-row.tsx, apps/mobile/src/host/live-card.tsx, apps/mobile/src/cards/, apps/mobile/src/module/pages/memory/, apps/mobile/src/module/pages/network/, apps/mobile/src/data/processes.ts, packages/core/src/host-readings.ts, packages/core/src/host-readings.test.ts, src/app/routes/dashboard/hosts/_lib/host-card-model.ts, apps/mobile/test/units/ | packages/core/src/format/units.ts, packages/core/src/format/bytes.ts, src/app/hooks/use-units.ts, packages/core/src/popover/cards/memory.ts | | opus | running | deliver/ios-parity-7a | |
+| a | M | apps/mobile/src/module/pages/network/, apps/mobile/src/host/live-card-power.tsx, apps/mobile/test/cards/host-card-states.test.tsx, apps/mobile/src/module/chart-readout-model.ts, apps/mobile/src/data/display-units.ts, apps/mobile/src/hosts/row-context.tsx, apps/mobile/src/hosts/host-row.tsx, apps/mobile/src/host/live-card.tsx, apps/mobile/src/cards/, apps/mobile/src/module/pages/memory/, apps/mobile/src/module/pages/network/, apps/mobile/src/data/processes.ts, packages/core/src/host-readings.ts, packages/core/src/host-readings.test.ts, src/app/routes/dashboard/hosts/_lib/host-card-model.ts, apps/mobile/test/units/ | packages/core/src/format/units.ts, packages/core/src/format/bytes.ts, src/app/hooks/use-units.ts, packages/core/src/popover/cards/memory.ts | | opus | running | deliver/ios-parity-7a | |
 
 #### Lane a brief
 
@@ -466,5 +466,7 @@ Depends on: phase 3, phase 6
 - 2026-12-12: phase 6 lanes a-d merged. Lane 6c's readout (bucket width) broke lane 6a's overlay tests; fixed in a398da7e. Review fixes merged (r35a: row plot 0-100 with ticks, empty plot, HISTORY_TIERS; desktop lane now uses liveWindowTicks; r35b: Power and Battery subtitles/rings read their own values, card mirror history keeps partial bars, `hostCardsOverview` bench runs the product steps (0.0507 ms, same-sitting old 0.0478, cache removed 0.085), MAX_SAMPLE_SELECTORS exported from statglass-proto). r35b also touched module-frame.tsx (subtitle ReactNode) and added card-window-model.ts and ring-bucket-reader.ts (React-free steps for the bench). Over the size guideline: module-chart.tsx 587, history-chart.tsx 384, module-series.ts 358; split before the final review.
 
 - 2026-12-12: lane 7a dispatched from d33dd9d7 while the phase 6 gate runs (its files don't overlap any open work); it also splits history-chart.tsx. module-chart.tsx and module-series.ts split on deliver/ios-parity-split.
+
+- 2026-12-12: phase 6 tagged ios-parity-phase-6 (d33dd9d7; gate 3,307 Vitest, 852 jest). Split merged (0db8cd58). Phase 6 review: blocks: history note shown when it shouldn't be (isSuccess clause, stale hasLiveFrame after a session drop) and the expanded Network card listing every address where the Mac shows one `lan · public` line. Follow-ups: compact Network card still breaks bars at gaps, read-failure wording with two owners, battery failure folded into the Power card notice, Network readout duplicating ChartReadout. Address line, battery notice and readout go to lane 7a (now also owns live-card-power.tsx and host-card-states.test.tsx); the rest to deliver/ios-parity-r6. Error model line 40 corrected: a failed write reverts (RFC 7, lane 6d).
 
 ## Follow-ups
