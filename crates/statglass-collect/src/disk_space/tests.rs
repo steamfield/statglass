@@ -272,3 +272,229 @@ fn the_highlight_floor_is_a_gibibyte_or_half_a_percent_of_used_space() {
     let big = run(plan(dir.path(), 1000 << 30));
     assert_eq!(big.highlight_floor(), (1000 << 30) / 200);
 }
+
+struct OrderedLister(bool);
+
+impl Lister for OrderedLister {
+    fn list(&mut self, dir: &Path, dev: u64, out: &mut Listing) -> Result<(), ListError> {
+        if dir.ends_with("denied") {
+            return Err(ListError::Unreadable);
+        }
+        StdLister::default().list(dir, dev, out)?;
+        out.dirs.sort();
+        if self.0 {
+            out.dirs.reverse();
+        }
+        for f in &mut out.files {
+            if &*f.name == "huge" {
+                f.bytes = 1 << 32;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn dashboard(plan: ScanPlan, reverse: bool) -> Arc<Scan> {
+    let (tx, rx) = mpsc::channel();
+    let scan = Scan::start_with_projection(
+        plan,
+        move || OrderedLister(reverse),
+        move || tx.send(()).unwrap(),
+        true,
+    )
+    .unwrap();
+    rx.recv_timeout(Duration::from_secs(30)).unwrap();
+    scan
+}
+
+#[test]
+fn folded_outputs_belong_to_nearest_checkout_independent_of_link_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for file in [
+        "repo/.git",
+        "repo/Cargo.toml",
+        "repo/nested/.git",
+        "repo/nested/pkg/package.json",
+        "repo/nested/pkg/node_modules/.git",
+        "repo/nested/pkg/node_modules/package.json",
+        "plain/package.json",
+        "loose/node_modules/pkg/.git",
+        "loose/node_modules/pkg/package.json",
+    ] {
+        write(&root.join(file), 0);
+    }
+    write(&root.join("repo/target/build"), 2 << 20);
+    write(
+        &root.join("repo/nested/pkg/node_modules/.next/bundle"),
+        8192,
+    );
+    write(&root.join("repo/target/shared"), 4096);
+    fs::hard_link(
+        root.join("repo/target/shared"),
+        root.join("repo/nested/pkg/node_modules/shared"),
+    )
+    .unwrap();
+    write(&root.join("plain/.next/output"), 8192);
+    write(&root.join("plain/target/junk"), 4096);
+    write(&root.join("loose/node_modules/pkg/.next/junk"), 4096);
+    write(&root.join("huge"), 1);
+    let expected =
+        run(plan(root, 1 << 33)).progress().measured - alloc(&root.join("huge")) + (1 << 32);
+    for (threads, reverse) in [(1, false), (1, true), (4, true)] {
+        let mut plan = plan(root, 1 << 33);
+        plan.threads = threads;
+        let scan = dashboard(plan, reverse);
+        let index = scan.snapshot().unwrap();
+        assert_eq!(scan.progress().measured, expected);
+        assert!(index.shared && !index.partial);
+        let measured: Vec<_> = index
+            .outputs
+            .iter()
+            .map(|o| {
+                (
+                    o.location(),
+                    o.checkout(),
+                    o.path.as_path(),
+                    o.dependencies,
+                    o.bytes,
+                )
+            })
+            .collect();
+        assert_eq!(
+            measured,
+            [
+                (
+                    Path::new("plain"),
+                    false,
+                    Path::new("plain/.next"),
+                    false,
+                    alloc(&root.join("plain/.next/output"))
+                ),
+                (
+                    Path::new("repo"),
+                    true,
+                    Path::new("repo/target"),
+                    false,
+                    alloc(&root.join("repo/target/build"))
+                ),
+                (
+                    Path::new("repo/nested"),
+                    true,
+                    Path::new("repo/nested/pkg/node_modules"),
+                    true,
+                    alloc(&root.join("repo/nested/pkg/node_modules/.next/bundle"))
+                ),
+            ]
+        );
+        assert_eq!(scan.output_path(1), Some(root.join("repo/target")));
+        let location = scan.resolve(&["repo".into()], None, None).unwrap();
+        assert_eq!((location.node, location.exact), (None, false));
+    }
+}
+
+#[test]
+fn largest_uses_native_parent_and_hints_stop_at_the_last_unique_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(&root.join("folder/huge"), 1);
+    write(&root.join("folder/folded"), 8192);
+    write(&root.join("folder/tiny/hidden"), 4096);
+    let scan = dashboard(plan(root, 1 << 33), false);
+    let folder = scan
+        .resolve(&["folder".into()], None, None)
+        .unwrap()
+        .node
+        .unwrap();
+    for (name, exact) in [("folded", true), ("hidden", false)] {
+        let file = scan
+            .largest_files()
+            .into_iter()
+            .find(|f| f.name == name)
+            .unwrap();
+        let found = scan
+            .resolve(&["..".into()], Some(file.index), None)
+            .unwrap();
+        assert_eq!((found.node, found.exact), (Some(folder), exact));
+    }
+    for invalid in [
+        vec!["folder".into(), "..".into()],
+        vec!["bad/name".into()],
+        vec!["".into()],
+        vec!["x".repeat(16385)],
+        vec!["folder".into(); 65],
+    ] {
+        let found = scan.resolve(&invalid, None, None).unwrap();
+        assert_eq!((found.node, found.exact), (None, false));
+    }
+    assert!(scan.resolve(&[], Some(999), None).is_none());
+}
+
+#[test]
+fn denied_subtrees_leave_measured_bytes_and_invalidate_the_checkout() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(&root.join(".git"), 0);
+    write(&root.join("package.json"), 0);
+    write(&root.join(".next/output"), 8192);
+    write(&root.join(".next/denied/unseen"), 4096);
+    let scan = dashboard(plan(root, 1 << 20), true);
+    let index = scan.snapshot().unwrap();
+    assert!(index.partial && !index.truncated);
+    assert_eq!(
+        (index.outputs[0].complete(), index.outputs[0].bytes),
+        (false, alloc(&root.join(".next/output")))
+    );
+}
+
+struct ManyProjects;
+
+impl Lister for ManyProjects {
+    fn list(&mut self, dir: &Path, _dev: u64, out: &mut Listing) -> Result<(), ListError> {
+        let root = dir.ancestors().find(|p| p.exists()).unwrap();
+        let meta = fs::metadata(root).unwrap();
+        use std::os::unix::fs::MetadataExt;
+        out.identity = Some((&meta).into());
+        if dir == root {
+            out.dirs
+                .extend((0..4097).map(|i| (format!("p{i}").into(), meta.ino())));
+        } else if dir.ends_with("target") {
+            out.files.push(ListedFile {
+                name: "blob".into(),
+                regular: true,
+                bytes: 1024,
+                linked: None,
+            });
+        } else {
+            out.dirs.push(("target".into(), meta.ino()));
+            out.files.push(ListedFile {
+                name: "Cargo.toml".into(),
+                regular: true,
+                bytes: 0,
+                linked: None,
+            });
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn cap_stops_indexing_but_finishes_the_volume() {
+    let dir = tempfile::tempdir().unwrap();
+    let (tx, rx) = mpsc::channel();
+    let scan = Scan::start_with_projection(
+        plan(dir.path(), 1 << 23),
+        || ManyProjects,
+        move || tx.send(()).unwrap(),
+        true,
+    )
+    .unwrap();
+    rx.recv_timeout(Duration::from_secs(30)).unwrap();
+    let index = scan.snapshot().unwrap();
+    assert!(index.truncated && index.partial);
+    assert_eq!(
+        index.outputs.iter().map(|o| o.bytes).sum::<u64>(),
+        4096 * 1024
+    );
+    assert_eq!(scan.report(1, 42.).unwrap().files_bytes, 4097. * 1024.);
+}

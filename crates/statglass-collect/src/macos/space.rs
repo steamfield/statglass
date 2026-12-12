@@ -9,7 +9,9 @@
 //! within 0.2 GB).
 use std::collections::HashSet;
 use std::ffi::CString;
+use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use statglass_schema::disk_space::{SpaceProtected, SpaceVolume};
@@ -70,14 +72,6 @@ impl BulkLister {
     }
 }
 
-struct Fd(i32);
-impl Drop for Fd {
-    fn drop(&mut self) {
-        // SAFETY: the descriptor was opened by `list` and is closed exactly once.
-        unsafe { libc::close(self.0) };
-    }
-}
-
 impl Lister for BulkLister {
     fn list(&mut self, dir: &Path, dev: u64, out: &mut Listing) -> Result<(), ListError> {
         let path = CString::new(dir.as_os_str().as_bytes()).map_err(|_| ListError::Unreadable)?;
@@ -91,13 +85,11 @@ impl Lister for BulkLister {
         if fd < 0 {
             return Err(ListError::Unreadable);
         }
-        let fd = Fd(fd);
-        // SAFETY: zeroed stat is a valid out-parameter; fd is open.
-        let mut st: libc::stat = unsafe { std::mem::zeroed() };
-        if unsafe { libc::fstat(fd.0, &mut st) } != 0 {
-            return Err(ListError::Unreadable);
-        }
-        if st.st_dev as u64 != dev {
+        // SAFETY: open returned an owned descriptor above.
+        let fd = unsafe { std::fs::File::from_raw_fd(fd) };
+        let meta = fd.metadata().map_err(|_| ListError::Unreadable)?;
+        out.identity = Some((&meta).into());
+        if meta.dev() != dev {
             return Err(ListError::OtherDevice);
         }
         // SAFETY: an all-zero attrlist is valid; the fields set below select attributes.
@@ -112,7 +104,7 @@ impl Lister for BulkLister {
             // SAFETY: attrs and buf outlive the call; buf.len() is its capacity.
             let n = unsafe {
                 libc::getattrlistbulk(
-                    fd.0,
+                    fd.as_raw_fd(),
                     (&raw mut attrs).cast(),
                     self.buf.as_mut_ptr().cast(),
                     self.buf.len(),
@@ -138,46 +130,61 @@ fn read<const N: usize>(buf: &[u8], at: usize) -> Option<[u8; N]> {
 /// entries end after the common attributes (observed on macOS 27, APFS). Values are
 /// 4-byte aligned, so 8-byte fields are read unaligned. The name follows the fixed part.
 fn parse_entries(buf: &[u8], count: usize, out: &mut Listing) {
-    let mut at = 0;
+    let mut rest = buf;
     for _ in 0..count {
-        let Some(len) = read::<4>(buf, at).map(u32::from_ne_bytes) else {
+        let Some(len) = read(rest, 0).map(u32::from_ne_bytes) else {
+            out.incomplete = true;
             return;
         };
-        let field = at + 24;
-        let end = at + len as usize;
-        at = end;
-        let (Some(off), Some(name_len), Some(kind)) = (
-            read::<4>(buf, field).map(i32::from_ne_bytes),
-            read::<4>(buf, field + 4).map(u32::from_ne_bytes),
-            read::<4>(buf, field + 8).map(u32::from_ne_bytes),
-        ) else {
+        let Some((record, next)) = rest.split_at_checked(len as usize) else {
+            out.incomplete = true;
             return;
         };
-        let start = (field as i64 + i64::from(off)) as usize;
-        let Some(raw) = buf
-            .get(start..start + (name_len as usize).saturating_sub(1))
-            .filter(|_| start + name_len as usize <= end)
-        else {
-            continue;
-        };
-        let name: Box<str> = String::from_utf8_lossy(raw).into();
-        if kind == VDIR {
-            out.dirs.push(name);
-            continue;
+        if parse_entry(record, out).is_none() {
+            out.incomplete = true;
         }
-        let (Some(fileid), Some(links), Some(alloc)) = (
-            read::<8>(buf, field + 12).map(u64::from_ne_bytes),
-            read::<4>(buf, field + 20).map(u32::from_ne_bytes),
-            read::<8>(buf, field + 24).map(i64::from_ne_bytes),
-        ) else {
-            return;
-        };
+        rest = next;
+    }
+}
+
+fn parse_entry(record: &[u8], out: &mut Listing) -> Option<()> {
+    let common = u32::from_ne_bytes(read(record, 4)?);
+    let required = libc::ATTR_CMN_NAME | libc::ATTR_CMN_OBJTYPE | libc::ATTR_CMN_FILEID;
+    if common & required != required {
+        return None;
+    }
+    let offset = u32::from_ne_bytes(read(record, 24)?) as usize;
+    let len = u32::from_ne_bytes(read(record, 28)?) as usize;
+    let kind = u32::from_ne_bytes(read(record, 32)?);
+    let fileid = u64::from_ne_bytes(read(record, 36)?);
+    let start = 24 + offset;
+    if start < if kind == VDIR { 44 } else { 56 } {
+        return None;
+    }
+    let raw = record.get(start..start + len)?.strip_suffix(&[0])?;
+    let name = std::str::from_utf8(raw).ok()?;
+    if matches!(name, "" | "." | "..") || name.contains(['/', '\0']) {
+        return None;
+    }
+    if kind == VDIR {
+        out.dirs.push((name.into(), fileid));
+    } else {
+        let attrs = u32::from_ne_bytes(read(record, 16)?);
+        let required = libc::ATTR_FILE_LINKCOUNT | libc::ATTR_FILE_ALLOCSIZE;
+        if attrs & required != required {
+            out.incomplete = true;
+        }
+        let links = u32::from_ne_bytes(read(record, 44)?);
+        let alloc = i64::from_ne_bytes(read(record, 48)?);
+        out.incomplete |= links == 0 || alloc < 0;
         out.files.push(ListedFile {
-            name,
+            name: name.into(),
+            regular: kind == 1,
             bytes: alloc.max(0) as u64,
             linked: (links > 1).then_some(fileid),
         });
     }
+    Some(())
 }
 
 struct Mount {
@@ -391,7 +398,7 @@ mod tests {
         let padded = name_bytes.len().div_ceil(4) * 4;
         let len = (fixed + padded) as u32;
         e.extend(len.to_ne_bytes());
-        e.extend([0u8; 20]);
+        e.extend([255u8; 20]);
         // Offset from the reference (at byte 24) to the name (after the fixed part).
         e.extend(((fixed - 24) as i32).to_ne_bytes());
         e.extend((name_bytes.len() as u32).to_ne_bytes());
@@ -416,7 +423,7 @@ mod tests {
         .concat();
         let mut out = Listing::default();
         parse_entries(&buf, 3, &mut out);
-        assert_eq!(out.dirs, vec![Box::<str>::from("Library")]);
+        assert_eq!(out.dirs, vec![(Box::<str>::from("Library"), 9)]);
         assert_eq!(out.files.len(), 2);
         assert_eq!(
             (&*out.files[0].name, out.files[0].bytes, out.files[0].linked),
@@ -432,6 +439,7 @@ mod tests {
         let mut out = Listing::default();
         parse_entries(&buf, 2, &mut out);
         assert!(out.files.is_empty());
+        assert!(out.incomplete);
     }
 
     #[test]
@@ -459,7 +467,14 @@ mod tests {
         BulkLister::for_this_thread()
             .list(dir.path(), dev, &mut out)
             .unwrap();
-        assert_eq!(out.dirs, vec![Box::<str>::from("sub")]);
+        assert_eq!(
+            out.dirs,
+            vec![(
+                "sub".into(),
+                std::fs::metadata(dir.path().join("sub")).unwrap().ino()
+            )]
+        );
+        assert!(!out.incomplete);
         assert_eq!(&*out.files[0].name, "f");
         assert!(out.files[0].bytes >= 10_000);
         assert_eq!(

@@ -1,6 +1,7 @@
 //! The size tree a scan builds. Every folder's total is exact; what is kept below a
 //! finished folder follows the display rule (its 120 largest entries that are at least
 //! 0.5% of it), and everything else folds into that folder's "smaller items".
+use super::Identity;
 use std::collections::HashMap;
 
 use statglass_schema::disk_space::{SPACE_PREVIEW, SpaceKind, SpaceNode};
@@ -78,6 +79,7 @@ pub(crate) struct FileEntry {
 #[derive(Debug, Default)]
 pub(crate) struct Tree {
     nodes: HashMap<NodeId, Node>,
+    pub evidence: HashMap<NodeId, (Identity, bool)>,
     next: NodeId,
     pub truncated: bool,
     /// Entries smaller than this are merged wherever they are, so a deep tree of small
@@ -101,6 +103,25 @@ impl Tree {
 
     pub fn get(&self, id: NodeId) -> Option<&Node> {
         self.nodes.get(&id)
+    }
+
+    /// Ancestors containing a multiply linked file have order-dependent totals.
+    pub fn observe(&mut self, id: NodeId, identity: Option<Identity>, linked: bool) {
+        if let Some(identity) = identity {
+            self.evidence.insert(id, (identity, linked));
+        }
+        if linked {
+            let mut parent = self.get(id).and_then(|n| n.parent);
+            while let Some(id) = parent {
+                if let Some((_, ambiguous)) = self.evidence.get_mut(&id) {
+                    if *ambiguous {
+                        break;
+                    }
+                    *ambiguous = true;
+                }
+                parent = self.get(id).and_then(|n| n.parent);
+            }
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -232,6 +253,7 @@ impl Tree {
     fn remove_subtree(&mut self, id: NodeId) {
         let mut stack = vec![id];
         while let Some(id) = stack.pop() {
+            self.evidence.remove(&id);
             if let Some(node) = self.nodes.remove(&id) {
                 stack.extend(node.children);
             }
