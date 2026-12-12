@@ -13,14 +13,15 @@ import { GestureDetector } from "react-native-gesture-handler";
 import type { HistoryRange } from "@/data/history";
 import type { SeriesGrid } from "@/data/module-series";
 import { useNiceCeiling } from "@/data/nice-ceiling";
+import { RangeTimeAxis } from "@/module/chart-axes";
 import { ChartReadout } from "@/module/chart-readout";
-import { useChartScrub } from "@/module/chart-scrub";
+import { usePinnedFrame } from "@/module/chart-scrub";
 import type { ChartSeries } from "@/module/chart-types";
 import { Text } from "@/ui/text";
 import { ChartAnnotationBand } from "@/widgets/chart-annotations";
 import { GapBands } from "@/widgets/gap-bands";
 import { MirrorBarsPlot } from "@/widgets/mirror-bars";
-import { DirectionCeiling, NetworkTimeAxis } from "./history-axes";
+import { DirectionCeiling } from "./history-axes";
 import { networkReadout } from "./history-readout";
 
 const { upKey, downKey, upLabel, downLabel, minCeiling } = NETWORK_HERO.chart;
@@ -56,42 +57,45 @@ export function NetworkHistoryChart({
 }) {
   const [width, setWidth] = useState(0);
   const { fontScale } = useWindowDimensions();
-  const { fromMs, toMs } = range;
-  const span = toMs - fromMs;
   const format = useCallback(
     (bytesPerSecond: number) => formatRate(bytesPerSecond, { units: rate }),
     [rate]
   );
-  const up = grid?.values[upKey] ?? NO_VALUES;
-  const down = grid?.values[downKey] ?? NO_VALUES;
+  const liveUp = grid?.values[upKey] ?? NO_VALUES;
+  const liveDown = grid?.values[downKey] ?? NO_VALUES;
+  const liveHasSamples = [...liveUp, ...liveDown].some(
+    (value) => value !== null
+  );
+  // Without samples the chart offers nothing to scrub, so it has no buckets to pin.
+  const { frame, scrub } = usePinnedFrame(
+    {
+      up: liveUp,
+      down: liveDown,
+      series: liveHasSamples ? [{ values: liveUp }, { values: liveDown }] : [],
+      grid,
+      range,
+      nowMs,
+      gaps,
+      events,
+    },
+    width,
+    { barCenters: true }
+  );
+  const { up, down } = frame;
+  const { fromMs, toMs } = frame.range;
+  const span = toMs - fromMs;
   const count = Math.max(up.length, down.length);
-  const hasSamples = [...up, ...down].some((value) => value !== null);
-  const intervalMs = grid?.bucketMs ?? span;
-  const firstMs = grid ? grid.endMs - (count - 1) * intervalMs : fromMs;
-  const times = useMemo(
-    () =>
-      hasSamples
-        ? Array.from(
-            { length: count },
-            (_, i) => firstMs + (i + 0.5) * intervalMs
-          )
-        : [],
-    [hasSamples, count, firstMs, intervalMs]
-  );
-  // Center-based hit testing gives the whole bar one target. If the last
-  // center is clipped, extend the scrub domain and width by the same ratio.
-  const scrubEnd = Math.max(toMs, times.at(-1) ?? toMs);
-  const scrub = useChartScrub(
-    times,
-    { ...range, toMs: scrubEnd },
-    (width * (scrubEnd - fromMs)) / span
-  );
+  const hasSamples = frame.series.length > 0;
+  const intervalMs = frame.grid?.bucketMs ?? span;
+  const firstMs = frame.grid
+    ? frame.grid.endMs - (count - 1) * intervalMs
+    : fromMs;
   const upMax = useNiceCeiling(up, toMs, minCeiling, REFRESH);
   const downMax = useNiceCeiling(down, toMs, minCeiling, REFRESH);
   const plotInset = (width * (firstMs - fromMs)) / span;
   const plotWidth = count > 0 ? (width * count * intervalMs) / span : width;
   const annotations = annotationsModel(
-    events.map((event) => ({
+    frame.events.map((event) => ({
       tsMs: event.ts_ms,
       label: eventLabel(event),
       variant: "pill",
@@ -103,8 +107,11 @@ export function NetworkHistoryChart({
   );
   const gapSpecs = useMemo(
     () =>
-      gapBands(gaps, fromMs, toMs, { module: "network", style: "duration" }),
-    [gaps, fromMs, toMs]
+      gapBands(frame.gaps, fromMs, toMs, {
+        module: "network",
+        style: "duration",
+      }),
+    [frame.gaps, fromMs, toMs]
   );
   const bands = useMemo(
     () => gapBandsModel(gapSpecs, fromMs, toMs),
@@ -116,7 +123,7 @@ export function NetworkHistoryChart({
       firstMs,
       intervalMs,
       span,
-      grid,
+      grid: frame.grid,
       count,
       up,
       down,
@@ -214,10 +221,10 @@ export function NetworkHistoryChart({
         ceiling={downMax}
         format={format}
       />
-      <NetworkTimeAxis
+      <RangeTimeAxis
         fromMs={fromMs}
         toMs={toMs}
-        nowMs={nowMs}
+        nowMs={frame.nowMs}
         width={width}
         scale={Math.min(1.5, fontScale)}
       />

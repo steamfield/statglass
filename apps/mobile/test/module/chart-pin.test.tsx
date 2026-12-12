@@ -1,7 +1,8 @@
 import "react-native-gesture-handler/jestSetup";
 
 import { formatPercent } from "@core/format";
-import { createMockTransport } from "@core/mock-transport";
+import type { SeriesKey } from "@core/generated/types";
+import { createMockTransport, type MockTransport } from "@core/mock-transport";
 import { MINUTE_MS } from "@core/time-grid";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 import {
@@ -10,6 +11,7 @@ import {
   openModule,
   selectMoreRange,
   setModuleClock,
+  waitForLiveSubscriber,
   watchHistory,
 } from "@test/helpers/module-screen";
 import { renderWithProviders } from "@test/render";
@@ -189,4 +191,84 @@ test("a window of another length clears the pin and replaces the old axis", asyn
   expect(screen.queryByRole("button", CLEAR_PIN)).not.toBeOnTheScreen();
   expect(screen.queryByText("14:50")).not.toBeOnTheScreen();
   expect(screen.getByText("14:58:00")).toBeOnTheScreen();
+});
+
+const NETWORK_TOTALS = [
+  { metric: "net.rx_total", labels: [] },
+  { metric: "net.tx_total", labels: [] },
+] satisfies SeriesKey[];
+const NETWORK_LAYOUT = 7;
+
+/** Feed the open Network page a one-second ring: 900 rows ending now, then live frames. */
+async function startNetworkRing(transport: MockTransport) {
+  await waitForLiveSubscriber(transport);
+  await act(() => {
+    transport.push({
+      kind: "status",
+      interval_ms: 1000,
+      frame_period_ms: 1000,
+      paused: false,
+      display_idle: false,
+      on_battery: false,
+      performance: "off",
+      power_source: "adapter",
+      primary_iface: null,
+    });
+    transport.push({
+      kind: "layout",
+      layout_no: NETWORK_LAYOUT,
+      series: NETWORK_TOTALS,
+      kinds: ["rate", "rate"],
+    });
+    transport.push({
+      kind: "backfill",
+      layout_no: NETWORK_LAYOUT,
+      timeline: 0,
+      interval_ms: 1000,
+      start_ms: MODULE_TEST_NOW - 899 * 1000,
+      holds_ms: [1000, 1000],
+      rows: Array.from({ length: 900 }, (_, i) => [
+        1_000_000 + i * 1000,
+        50_000 + i * 100,
+      ]),
+    });
+  });
+  return async (second: number) => {
+    const rates = [9_000_000 + second, 400_000 + second];
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1000);
+      transport.push({
+        kind: "frame",
+        layout_no: NETWORK_LAYOUT,
+        timeline: 0,
+        ts_ms: MODULE_TEST_NOW + second * 1000,
+        values: rates,
+        held: rates,
+      });
+    });
+  };
+}
+
+test("a pinned Network bar holds still while the ring moves past a bucket", async () => {
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+  await openModule(transport, "network");
+  await layoutChart();
+  const frame = await startNetworkRing(transport);
+  await layoutChart("history-chart-plot");
+  const chart = () =>
+    screen.getByRole("adjustable", {
+      name: "Network history, upload above the line, download below",
+    });
+
+  // The oldest bar, the first to leave a moving window.
+  await pinAt(0);
+  const pinned = chart().props.accessibilityValue?.text as string | undefined;
+  expect(pinned).toMatch(/Upload .+, Download .+/);
+  expect(screen.getByRole("button", CLEAR_PIN)).toBeOnTheScreen();
+
+  // A 15 minute window has 10 s bars, so 31 ticks move it past three of them.
+  for (let second = 1; second <= 31; second++) await frame(second);
+
+  expect(chart().props.accessibilityValue?.text).toBe(pinned);
+  expect(screen.getByRole("button", CLEAR_PIN)).toBeOnTheScreen();
 });

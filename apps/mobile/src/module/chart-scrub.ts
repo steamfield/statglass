@@ -137,6 +137,32 @@ export function chartTimeGrid({ series, range, grid }: PinnableFrame) {
   return { count, endMs, interval, firstMs };
 }
 
+/** How a chart lays its buckets out, which decides where each one is hit. */
+export interface PinnedFrameOptions {
+  /**
+   * Bars: each bucket is hit at its center, so the whole bar is one target.
+   * Points (the default) are hit at the bucket's start.
+   */
+  barCenters?: boolean;
+}
+
+/**
+ * The scrub domain for a chart's bucket times. Bar centers can sit past the
+ * window's right edge; the domain and its width then grow by the same ratio.
+ */
+function scrubDomain(
+  times: readonly number[],
+  range: HistoryRange,
+  width: number
+) {
+  const toMs = Math.max(range.toMs, times.at(-1) ?? range.toMs);
+  const span = range.toMs - range.fromMs;
+  return {
+    range: { ...range, toMs },
+    width: span > 0 ? (width * (toMs - range.fromMs)) / span : width,
+  };
+}
+
 /**
  * Scrub the chart and, while a reading is pinned, hold the frame it was pinned on.
  * Newer frames are held back until the pin clears. A change of window length
@@ -145,7 +171,8 @@ export function chartTimeGrid({ series, range, grid }: PinnableFrame) {
  */
 export function usePinnedFrame<Frame extends PinnableFrame>(
   live: Frame,
-  width: number
+  width: number,
+  { barCenters = false }: PinnedFrameOptions = {}
 ) {
   const [frozen, setFrozen] = useState<Frame | null>(null);
   const windowSwitched =
@@ -153,11 +180,19 @@ export function usePinnedFrame<Frame extends PinnableFrame>(
   const frame = frozen !== null && !windowSwitched ? frozen : live;
   const timeGrid = chartTimeGrid(frame);
   const { count, firstMs, interval } = timeGrid;
+  const offset = barCenters ? 0.5 : 0;
   const times = useMemo(
-    () => Array.from({ length: count }, (_, i) => firstMs + i * interval),
-    [count, firstMs, interval]
+    () =>
+      Array.from(
+        { length: count },
+        (_, i) => firstMs + (i + offset) * interval
+      ),
+    [count, firstMs, interval, offset]
   );
-  const scrub = useChartScrub(times, frame.range, width);
+  const domain = barCenters
+    ? scrubDomain(times, frame.range, width)
+    : { range: frame.range, width };
+  const scrub = useChartScrub(times, domain.range, domain.width);
   // React re-renders at once when a component sets its own state while rendering.
   const frameToHold =
     scrub.isPinned && !windowSwitched ? (frozen ?? live) : null;

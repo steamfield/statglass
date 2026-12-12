@@ -3,13 +3,7 @@ import { PHONE_OFFLINE_TITLE } from "@core/phone-connection";
 import { failureReason } from "@core/remote-errors";
 import { useIsFocused } from "expo-router";
 import { useEffect, useState } from "react";
-import {
-  FlatList,
-  Pressable,
-  RefreshControl,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { FlatList, Pressable, RefreshControl, View } from "react-native";
 import { useStatusAnnouncement } from "@/connection/use-status-announcement";
 import { RowVisibility, useVisibleHosts } from "@/data/demand";
 import {
@@ -32,10 +26,6 @@ import { Text } from "@/ui/text";
 import { RestoreNotice } from "@/welcome/restore-notice";
 import { useReplaceWithWelcome } from "./first-launch-redirect";
 import { HostRow } from "./host-row";
-
-// Two 8 pt column gaps, inside the 16 pt list gutters and 13 pt card insets.
-const columnWidth = (screenWidth: number) =>
-  (screenWidth - 2 * (16 + 13 + 8)) / 3;
 
 /** Lists the visible local and remote hosts in the user's order. */
 export function HostsList({
@@ -68,7 +58,6 @@ export function HostsList({
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [retryErrors, setRetryErrors] = useState<HostRetryFailure[]>([]);
   const { visible, onViewableItemsChanged } = useVisibleHosts();
-  const { width } = useWindowDimensions();
 
   async function onRefresh() {
     if (refreshing) return;
@@ -104,7 +93,6 @@ export function HostsList({
           <RowVisibility.Provider
             value={{
               visible: visible.has(item.id),
-              width: columnWidth(width),
               refresh: refreshVersion,
             }}
           >

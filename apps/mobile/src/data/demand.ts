@@ -15,7 +15,6 @@ export type { DemandLevel } from "@core/generated/types";
 export const PagerHost = createContext<HostId | null>(null);
 export const RowVisibility = createContext<{
   visible: boolean;
-  width: number;
   refresh?: number;
 } | null>(null);
 

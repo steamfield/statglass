@@ -1,6 +1,7 @@
 /** Time and value axes for module charts and heatmaps. */
-import type { AxisTick } from "@core/chart-math/axis-ticks";
+import { type AxisTick, timeTicks } from "@core/chart-math/axis-ticks";
 import { CHART_CAPTION_CHAR_WIDTH_PX } from "@core/widget-models/chart-annotation";
+import { useMemo } from "react";
 import { View } from "react-native";
 import { Text } from "@/ui/text";
 
@@ -46,6 +47,35 @@ export function TimeAxis({
       })}
     </View>
   );
+}
+
+/**
+ * Time axis over a window in host time: ticks for `fromMs` to `toMs`, labelled
+ * relative to `nowMs`, spaced for `width` points of plot at text `scale`.
+ */
+export function RangeTimeAxis({
+  fromMs,
+  toMs,
+  nowMs,
+  width,
+  scale,
+}: {
+  fromMs: number;
+  toMs: number;
+  nowMs: number;
+  width: number;
+  scale: number;
+}) {
+  const ticks = useMemo(
+    () =>
+      timeTicks(fromMs, toMs, width, {
+        clockOffsetMs: 0,
+        nowMs,
+        captionScale: scale * AXIS_CHAR_SCALE,
+      }),
+    [fromMs, toMs, width, nowMs, scale]
+  );
+  return <TimeAxis ticks={ticks} width={width} scale={scale} />;
 }
 
 /** Vertical value axis, labels right-aligned beside the plot. */

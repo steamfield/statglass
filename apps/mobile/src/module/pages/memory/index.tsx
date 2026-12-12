@@ -180,22 +180,24 @@ function MemoryCharts({
     module: "memory",
     accent: "mem",
   });
+  // Built here so a tick's re-render of the charts reuses it and skips it.
+  const swapStats = <SwapStats host={host} live={live} bytes={bytes} />;
   return (
-    <>
-      <Card
-        className="gap-2"
-        testID="history-plot-layout"
-        onLayout={({ nativeEvent }) => onWidth(nativeEvent.layout.width)}
-      >
-        <Text variant="cardTitle" accessibilityRole="header">
-          {pressure ? "Pressure" : "Used and cached memory"}
-        </Text>
-        <SeriesChart
-          series={history}
-          hostName={hostName}
-          render={(view) => {
-            const series = usedLines(plot, view.grid);
-            return (
+    <SeriesChart
+      series={history}
+      hostName={hostName}
+      layout={(view, notice) => {
+        const series = usedLines(plot, view.grid);
+        return (
+          <>
+            <Card
+              className="gap-2"
+              testID="history-plot-layout"
+              onLayout={({ nativeEvent }) => onWidth(nativeEvent.layout.width)}
+            >
+              <Text variant="cardTitle" accessibilityRole="header">
+                {pressure ? "Pressure" : "Used and cached memory"}
+              </Text>
               <ModuleChart
                 {...chartProps(view)}
                 series={hasMeasuredPoint(series) ? series : []}
@@ -205,18 +207,24 @@ function MemoryCharts({
                 height={USED_CHART_HEIGHT}
                 label={plot.subject}
               />
-            );
-          }}
-        />
-      </Card>
-      <Card className="gap-2">
-        <Text variant="cardTitle" accessibilityRole="header">
-          Swap
-        </Text>
-        <SwapStats host={host} live={live} bytes={bytes} />
-        <SwapChart series={history} chartProps={chartProps} bytes={bytes} />
-      </Card>
-    </>
+              {notice}
+            </Card>
+            <Card className="gap-2">
+              <Text variant="cardTitle" accessibilityRole="header">
+                Swap
+              </Text>
+              {swapStats}
+              <SwapChart
+                view={view}
+                loaded={history.isSuccess}
+                chartProps={chartProps}
+                bytes={bytes}
+              />
+            </Card>
+          </>
+        );
+      }}
+    />
   );
 }
 
