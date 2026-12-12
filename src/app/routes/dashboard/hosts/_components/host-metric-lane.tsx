@@ -1,22 +1,45 @@
+/** The host card's CPU plot, time axis and live reading. */
 import { clamp01 } from "@core/chart-math";
+import { chartRange, chartRangeLabel } from "@core/chart-range";
 import { cssPercent, formatPercent, MISSING } from "@core/format";
+import type { ChartWindow } from "@core/generated/types";
+import { windowLabel, windowWords } from "@core/live-window";
 import { floorTo } from "@core/time-grid";
 import { memo, useEffect, useId, useMemo, useState } from "react";
 import { useHost } from "~/stores/host-store";
 import { held } from "~/stores/live-selectors";
-import type { GapSpan } from "~/widgets/gap-band";
+import { GapBands, type GapSpan } from "~/widgets/gap-band";
 import { GapEdgeDot } from "~/widgets/gap-edge-dot";
 import { Swatch } from "~/widgets/legend";
 import { accentVars } from "~/widgets/lib/accent";
+import { historyTicks } from "~/widgets/lib/chart-labels";
 import { StreamArea } from "~/widgets/stream-area";
 import { WindowTicks } from "~/widgets/window-ticks";
 
-/** CPU is the card's focus: a full-width plot, taller than a half-width lane was. */
 const PLOT_HEIGHT = 72;
 
-/** The card's CPU history: a full-width area chart with the current figure. */
+function axis(window: ChartWindow) {
+  const { windowMs, endMs } = chartRange(window);
+  const label = chartRangeLabel(window);
+  if (endMs !== null) {
+    return {
+      span: `${label} range`,
+      ticks: historyTicks(endMs - windowMs, endMs, false, 3),
+      windowMs,
+    };
+  }
+  return {
+    span: `last ${windowWords(windowMs)}`,
+    ticks: [`−${label}`, `−${windowLabel(windowMs / 2)}`, "now"],
+    windowMs,
+  };
+}
+
+/** Show CPU history over the dashboard range beside the current figure. */
 export const HostMetricLane = memo(function HostMetricLane({
   local = false,
+  window,
+  toMs,
   value,
   values,
   endMs,
@@ -25,17 +48,29 @@ export const HostMetricLane = memo(function HostMetricLane({
   gaps,
 }: {
   local?: boolean;
+  window: ChartWindow;
+  /** Exclusive end of the requested history range. */
+  toMs: number;
   value: string;
   values: (number | null)[];
+  /** Timestamp of the last bucket on the returned grid. */
   endMs: number;
   intervalMs: number;
   yMax: number;
   gaps: readonly GapSpan[];
 }) {
   const readingId = useId();
+  const { span, ticks, windowMs } = useMemo(() => axis(window), [window]);
+  const label = `CPU, ${span}`;
+  // Store buckets can end short of the range. Place gaps against the requested bounds.
   const overlay = useMemo(
-    () => <BoundaryDots values={values} yMax={yMax} />,
-    [values, yMax]
+    () => (
+      <>
+        <GapBands gaps={gaps} rangeFromMs={toMs - windowMs} rangeToMs={toMs} />
+        <BoundaryDots values={values} yMax={yMax} />
+      </>
+    ),
+    [gaps, toMs, windowMs, values, yMax]
   );
   return (
     <div className="flex min-w-0 flex-col gap-1.5" style={accentVars("cpu")}>
@@ -45,9 +80,9 @@ export const HostMetricLane = memo(function HostMetricLane({
           CPU
         </span>
         {local ? (
-          <LocalCpuFigure id={readingId} />
+          <LocalCpuFigure id={readingId} label={label} />
         ) : (
-          <MetricFigure id={readingId} label="CPU" value={value} />
+          <MetricFigure id={readingId} label={label} value={value} />
         )}
       </div>
       <StreamArea
@@ -58,20 +93,19 @@ export const HostMetricLane = memo(function HostMetricLane({
         accent="cpu"
         height={PLOT_HEIGHT}
         gridlines={[yMax / 2]}
-        gaps={gaps}
         ariaLabelledBy={readingId}
         overlay={overlay}
       />
-      <WindowTicks ticks={["-10m", "-5m", "now"]} />
+      <WindowTicks ticks={ticks} />
     </div>
   );
 });
 
-function LocalCpuFigure({ id }: { id: string }) {
+function LocalCpuFigure({ id, label }: { id: string; label: string }) {
   const cpu = useHost((state) =>
     state.stale ? null : held(state, "cpu.total")
   );
-  return <MetricFigure id={id} label="CPU" value={formatPercent(cpu)} />;
+  return <MetricFigure id={id} label={label} value={formatPercent(cpu)} />;
 }
 
 /** Keep the accessible current figure steady within each ten-second bucket. */
@@ -109,7 +143,7 @@ function MetricFigure({
       <span
         id={id}
         hidden
-      >{`${label}, last 10 minutes, ${reading.value === MISSING ? "no live reading" : `now ${reading.value}`}.`}</span>
+      >{`${label}, ${reading.value === MISSING ? "no live reading" : `now ${reading.value}`}.`}</span>
     </>
   );
 }
