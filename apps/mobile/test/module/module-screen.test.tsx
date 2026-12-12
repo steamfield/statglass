@@ -457,7 +457,8 @@ test("a minute refresh keeps plotted samples, event rows, and the pinned reading
       history.read.mockImplementation(() => new Promise<never>(() => {}));
       await act(() => jest.advanceTimersByTimeAsync(MINUTE_MS));
       expect(history.charts()).toHaveLength(2);
-      expect(screen.queryByText("now")).not.toBeOnTheScreen();
+      // The pin freezes the frame, axis included.
+      expect(screen.getByText("now")).toBeOnTheScreen();
       expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen();
       expect(screen.getAllByText(eventLabel(record))).toHaveLength(2);
       expect(
