@@ -1,25 +1,11 @@
 /** Power draw, sensors and battery history for a host. */
-import { cpuPowerNote } from "@core/cpu-power-source";
-import { formatHoursMinutes, formatWatts } from "@core/format";
-import type {
-  Capabilities,
-  Event,
-  HostId,
-  PowerSource,
-} from "@core/generated/types";
-import {
-  clusterFreqKey,
-  currentLayout,
-  held,
-  selectPower,
-  selectPowerSource,
-} from "@core/live-selectors";
+import { formatWatts } from "@core/format";
+import type { Capabilities, Event, HostId } from "@core/generated/types";
+import { clusterFreqKey, selectPowerSource } from "@core/live-selectors";
 import { POWER_HERO } from "@core/module-hero";
 import { moduleState, unavailableText } from "@core/module-state";
 import { FULL_TABLE } from "@core/process-interest";
-import { parseLabels } from "@core/series-key";
-import { DAY_MS, MINUTE_MS } from "@core/time-grid";
-import { useMemo } from "react";
+import { DAY_MS } from "@core/time-grid";
 import { View } from "react-native";
 import { shallow } from "zustand/shallow";
 import { MODULE_TITLES, type ModuleRead } from "@/data/history";
@@ -35,68 +21,22 @@ import { ModuleNotice } from "@/module/module-notice";
 import { EmbeddedBatteryDay } from "@/module/pages/battery/battery-day";
 import type { ModulePageProps } from "@/module/pages/index";
 import { SeriesChart, type SeriesView } from "@/module/series-chart";
-import { StatStrip } from "@/module/stat-strip";
 import { type ModulePage, useModulePage } from "@/module/use-module-page";
 import { Card } from "@/ui/card";
 import { Text } from "@/ui/text";
 import { BarSwatch } from "@/widgets/stack-bar";
 import { PowerRings } from "./power-rings";
+import { CpuPowerNote, PowerStats } from "./power-stats";
+import { PowerSubtitle } from "./power-subtitle";
 import { ThermalHistory } from "./thermal-history";
 
-const COMPONENTS = [
-  { key: "cpu", label: "CPU" },
-  { key: "gpu", label: "GPU" },
-  { key: "ane", label: "ANE" },
-  { key: "dram", label: "DRAM" },
-] as const;
 /** Plot height of the system power chart, matching the desktop. */
 const POWER_CHART_HEIGHT = 220;
-const SYSTEM_KEY = "power.system";
 const POWER_READ: ModuleRead = {
   module: "power",
   selection: POWER_HERO.keys.map((metric) => ({ metric, labels: [] })),
   gridKeys: POWER_HERO.keys,
 };
-
-function subtitle(
-  source: PowerSource | null,
-  watts: number | null,
-  remaining: number | null
-) {
-  if (source === null) return null;
-  const label =
-    source === "battery"
-      ? "On battery"
-      : source === "unknown"
-        ? "Power source unknown"
-        : "On power adapter";
-  const time =
-    source === "battery" && remaining !== null
-      ? ` · ${formatHoursMinutes(remaining * MINUTE_MS)} remaining`
-      : "";
-  return `${label} · ${formatWatts(watts)} system draw${time}`;
-}
-
-function useRailItems(host: HostId, live: boolean) {
-  const layout = useHostLive(host, currentLayout);
-  const rails = useMemo(
-    () =>
-      (layout?.byMetric.get("power.sensor") ?? []).map((key) => ({
-        key,
-        label: parseLabels(key).name ?? key,
-      })),
-    [layout]
-  );
-  const values = useHostLive(
-    host,
-    (s) => rails.map(({ key }) => (live ? held(s, key) : null)),
-    shallow
-  );
-  return rails.map(({ label }, index) => ({
-    label,
-    value: formatWatts(values[index]),
-  }));
-}
 
 function powerAvailability(caps: Capabilities | null) {
   const state = moduleState(caps, null, "power");
@@ -148,8 +88,6 @@ export function PowerPage({ host, remote }: ModulePageProps) {
   const formatEvent = useTemperatureEventLabel(units);
   const { events } = history;
   const source = useHostLive(host, selectPowerSource);
-  const remaining = useHostLive(host, (s) => held(s, "battery.time_remaining"));
-  const system = useHostLive(host, (s) => (live ? held(s, SYSTEM_KEY) : null));
   const pCluster = hostRecord?.info.cpu_topology.find(
     ({ kind }) => kind !== "efficiency"
   );
@@ -161,7 +99,9 @@ export function PowerPage({ host, remote }: ModulePageProps) {
       <ModuleFrame
         title={MODULE_TITLES.power}
         subtitle={
-          live && available.power ? subtitle(source, system, remaining) : null
+          live && available.power && source !== null ? (
+            <PowerSubtitle host={host} source={source} />
+          ) : null
         }
         range={windowMs}
         onRange={setWindowMs}
@@ -177,7 +117,6 @@ export function PowerPage({ host, remote }: ModulePageProps) {
               units={units}
               pFreqKey={pCluster ? clusterFreqKey(pCluster.name) : ""}
               source={live ? source : null}
-              systemW={system}
               hasPower={available.power}
               showPassiveCooling={
                 available.sensors && hostRecord?.info.os === "mac_os"
@@ -252,27 +191,9 @@ function PowerDraw({
   formatEvent: (event: Event) => string;
 }) {
   const { data, events } = history;
-  const rails = useRailItems(host, live);
-  const power = useHostLive(host, selectPower, shallow);
-  const note = cpuPowerNote(live ? power.cpuSource : null);
-  const items = power.components
-    ? COMPONENTS.map(({ key, label }) => ({
-        label,
-        value: formatWatts(live ? power[key] : null),
-      }))
-    : rails;
   return (
     <>
-      <StatStrip
-        lead={{
-          label: "System",
-          value: formatWatts(live ? power.system : null),
-          seriesKey: SYSTEM_KEY,
-          format: formatWatts,
-        }}
-        items={items}
-        stats={data?.stats ?? []}
-      />
+      <PowerStats host={host} live={live} stats={data?.stats ?? []} />
       <Card
         className="gap-2"
         testID="history-plot-layout"
@@ -306,7 +227,7 @@ function PowerDraw({
             />
           )}
         />
-        {note && <Text variant="caption">{note}</Text>}
+        <CpuPowerNote host={host} live={live} />
       </Card>
     </>
   );

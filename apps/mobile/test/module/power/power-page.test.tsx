@@ -10,9 +10,11 @@ import {
   layoutChart,
   MODULE_TEST_NOW as now,
   openModule,
+  reading,
   selectMoreRange,
   setModuleClock,
   waitForLiveSubscriber,
+  watchHeld,
 } from "@test/helpers/module-screen";
 import {
   act,
@@ -22,6 +24,7 @@ import {
   within,
 } from "@testing-library/react-native";
 import * as Localization from "expo-localization";
+import * as moduleChart from "@/module/module-chart";
 
 beforeEach(setModuleClock);
 
@@ -514,4 +517,33 @@ test("shows passive cooling on a fanless Mac", async () => {
   expect(
     screen.queryByRole("image", { name: "Fan speed (RPM)" })
   ).not.toBeOnTheScreen();
+});
+
+test("a live tick on a stored range re-renders the subtitle, not the history charts", async () => {
+  const transport = createMockTransport({ autoTick: false, historyRows: 3 });
+  const charts = jest.spyOn(moduleChart, "ModuleChart");
+  const nextTick = watchHeld(transport);
+  await openModule(transport, "power");
+  await nextTick();
+  await selectMoreRange("Last 7 days");
+  await layoutChart("history-plot-layout", 310);
+  await layoutChart("battery-charge-layout", 310);
+  const historyCharts = ["Power & Sensors history", "Battery charge history"];
+  const drawn = () =>
+    charts.mock.calls
+      .map(([{ label }]) => label)
+      .filter((label) => historyCharts.includes(label ?? ""));
+  await waitFor(() => expect(new Set(drawn())).toEqual(new Set(historyCharts)));
+  await nextTick();
+  charts.mockClear();
+
+  const held = await nextTick();
+
+  expect(
+    screen.getByText(
+      `On battery · ${formatWatts(reading(held, "power.system"))} system draw`,
+      { exact: false }
+    )
+  ).toBeOnTheScreen();
+  expect(drawn()).toEqual([]);
 });

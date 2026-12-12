@@ -1,14 +1,16 @@
 /**
  * The mock host's answer to `recentSamples` (D-165): raw rows from the mock ring for
  * the requested series, grouped into runs that share a sampling interval. Like the
- * host it omits a series with no rows and refuses over 64 selectors. A host in
- * the `phone-old-host` scenario answers as an older host would, `remote_unsupported`.
+ * host it omits a series with no rows and refuses over `MAX_SAMPLE_SELECTORS`
+ * selectors. A host in the `phone-old-host` scenario answers as an older host would,
+ * `remote_unsupported`.
  */
-import type {
-  HostSamples,
-  HostSamplesRequest,
-  SampleRun,
-  SampleSeries,
+import {
+  type HostSamples,
+  type HostSamplesRequest,
+  MAX_SAMPLE_SELECTORS,
+  type SampleRun,
+  type SampleSeries,
 } from "@core/generated/types";
 import type { CommandResult } from "../transport/contracts";
 import type { HistoryRow } from "./contracts";
@@ -51,12 +53,6 @@ export function runsForColumn(
   }
   return runs;
 }
-
-/**
- * Most selectors one `recentSamples` request may carry: `MAX_SAMPLE_SELECTORS` in
- * `statglass-remote/src/host_queries.rs` (not exported to the generated types).
- */
-export const MAX_SAMPLE_SELECTORS = 64;
 
 /** Orders two strings by code unit, as Rust's `str` ordering does for ASCII. */
 function compareText(a: string, b: string): number {

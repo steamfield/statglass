@@ -125,20 +125,27 @@ export function ChargeChart({
   );
 }
 
-/** The battery card: readings above `chart`, which draws the charge history. */
+/**
+ * The battery card: readings above `chart`, which draws the charge history. The card
+ * reads the live readings itself, so a tick re-renders it while `chart`, an element
+ * its parent built, keeps its identity and is skipped.
+ */
 export function BatteryDayCard({
   chart,
   onWidth,
   units,
-  readings,
+  host,
+  live,
   onOpenBattery,
 }: {
   chart: ReactNode;
   onWidth(width: number): void;
   units: TemperatureUnits;
-  readings: ReturnType<typeof useBatteryReadings>;
+  host: HostId;
+  live: boolean;
   onOpenBattery?: () => void;
 }) {
+  const readings = useBatteryReadings(host, live);
   const { charge, health, cycles, capacityWh, designWh, tempC } = readings;
   const time = batteryTimeField(readings);
   return (
@@ -222,7 +229,6 @@ export const EmbeddedBatteryDay = memo(function EmbeddedBatteryDay({
         : null,
     [data, displayedRange]
   );
-  const readings = useBatteryReadings(host, live);
   return (
     <BatteryDayCard
       chart={
@@ -248,7 +254,8 @@ export const EmbeddedBatteryDay = memo(function EmbeddedBatteryDay({
       }
       onWidth={setWidth}
       units={units}
-      readings={readings}
+      host={host}
+      live={live}
       onOpenBattery={() =>
         router.push({
           pathname: "/(hosts)/[host]/[module]",

@@ -6,8 +6,8 @@ use crate::host_server::{HostServer, ServedHost};
 use statglass_engine::disk_space::{SpaceError, SpaceService};
 use statglass_engine::{BackfillSegment, LiveHub, RING_SPAN_MS, wall_ms};
 use statglass_proto::{
-    Answer, ErrorCode, Query, RecentSamplesAnswer, RecentSamplesQuery, WireSampleRun,
-    WireSampleSeries,
+    Answer, ErrorCode, MAX_SAMPLE_SELECTORS, Query, RecentSamplesAnswer, RecentSamplesQuery,
+    WireSampleRun, WireSampleSeries,
 };
 use statglass_schema::disk_space::SpaceVolume;
 use statglass_schema::lock::LockExt;
@@ -15,8 +15,6 @@ use statglass_schema::{JS_SAFE_INT_MAX, SeriesKey, SeriesSelector};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-// Limits selector matching work. A single selector may still match many columns.
-const MAX_SAMPLE_SELECTORS: usize = 64;
 // Reserve 40% of the wire limit for framing and variation in CBOR metadata.
 const SAMPLE_REPLY_BUDGET: usize = crate::codec::MAX_WIRE_BYTES * 3 / 5;
 const SAMPLE_VALUE_BYTES: usize = 5;
@@ -187,7 +185,7 @@ impl<H: ServedHost> HostServer<H> {
 
 fn recent_samples(hub: &LiveHub, query: RecentSamplesQuery, now: i64) -> Answer {
     let count = query.series.len();
-    if count > MAX_SAMPLE_SELECTORS {
+    if count > usize::from(MAX_SAMPLE_SELECTORS) {
         return invalid(&format!(
             "Requested {count} recent sample selectors. Select at most {MAX_SAMPLE_SELECTORS}."
         ));
