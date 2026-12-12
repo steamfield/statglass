@@ -125,10 +125,14 @@ function streamSummaries(
   };
 }
 
-/** Where a summary lands: the chart window and the end of the last history read. */
+/**
+ * Where a summary lands: the chart window, the end of the last history read,
+ * and whether the host has no history to fill closed buckets.
+ */
 interface SummaryPlacement {
   windowMs: number;
   coveredToMs: number;
+  historyless: boolean;
 }
 
 /**
@@ -155,15 +159,19 @@ function useRowSummaries(
     useCallback(() => {
       if (!live) return;
       const stop = streamSummaries(transport, id, {
-        onSummary: (summary) =>
+        onSummary: (summary) => {
+          const { windowMs, coveredToMs, historyless } = placement.current;
+          const bucketMs = rowBucketMs(windowMs, summary.intervalMs);
           setSummaries((previous) =>
             appendSummary(
               previous,
               summary,
-              rowBucketMs(placement.current.windowMs, summary.intervalMs),
-              placement.current.coveredToMs
+              bucketMs,
+              coveredToMs,
+              historyless ? rowBucketCount(windowMs, bucketMs) : null
             )
-          ),
+          );
+        },
         onStatus: (period, isPaused) => {
           setPeriodMs(period);
           setPaused(isPaused);
@@ -282,6 +290,7 @@ export function useHostSparkline(id: HostId, allowed = true): RowCharts {
   const placement = useRef<SummaryPlacement>({
     windowMs,
     coveredToMs: -Infinity,
+    historyless: false,
   });
   const stream = useRowSummaries(id, live, row?.refresh ?? 0, placement);
   const bucketMs = rowBucketMs(windowMs, stream.periodMs);
@@ -312,12 +321,16 @@ export function useHostSparkline(id: HostId, allowed = true): RowCharts {
   );
   useDropRowHistory(historyKey, windowMs, live, host.offline);
   const { data: answer, refetch } = history;
+  // An older host answers remote_unsupported: summaries are all its row has.
+  const historyless =
+    commandError(history.error)?.kind === "remote_unsupported";
   useEffect(() => {
     placement.current = {
       windowMs,
       coveredToMs: answer?.range.toMs ?? -Infinity,
+      historyless,
     };
-  }, [answer, windowMs]);
+  }, [answer, historyless, windowMs]);
   const latest = stream.summaries.at(-1);
   useRefetchOnBucketClose(latest?.ts, answer?.range.toMs, bucketMs, refetch);
   const cpu = useMemo(() => {
@@ -337,9 +350,6 @@ export function useHostSparkline(id: HostId, allowed = true): RowCharts {
     stale: stream.stale,
     paused: stream.paused,
     summaryError: stream.error,
-    error:
-      commandError(history.error)?.kind === "remote_unsupported"
-        ? null
-        : history.error,
+    error: historyless ? null : history.error,
   };
 }

@@ -38,9 +38,6 @@ import { Text } from "@/ui/text";
 
 const NOW = new Date(2026, 10, 24, 14, 0).getTime();
 const MINUTE = 60_000;
-/** A row that isn't live keeps the Mac card's readings, each blank (D-164). */
-const MISSING_READINGS =
-  "CPU —, Memory —, Load —, Mem pressure —, Disk —, Network —";
 
 function HostDetails() {
   const { host } = useLocalSearchParams();
@@ -148,7 +145,7 @@ test("shows local and remote hosts in phone order with OS, statuses and headline
   });
 
   const build = await screen.findByRole("button", {
-    name: `Build server, Linux, Connecting, ${MISSING_READINGS}`,
+    name: "Build server, Linux, Connecting",
   });
   expect(
     screen.getAllByRole("button", { name: /, Linux|, macOS/ })
@@ -165,7 +162,7 @@ test("shows local and remote hosts in phone order with OS, statuses and headline
   ).toBeOnTheScreen();
   expect(
     screen.getByRole("button", {
-      name: `offline, Linux, Offline since 14:02, ${MISSING_READINGS}`,
+      name: "offline, Linux, Offline since 14:02",
     })
   ).toBeOnTheScreen();
   expect(
@@ -543,12 +540,10 @@ test("shows Needs pairing on every row when this iPhone's key changed", async ()
   const records = await transport.listHosts();
   await renderHosts(transport, undefined, false);
   await screen.findByRole("button", {
-    name: `MacBook Pro, macOS, Needs pairing, ${MISSING_READINGS}`,
+    name: "MacBook Pro, macOS, Needs pairing",
   });
   expect(
-    screen.getAllByRole("button", {
-      name: new RegExp(`, Needs pairing, ${MISSING_READINGS}$`),
-    })
+    screen.getAllByRole("button", { name: /, Needs pairing$/ })
   ).toHaveLength(records.length);
   expect(transport.demand()).toEqual([]);
 });
@@ -737,12 +732,12 @@ test("redirects a direct hosts link to first launch before a transport is picked
   ).toBeOnTheScreen();
 });
 
-test("shows a host that needs attention by its status line, with no readings", async () => {
+test("collapses a host that needs attention to its status line", async () => {
   const transport = createMockTransport({ scenarios: ["host-unreachable"] });
   await renderHosts(transport);
   expect(
     await screen.findByRole("button", {
-      name: `unreachable, Linux, Needs attention · Host unreachable, ${MISSING_READINGS}`,
+      name: "unreachable, Linux, Needs attention · Host unreachable",
     })
   ).toBeOnTheScreen();
 });
@@ -771,7 +766,7 @@ test("going offline removes the previous readings and sparkline and stops pollin
   expect(await screen.findByText("Offline since 14:02")).toBeOnTheScreen();
   expect(
     screen.getByRole("button", {
-      name: `build, Linux, Offline since 14:02, ${MISSING_READINGS}`,
+      name: "build, Linux, Offline since 14:02",
     })
   ).toBeOnTheScreen();
   expect(
