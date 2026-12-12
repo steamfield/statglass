@@ -271,15 +271,10 @@ export function useHostSparkline(id: HostId, memoryBytes = 0, allowed = true) {
       toMs,
     };
   }, [offsetMs]);
-  const history = useHostHistory(
-    id,
-    ROW_SERIES,
-    range,
-    width,
-    null,
-    visible && connected,
-    false
-  );
+  const history = useHostHistory(id, ROW_SERIES, range, width, {
+    connected: visible && connected,
+    refresh: false,
+  });
   const { summaries, error, stale, paused } = useRowSummaries(
     id,
     visible && connected,

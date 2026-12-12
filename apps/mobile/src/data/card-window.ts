@@ -216,8 +216,10 @@ export function useCardWindow(
     selection,
     range,
     { columns: ring.slots },
-    null,
-    ready && (remote === null || remote?.status.state === "connected")
+    {
+      connected:
+        ready && (remote === null || remote?.status.state === "connected"),
+    }
   );
   // A failed refresh keeps the last good reply; a failed first read has none.
   const answer = needsHistory ? data : undefined;

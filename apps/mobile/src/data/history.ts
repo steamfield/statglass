@@ -82,17 +82,30 @@ export function historyPointBudget(width: number) {
   return Math.min(200, Math.max(30, Math.floor(width / 2.5)));
 }
 
+/** How a history read behaves beyond what it asks for. */
+export interface HostHistoryOptions {
+  /** The module whose events the reply carries; none by default. */
+  eventsFor?: Module | null;
+  /** Read only while the host is connected (default true). */
+  connected?: boolean;
+  /** Refetch on mount and as the rolling window moves (default true). */
+  refresh?: boolean;
+  /** How long a reply stays fresh and cached; a longer time lets a row scrolled back into view reuse it. */
+  cacheMs?: number;
+}
+
 /** One reply for a chart's points, range statistics and optional module events. */
 export function useHostHistory(
   host: HostId,
   selection: readonly SeriesSelector[],
   range: HistoryRange,
   width: PlotWidth,
-  eventsFor: Module | null = null,
-  connected = true,
-  refresh = true,
-  /** How long a reply stays fresh and cached; a longer time lets a row scrolled back into view reuse it. */
-  cacheMs = HISTORY_CACHE_MS
+  {
+    eventsFor = null,
+    connected = true,
+    refresh = true,
+    cacheMs = HISTORY_CACHE_MS,
+  }: HostHistoryOptions = {}
 ) {
   const transport = usePhoneTransport();
   const focused = useIsFocused();
@@ -160,11 +173,12 @@ export function useHostHistory(
       isSuccess &&
       isStale &&
       !isFetching &&
-      Math.abs(toMs - data.range.toMs) >= HISTORY_CACHE_MS
+      Math.abs(toMs - data.range.toMs) >= cacheMs
     ) {
       void refetch({ cancelRefetch: false });
     }
   }, [
+    cacheMs,
     data,
     enabled,
     isFetching,
@@ -227,7 +241,10 @@ export function useModuleHistory(
   width: PlotWidth,
   enabled: boolean
 ) {
-  const query = useHostHistory(host, selection, range, width, module, enabled);
+  const query = useHostHistory(host, selection, range, width, {
+    eventsFor: module,
+    connected: enabled,
+  });
   useRefreshOnRangeChange(range.toMs - range.fromMs, query);
   const displayedRange = query.data?.range ?? range;
   const data = enabled ? query.data?.page : undefined;

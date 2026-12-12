@@ -128,6 +128,7 @@ test("VoiceOver actions step through the frozen buckets while pinned", async () 
   expect(screen.getByRole("button", CLEAR_PIN)).toBeOnTheScreen();
 });
 
+// No times disables the long press and leaves nothing to pin to.
 test("a long press on a chart whose history failed to load does not pin", async () => {
   const transport = createMockTransport({ autoTick: false });
   const error = {

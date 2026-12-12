@@ -36,7 +36,9 @@ function EventFilters() {
   const series = [{ metric: "cpu.total", labels: [] }];
   const range = { fromMs: now - HOUR_MS, toMs: now, rolling: false } as const;
   const chart = useHostHistory(MOCK_HOST_ID, series, range, 300);
-  const power = useHostHistory(MOCK_HOST_ID, series, range, 300, "power");
+  const power = useHostHistory(MOCK_HOST_ID, series, range, 300, {
+    eventsFor: "power",
+  });
   return (
     <>
       {chart.data && (
@@ -49,11 +51,25 @@ function EventFilters() {
   );
 }
 
+function HourCached() {
+  const series = [{ metric: "cpu.total", labels: [] }];
+  const range = { fromMs: now - DAY_MS, toMs: now, rolling: false } as const;
+  const query = useHostHistory(MOCK_HOST_ID, series, range, 300, {
+    cacheMs: HOUR_MS,
+  });
+  return (
+    <Text variant="body">
+      {query.data ? "Day history loaded" : "Loading day…"}
+    </Text>
+  );
+}
+
 const context = getMockContext({
   _layout: () => <Stack />,
   "[host]/[module]": ModuleScreen,
   "[host]/heatmap": CoreHistory,
   "[host]/event-filters": EventFilters,
+  "[host]/hour-cached": HourCached,
 });
 const now = Date.UTC(2026, 10, 25, 15);
 
@@ -205,6 +221,24 @@ test("a module remount reuses its reply for 30 seconds after it arrives and rele
   expect(
     view.client.getQueryCache().findAll({ queryKey: historyKeys.all })
   ).toEqual([]);
+});
+
+test("a longer cacheMs keeps a reply for a remount after the default 30 seconds", async () => {
+  const transport = createMockTransport({ autoTick: false });
+  const read = jest.spyOn(transport, "hostHistory");
+  const view = await renderWithProviders(
+    modulePage(MOCK_HOST_ID, "hour-cached"),
+    { transport }
+  );
+  await screen.findByText("Day history loaded");
+  expect(read).toHaveBeenCalledTimes(1);
+
+  await view.rerender(<View />);
+  await act(() => jest.advanceTimersByTimeAsync(10 * MINUTE_MS));
+  await view.rerender(modulePage(MOCK_HOST_ID, "hour-cached"));
+  expect(screen.getByText("Day history loaded")).toBeOnTheScreen();
+  await act(() => jest.advanceTimersByTimeAsync(1_000));
+  expect(read).toHaveBeenCalledTimes(1);
 });
 
 test("an in-flight reply cannot extend cache lifetime after the module leaves", async () => {

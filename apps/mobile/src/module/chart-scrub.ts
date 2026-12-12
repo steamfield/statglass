@@ -31,7 +31,6 @@ export function useChartScrub(
     setCursor(null);
   };
   const pin = (time: number) => {
-    if (times.length === 0) return;
     setCursor(time);
     setPinned(true);
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(
