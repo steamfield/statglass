@@ -8,8 +8,8 @@ use crate::{DeviceSeenLog, ServerProvider};
 use statglass_engine::disk_space::SpaceService;
 use statglass_engine::{HistoryStore, LiveHub};
 use statglass_proto::{
-    ADDRESSES_QUERY_FEATURE, Answer, Hello, HostAddresses, Message, Query, RemoteInterest,
-    RuleEntry, SourceStatus, SyncRequest, WireBucket, WireLayout,
+    ADDRESSES_QUERY_FEATURE, Answer, Hello, HostAddresses, Message, Query, RECENT_SAMPLES_FEATURE,
+    RemoteInterest, RuleEntry, SourceStatus, SyncRequest, WireBucket, WireLayout,
 };
 use statglass_schema::{Capabilities, HostRecord, SyncKinds, Tier, floor_to};
 use std::collections::HashMap;
@@ -129,6 +129,7 @@ impl<H: ServedHost> ServerProvider for HostServer<H> {
 
     fn hello(&self) -> Hello {
         let mut features = statglass_proto::local_features();
+        features.insert(RECENT_SAMPLES_FEATURE.into());
         if self.host.serves_addresses() {
             features.insert(ADDRESSES_QUERY_FEATURE.into());
         }
