@@ -118,7 +118,7 @@ afterEach(() => {
   expect(warnings).toEqual([]);
 });
 
-test("waits for chart layout, clamps the budget, and asks once per range or budget", async () => {
+test("waits for chart layout, asks for the module point budget, and asks once per range", async () => {
   const transport = createMockTransport({ autoTick: false });
   const read = jest
     .spyOn(transport, "hostHistory")
@@ -138,24 +138,21 @@ test("waits for chart layout, clamps the budget, and asks once per range or budg
   await renderWithProviders(modulePage(), { transport });
   await screen.findByRole("tab", { name: "15m, History range" });
   expect(read).not.toHaveBeenCalled();
-  for (const [width, budget] of [
-    [50, 30],
-    [306, 122],
-    [650, 200],
-  ] as const) {
+  // Module reads ask for min(MAX_CHART_POINTS, HISTORY_MAX_POINTS) at any measured width.
+  for (const width of [50, 306, 650]) {
     await layout(width);
     expect(read).toHaveBeenLastCalledWith(
-      expect.objectContaining({ max_points: budget })
+      expect.objectContaining({ max_points: 500 })
     );
   }
   await layout(651);
-  expect(read).toHaveBeenCalledTimes(3);
+  expect(read).toHaveBeenCalledTimes(1);
   await selectWeek();
-  expect(read).toHaveBeenCalledTimes(4);
+  expect(read).toHaveBeenCalledTimes(2);
   const request = read.mock.calls.at(-1)?.[0];
   expect(request).toMatchObject({
     host: MOCK_HOST_ID,
-    max_points: 200,
+    max_points: 500,
     events_for: "cpu",
     series: [
       { metric: "cpu.total", labels: [] },

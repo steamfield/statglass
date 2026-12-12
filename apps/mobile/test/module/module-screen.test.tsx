@@ -250,7 +250,8 @@ test("More shows the saved six-hour window and its selected row when a module re
 });
 
 test("scrubbing reads the selected bucket, a long press pins a gap and plays a haptic", async () => {
-  const transport = createMockTransport({ autoTick: false, historyRows: 2 });
+  // No live rows, so the 15-minute chart draws the stubbed history.
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
   const history = observeHistory(transport, async (request) => ({
     status: "ok",
     data: cpuPage(request),
@@ -314,7 +315,8 @@ test("loading resolves to explicit empty history and events", async () => {
 });
 
 test("the ceiling sits outside the plot and VoiceOver double-tap pins and clears", async () => {
-  const transport = createMockTransport({ autoTick: false, historyRows: 2 });
+  // No live rows, so the 15-minute chart draws the stubbed history.
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
   observeHistory(transport, async (request) => ({
     status: "ok",
     data: cpuPage(request),
@@ -354,7 +356,8 @@ test("the ceiling sits outside the plot and VoiceOver double-tap pins and clears
 });
 
 test("the right edge pins the last returned bucket time within the requested window", async () => {
-  const transport = createMockTransport({ autoTick: false, historyRows: 2 });
+  // No live rows, so the 15-minute chart draws the stubbed history.
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
   const history = observeHistory(transport, async (request) => ({
     status: "ok",
     data: cpuPage(request),
@@ -407,7 +410,8 @@ test("a minute refresh keeps plotted samples, event rows, and the pinned reading
   const initialAppState = AppState.currentState;
   AppState.currentState = "active";
   try {
-    const transport = createMockTransport({ autoTick: false, historyRows: 2 });
+    // No live rows, so the 15-minute chart draws the stubbed history.
+    const transport = createMockTransport({ autoTick: false, historyRows: 0 });
     const history = observeHistory(transport, async (request) => ({
       status: "ok",
       data: {
