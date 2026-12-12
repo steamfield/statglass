@@ -17,6 +17,7 @@ import type { PopoverCard } from "@core/popover/card-order";
 import type { CardContent } from "@core/popover/cards";
 import type { MirrorBarsData } from "@core/widget-models/mirror-bars";
 import type { StreamAreaData } from "@core/widget-models/stream-area";
+import type { ReactNode } from "react";
 import type { ViewProps } from "react-native";
 
 export interface ModuleCardProps
@@ -29,6 +30,8 @@ export interface ModuleCardProps
   stale: boolean;
   /** Why the card's collector has no current reading, in the popover's words. */
   notice?: string | undefined;
+  /** The compact history failure line with retry, under the plot. */
+  historyNotice?: ReactNode;
 }
 
 /** Props shared by the current card renderers. */
@@ -40,6 +43,7 @@ export interface CardChrome
     | "onOpen"
     | "stale"
     | "notice"
+    | "historyNotice"
     | "accessibilityActions"
     | "onAccessibilityAction"
   > {

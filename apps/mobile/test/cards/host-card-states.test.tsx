@@ -5,7 +5,7 @@ import { createMockTransport, type MockTransport } from "@core/mock-transport";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 import { mockAppState } from "@test/helpers/mock-app-state";
 import { renderWithProviders } from "@test/render";
-import { act, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import { ExpoRoot } from "expo-router";
 import { getMockContext } from "expo-router/testing-library";
 import { useHostLiveSubscription } from "@/data/live";
@@ -174,4 +174,45 @@ test("a failed addresses read says addresses are unavailable", async () => {
     fail({ kind: "internal", message: "Address service broke" });
   await renderCard("network", { transport });
   expect(await screen.findByText("Addresses unavailable")).toBeOnTheScreen();
+});
+
+const unreachable = {
+  kind: "remote_unreachable",
+  message: "Network unavailable",
+} as const;
+
+test("a card whose first history read failed shows a notice and retries it", async () => {
+  const transport = createMockTransport({ autoTick: false, historyRows: 30 });
+  const working = transport.hostHistory;
+  const failing = jest.fn(async () => fail(unreachable));
+  transport.hostHistory = failing;
+  await renderCard("cpu", { transport });
+  const retry = await screen.findByRole("button", { name: "Retry" });
+  expect(failing).toHaveBeenCalled();
+
+  transport.hostHistory = working;
+  await fireEvent.press(retry);
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull()
+  );
+});
+
+test("a failed history refresh that kept the last good reply shows nothing", async () => {
+  const transport = createMockTransport({ autoTick: false, historyRows: 30 });
+  await renderCard("cpu", { transport });
+  await act(() => jest.advanceTimersByTimeAsync(100));
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+
+  const refresh = jest.fn(async () => fail(unreachable));
+  transport.hostHistory = refresh;
+  // Frames keep arriving while the rolling window moves past the cache time.
+  for (let second = 0; second < 75 && refresh.mock.calls.length === 0; second++)
+    await act(async () => {
+      transport.tick();
+      await jest.advanceTimersByTimeAsync(1000);
+    });
+  expect(refresh).toHaveBeenCalled();
+  await act(() => jest.advanceTimersByTimeAsync(100));
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  expect(screen.queryByText(/history/i)).toBeNull();
 });

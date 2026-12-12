@@ -1,13 +1,11 @@
 /** Connect host readings and chart windows to the card renderers. */
-import { formatPercent, formatWatts } from "@core/format";
-import type { HostId } from "@core/generated/types";
+import { formatPercent } from "@core/format";
 import {
   selectBattery,
   selectCpu,
   selectGpu,
   selectMemory,
   selectNetwork,
-  selectPower,
   selectPowerSource,
 } from "@core/live-selectors";
 import {
@@ -16,12 +14,8 @@ import {
   gpuCard,
   memoryCard,
   networkCard,
-  powerCard,
 } from "@core/popover/cards";
-import { readFailureMs, readFailureText } from "@core/read-failure";
-import type { StreamAreaData } from "@core/widget-models/stream-area";
 import { memo } from "react";
-import type { ViewProps } from "react-native";
 import { shallow } from "zustand/shallow";
 import { BatteryCard } from "@/cards/battery-card";
 import { AREA_HEIGHT } from "@/cards/card-stream";
@@ -29,54 +23,22 @@ import { CpuCard } from "@/cards/cpu-card";
 import { GpuCard } from "@/cards/gpu-card";
 import { MemoryCard } from "@/cards/memory-card";
 import { NetworkCard } from "@/cards/network-card";
-import { PowerCard } from "@/cards/power-card";
 import type {
   BatteryCardProps,
-  CardChrome,
   CpuCardProps,
   GpuCardProps,
   MemoryCardProps,
   ModuleCardProps,
   NetworkCardProps,
-  PowerCardProps,
 } from "@/cards/types";
 import { useHostAddresses } from "@/data/addresses";
-import { type PhoneLive, subscribing, useHostLive } from "@/data/live";
+import { useHostLive } from "@/data/live";
 import { useCompactStream, useNetworkBars } from "@/data/live-stream";
+import { historyNoticeFor, useReadNotice } from "./card-notices";
+import { type LiveProps, selectAwaiting } from "./live-card-props";
+import { LivePower } from "./live-power";
 
-type LiveProps = CardChrome &
-  Pick<ViewProps, "accessibilityActions" | "onAccessibilityAction"> & {
-    host: HostId;
-  };
 const percentCeiling = { formatCeiling: formatPercent };
-/**
- * A subscribe is on its way but no layout has arrived, so nothing says yet
- * which series the host reports. A failed subscribe isn't awaiting anything.
- */
-const selectAwaiting = (state: PhoneLive) =>
-  state.layoutNo === null && subscribing(state);
-
-/**
- * The first of `keys` whose collector stopped while the connection is live,
- * as its last good time (`null` when never measured). `readFailureMs` says
- * nothing for a stale or paused host, so a lost connection shows its
- * connection state instead.
- */
-function selectReadFailure(keys: readonly string[]) {
-  return (state: PhoneLive) => {
-    for (const key of keys) {
-      const lastGoodMs = readFailureMs(state, key);
-      if (lastGoodMs !== undefined) return lastGoodMs;
-    }
-    return undefined;
-  };
-}
-
-/** The popover's "Sensor read failed" notice for a card's headline series. */
-function useReadNotice(host: HostId, ...keys: string[]) {
-  return readFailureText(useHostLive(host, selectReadFailure(keys)));
-}
-
 // The raw readings and stream props still feed the scaffold's card bodies.
 // Content and controls use the same ModuleCardProps contract as the polish.
 const CpuPresentation = memo(function CpuPresentation(props: CpuCardProps) {
@@ -104,7 +66,13 @@ function Cpu({ host, ...chrome }: LiveProps) {
   });
   const notice = useReadNotice(host, "cpu.total");
   return (
-    <CpuPresentation {...chrome} cpu={cpu} stream={stream} notice={notice} />
+    <CpuPresentation
+      {...chrome}
+      cpu={cpu}
+      stream={stream}
+      notice={notice}
+      historyNotice={historyNoticeFor(stream.historyFailure)}
+    />
   );
 }
 
@@ -156,73 +124,15 @@ function Gpu({ host, ...chrome }: LiveProps) {
   });
   const notice = useReadNotice(host, "gpu.util");
   return (
-    <GpuPresentation {...chrome} gpu={gpu} stream={stream} notice={notice} />
+    <GpuPresentation
+      {...chrome}
+      gpu={gpu}
+      stream={stream}
+      notice={notice}
+      historyNotice={historyNoticeFor(stream.historyFailure)}
+    />
   );
 }
-
-/** Power reads its 14 pt trace only at compact density; expanded draws none. */
-function Power(props: LiveProps & { includeBattery: boolean; macOs: boolean }) {
-  return props.compact ? (
-    <CompactPower {...props} />
-  ) : (
-    <PowerBody {...props} stream={null} />
-  );
-}
-
-function CompactPower(
-  props: LiveProps & { includeBattery: boolean; macOs: boolean }
-) {
-  const stream = useCompactStream(props.host, {
-    accent: "power",
-    seriesKey: "power.system",
-    subject: "System power",
-    height: 14,
-    compact: true,
-    formatCeiling: formatWatts,
-  });
-  return <PowerBody {...props} stream={stream} />;
-}
-
-function PowerBody({
-  host,
-  includeBattery,
-  macOs,
-  stream,
-  ...chrome
-}: LiveProps & {
-  includeBattery: boolean;
-  macOs: boolean;
-  stream: StreamAreaData | null;
-}) {
-  const reading = useHostLive(host, selectPower, shallow);
-  const awaiting = useHostLive(host, selectAwaiting);
-  // A Mac reports power by component; keep those rails while the layout loads.
-  const power = awaiting && macOs ? { ...reading, components: true } : reading;
-  const source = useHostLive(host, selectPowerSource);
-  const battery = useHostLive(
-    host,
-    includeBattery ? selectBattery : noBattery,
-    shallow
-  );
-  const notice = useReadNotice(
-    host,
-    "power.system",
-    ...(includeBattery ? ["battery.charge"] : [])
-  );
-  const props: PowerCardProps & ModuleCardProps = {
-    ...chrome,
-    notice,
-    card: "power",
-    content: powerCard(power, { battery, powerSource: source }),
-    power,
-    source,
-    battery,
-    awaiting,
-  };
-  return <PowerCard {...props} stream={stream} />;
-}
-
-const noBattery = () => null;
 
 const NetworkPresentation = memo(function NetworkPresentation(
   props: NetworkCardProps
@@ -250,6 +160,7 @@ function Network({ host, ...chrome }: LiveProps) {
       network={network}
       addresses={addresses}
       notice={notice}
+      historyNotice={historyNoticeFor(bars.historyFailure)}
     />
   );
 }
@@ -290,7 +201,9 @@ export const LiveCard = memo(function LiveCard({
     case "gpu":
       return <Gpu {...props} />;
     case "power":
-      return <Power {...props} includeBattery={includeBattery} macOs={macOs} />;
+      return (
+        <LivePower {...props} includeBattery={includeBattery} macOs={macOs} />
+      );
     case "network":
       return <Network {...props} />;
     case "battery":

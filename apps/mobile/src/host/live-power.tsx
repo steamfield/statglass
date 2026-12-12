@@ -1,0 +1,79 @@
+/** The host page's Power card wiring: readings, battery, and the compact trace. */
+import { formatWatts } from "@core/format";
+import {
+  selectBattery,
+  selectPower,
+  selectPowerSource,
+} from "@core/live-selectors";
+import { powerCard } from "@core/popover/cards";
+import type { StreamAreaData } from "@core/widget-models/stream-area";
+import { shallow } from "zustand/shallow";
+import { PowerCard } from "@/cards/power-card";
+import type { ModuleCardProps, PowerCardProps } from "@/cards/types";
+import { useHostLive } from "@/data/live";
+import { useCompactStream, type WithHistoryFailure } from "@/data/live-stream";
+import { historyNoticeFor, useReadNotice } from "./card-notices";
+import { type LiveProps, selectAwaiting } from "./live-card-props";
+
+const noBattery = () => null;
+
+type PowerLiveProps = LiveProps & { includeBattery: boolean; macOs: boolean };
+
+/** Render Power; only the compact card reads the 14 pt system-power trace. */
+export function LivePower(props: PowerLiveProps) {
+  return props.compact ? (
+    <CompactPower {...props} />
+  ) : (
+    <PowerBody {...props} stream={null} />
+  );
+}
+
+function CompactPower(props: PowerLiveProps) {
+  const stream = useCompactStream(props.host, {
+    accent: "power",
+    seriesKey: "power.system",
+    subject: "System power",
+    height: 14,
+    compact: true,
+    formatCeiling: formatWatts,
+  });
+  return <PowerBody {...props} stream={stream} />;
+}
+
+function PowerBody({
+  host,
+  includeBattery,
+  macOs,
+  stream,
+  ...chrome
+}: PowerLiveProps & {
+  stream: WithHistoryFailure<StreamAreaData> | null;
+}) {
+  const reading = useHostLive(host, selectPower, shallow);
+  const awaiting = useHostLive(host, selectAwaiting);
+  // A Mac reports power by component; keep those rails while the layout loads.
+  const power = awaiting && macOs ? { ...reading, components: true } : reading;
+  const source = useHostLive(host, selectPowerSource);
+  const battery = useHostLive(
+    host,
+    includeBattery ? selectBattery : noBattery,
+    shallow
+  );
+  const notice = useReadNotice(
+    host,
+    "power.system",
+    ...(includeBattery ? ["battery.charge"] : [])
+  );
+  const props: PowerCardProps & ModuleCardProps = {
+    ...chrome,
+    notice,
+    historyNotice: historyNoticeFor(stream?.historyFailure),
+    card: "power",
+    content: powerCard(power, { battery, powerSource: source }),
+    power,
+    source,
+    battery,
+    awaiting,
+  };
+  return <PowerCard {...props} stream={stream} />;
+}
