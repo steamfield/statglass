@@ -84,6 +84,13 @@ export const historyKeys = {
       maxPoints,
     ] as const,
   host: (hostId: HostId) => [...historyKeys.all, hostId] as const,
+  /** Raw live-ring rows for `series` since `sinceMs` on the host's clock (D-165). */
+  recentSamples: (
+    hostId: HostId,
+    series: readonly SeriesSelector[],
+    sinceMs: number
+  ) =>
+    [...historyKeys.host(hostId), "recent-samples", series, sinceMs] as const,
   range: (hostId: HostId, module: Module, range: RangeSpec, tier: TierKey) =>
     [...historyKeys.host(hostId), module, range, tier] as const,
   /**
