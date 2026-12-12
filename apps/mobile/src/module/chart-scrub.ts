@@ -1,6 +1,6 @@
 import { nearestTime } from "@core/chart-math";
 import * as Haptics from "expo-haptics";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   useCompetingGestures,
   useLongPressGesture,
@@ -8,6 +8,7 @@ import {
 } from "react-native-gesture-handler";
 import type { HistoryRange } from "@/data/history";
 
+/** Track the scrubbed or pinned time on a chart and expose its gestures and VoiceOver actions. */
 export function useChartScrub(
   times: readonly number[],
   range: HistoryRange,
@@ -30,6 +31,7 @@ export function useChartScrub(
     setCursor(null);
   };
   const pin = (time: number) => {
+    if (times.length === 0) return;
     setCursor(time);
     setPinned(true);
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(
@@ -102,4 +104,62 @@ export function useChartScrub(
     handleAction,
     x: selection === null ? 0 : (width * (selection - fromMs)) / spanMs,
   };
+}
+
+/** The inputs a chart draws from; the pin freezes all of them together. */
+export interface PinnableFrame {
+  series: readonly { values: readonly unknown[] }[];
+  range: HistoryRange;
+  grid?: { endMs: number; bucketMs: number } | null | undefined;
+}
+
+/**
+ * Whether the window changed length or switched between rolling and fixed.
+ * A fresh `{ fromMs, toMs }` of the same length is not a change: the range
+ * hook produces one every minute and on refetch.
+ */
+export function windowChanged(before: HistoryRange, after: HistoryRange) {
+  return (
+    before.rolling !== after.rolling ||
+    before.toMs - before.fromMs !== after.toMs - after.fromMs
+  );
+}
+
+/** Place the series on the shared grid: bucket count, spacing and edges, in host time. */
+export function chartTimeGrid({ series, range, grid }: PinnableFrame) {
+  const count = Math.max(0, ...series.map(({ values }) => values.length));
+  const endMs = grid?.endMs ?? range.toMs;
+  const interval =
+    grid?.bucketMs ?? (range.toMs - range.fromMs) / Math.max(1, count - 1);
+  const firstMs = endMs - Math.max(0, count - 1) * interval;
+  return { count, endMs, interval, firstMs };
+}
+
+/**
+ * Scrub the chart and, while a reading is pinned, hold the frame it was pinned on.
+ * Newer frames are held back until the pin clears. A change of window length
+ * or of `rolling` clears the pin and draws the new frame.
+ * @returns The frame to draw, its bucket grid and times, and the scrub state.
+ */
+export function usePinnedFrame<Frame extends PinnableFrame>(
+  live: Frame,
+  width: number
+) {
+  const [frozen, setFrozen] = useState<Frame | null>(null);
+  const windowSwitched =
+    frozen !== null && windowChanged(frozen.range, live.range);
+  const frame = frozen !== null && !windowSwitched ? frozen : live;
+  const timeGrid = chartTimeGrid(frame);
+  const { count, firstMs, interval } = timeGrid;
+  const times = useMemo(
+    () => Array.from({ length: count }, (_, i) => firstMs + i * interval),
+    [count, firstMs, interval]
+  );
+  const scrub = useChartScrub(times, frame.range, width);
+  // React re-renders at once when a component sets its own state while rendering.
+  const frameToHold =
+    scrub.isPinned && !windowSwitched ? (frozen ?? live) : null;
+  if (windowSwitched) scrub.clear();
+  if (frameToHold !== frozen) setFrozen(frameToHold);
+  return { frame, timeGrid, times, scrub };
 }

@@ -29,7 +29,7 @@ import { resolveColor } from "@/widgets/colors";
 import { GapBands } from "@/widgets/gap-bands";
 import { useReveal } from "@/widgets/lib/reveal";
 import { StreamArea } from "@/widgets/stream-area";
-import { useChartScrub } from "./chart-scrub";
+import { usePinnedFrame } from "./chart-scrub";
 
 // iOS axis text needs wider boxes than the shared caption estimate.
 const AXIS_CHAR_SCALE = 1.4;
@@ -244,48 +244,59 @@ export function ModuleChart({
   const [width, setWidth] = useState(0);
   const { fontScale } = useWindowDimensions();
   const axisScale = Math.min(1.5, fontScale);
-  const { fromMs, toMs } = range;
+  const { frame, timeGrid, times, scrub } = usePinnedFrame(
+    { series, gaps, events, grid, range, nowMs },
+    width
+  );
+  const { fromMs, toMs } = frame.range;
   const span = toMs - fromMs;
-  const count = Math.max(0, ...series.map(({ values }) => values.length));
-  const endMs = grid?.endMs ?? toMs;
-  const interval = grid?.bucketMs ?? span / Math.max(1, count - 1);
-  const firstMs = endMs - Math.max(0, count - 1) * interval;
-  const times = useMemo(
-    () => Array.from({ length: count }, (_, i) => firstMs + i * interval),
-    [count, firstMs, interval]
+  const { count, endMs, interval, firstMs } = timeGrid;
+  const yMax = useMemo(
+    () => chartCeiling(frame.series, ceiling),
+    [frame.series, ceiling]
   );
-  const scrub = useChartScrub(times, range, width);
-  const yMax = chartCeiling(series, ceiling);
-  const yTicks = valueTicks(yMax, format);
-  const xTicks = timeTicks(fromMs, toMs, width, {
-    clockOffsetMs: 0,
-    nowMs,
-    captionScale: axisScale * AXIS_CHAR_SCALE,
-  });
-  const annotations = annotationsModel(
-    events.map((event) => ({
-      tsMs: event.ts_ms,
-      label: formatEvent(event),
-      variant: "pill",
-    })),
-    toMs,
-    span,
-    width,
-    fontScale
+  const yTicks = useMemo(() => valueTicks(yMax, format), [yMax, format]);
+  const xTicks = useMemo(
+    () =>
+      timeTicks(fromMs, toMs, width, {
+        clockOffsetMs: 0,
+        nowMs: frame.nowMs,
+        captionScale: axisScale * AXIS_CHAR_SCALE,
+      }),
+    [fromMs, toMs, width, frame.nowMs, axisScale]
   );
-  const bands = gapBandsModel(
-    gapBands(gaps, fromMs, toMs, {
-      ...(module && { module }),
-      style: "duration",
-    }),
-    fromMs,
-    toMs
+  const annotations = useMemo(
+    () =>
+      annotationsModel(
+        frame.events.map((event) => ({
+          tsMs: event.ts_ms,
+          label: formatEvent(event),
+          variant: "pill",
+        })),
+        toMs,
+        span,
+        width,
+        fontScale
+      ),
+    [frame.events, formatEvent, toMs, span, width, fontScale]
+  );
+  const bands = useMemo(
+    () =>
+      gapBandsModel(
+        gapBands(frame.gaps, fromMs, toMs, {
+          ...(module && { module }),
+          style: "duration",
+        }),
+        fromMs,
+        toMs
+      ),
+    [frame.gaps, fromMs, toMs, module]
   );
   const time =
     scrub.selection === null
       ? null
       : formatHistoryTime(scrub.selection, span >= DAY_MS);
-  const values = chartFigures(series, scrub.slot, count, format);
+  const values = chartFigures(frame.series, scrub.slot, count, format);
   const reading = spokenReading(time, values);
   const gridLeft = count === 1 ? firstMs - interval : firstMs;
   const axisWidth = Math.max(
@@ -297,7 +308,7 @@ export function ModuleChart({
 
   return (
     <View className="gap-2">
-      <ChartLegend series={series} accent={accent} />
+      <ChartLegend series={frame.series} accent={accent} />
       <View>
         <ChartAnnotationBand
           annotations={annotations}
@@ -374,7 +385,7 @@ export function ModuleChart({
                       >
                         <StreamArea
                           variant="spark"
-                          series={[...series]}
+                          series={[...frame.series]}
                           tEndMs={endMs}
                           intervalMs={interval}
                           yMax={yMax}
