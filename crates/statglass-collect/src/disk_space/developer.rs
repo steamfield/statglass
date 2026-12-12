@@ -12,6 +12,8 @@ use std::{
 
 const MAX_OUTPUTS: usize = 4096;
 pub(super) const BUDGET: usize = 8 << 20;
+/// While workers run, leave half of the budget for retained tree identities.
+pub(super) const LIVE_EVIDENCE: usize = BUDGET / 2;
 
 #[derive(Debug)]
 struct Project {
@@ -88,7 +90,7 @@ impl Index {
     ) -> Option<usize> {
         // Reserve space for vector growth, project storage and grouping as well as paths.
         let cost = 768 + path.as_os_str().len() + project.path.as_os_str().len();
-        if self.outputs.len() >= MAX_OUTPUTS || self.cost + cost > BUDGET {
+        if self.outputs.len() >= MAX_OUTPUTS || self.cost + cost > BUDGET - LIVE_EVIDENCE {
             self.truncated = true;
             self.partial = true;
             project.incomplete.store(true, Ordering::Relaxed);

@@ -72,7 +72,7 @@ it("sorts signed changes with unmatched worktrees last and hides incomplete comp
       {
         path: "/c/site",
         checkout: true,
-        builds: null,
+        builds: 0,
         dependencies: 1000000000,
         previous_bytes: null,
         complete: false,
@@ -104,7 +104,13 @@ it("sorts signed changes with unmatched worktrees last and hides incomplete comp
   expect(values()).toEqual([
     ["site/b/site", "3.0 GB", "0 B", "3.0 GB", "+2.0 GB"],
     ["site/a/site", "5.0 GB", "0 B", "5.0 GB", "−1.0 GB"],
-    ["site/c/sitePartial measurement", "—", "1.0 GB", "—", "Can’t compare"],
+    [
+      "site/c/sitePartial measurement",
+      "—",
+      "≥ 1.0 GB",
+      "≥ 1.0 GB",
+      "Can’t compare",
+    ],
   ]);
   expect(screen.getByText(/Shared hard links excluded/)).toBeVisible();
   await user.click(screen.getByRole("radio", { name: "Contents" }));
@@ -119,6 +125,12 @@ it("sorts signed changes with unmatched worktrees last and hides incomplete comp
   expect(values()).toEqual([
     ["site/a/site", "5.0 GB", "0 B", "5.0 GB", "Can’t compare"],
     ["site/b/site", "3.0 GB", "0 B", "3.0 GB", "Can’t compare"],
-    ["site/c/sitePartial measurement", "—", "1.0 GB", "—", "Can’t compare"],
+    [
+      "site/c/sitePartial measurement",
+      "—",
+      "≥ 1.0 GB",
+      "≥ 1.0 GB",
+      "Can’t compare",
+    ],
   ]);
 });

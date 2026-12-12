@@ -465,6 +465,9 @@ describe("Disk space", () => {
         within(contents()).getByRole("columnheader", { name: "Name" })
       ).toHaveAttribute("aria-sort", "ascending");
       expect(screen.getByText(/This folder.*down/)).toBeVisible();
+      await r.user.click(row(/^riley, /));
+      await screen.findByRole("heading", { name: "In riley" });
+      expect(await screen.findByText(/This folder.*unchanged/)).toBeVisible();
     }
   );
 

@@ -24,7 +24,7 @@ import {
 } from "../_hooks/use-space-report";
 import { useTableDestination } from "../_hooks/use-table-destination";
 import { canOpen } from "../_lib/space";
-import { FolderChange } from "./folder-change";
+import { ActiveFolderChange } from "./folder-change";
 import { SpaceMap } from "./space-map";
 import { TableCard, TableMessages, VolumeTables } from "./space-report-tables";
 import { SpaceProgress, SpaceSummary } from "./space-summary";
@@ -275,7 +275,14 @@ function ReportOverview({
           Folder no longer shown. Returned to {data.folder.name}.
         </InlineMessage>
       )}
-      {data && nav.location && <FolderChange location={nav.location} />}
+      {data && report && !status && (
+        <ActiveFolderChange
+          report={report.id}
+          node={nav.folder}
+          parts={path.slice(1).map((c) => c.name)}
+          restored={nav.location}
+        />
+      )}
       {subtree.isError ? (
         <InlineMessage tone="status">
           Couldn't load this folder. Scan again to refresh the report.

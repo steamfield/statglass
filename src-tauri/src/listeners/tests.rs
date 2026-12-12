@@ -90,3 +90,27 @@ fn reads_current_user_listener_on_demand() {
     );
     assert!(snap.rows.iter().all(|r| r.port == endpoint.port()));
 }
+
+#[test]
+fn proxy_cannot_reuse_a_listener_action_for_a_new_container() {
+    let publication = ListenerPublication {
+        engine: "local".into(),
+        id: "one".into(),
+        name: "db".into(),
+        private_port: 5432,
+    };
+    let original = ListenerRow {
+        process: "com.docker.backend".into(),
+        publication: Some(publication.clone()),
+        ..row(2, "127.0.0.1")
+    };
+    let mut latest = original.clone();
+    assert!(original.same_owner(&latest));
+    latest.publication = Some(ListenerPublication {
+        id: "two".into(),
+        ..publication
+    });
+    assert!(!original.same_owner(&latest));
+    latest.publication = None;
+    assert!(!original.same_owner(&latest));
+}

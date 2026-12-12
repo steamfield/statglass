@@ -186,7 +186,10 @@ function LocationRow({
 }) {
   const [open, setOpen] = useState(false);
   const units = useUnits().bytes;
-  const size = (bytes: number | null) => formatBytes(bytes, { units });
+  const size = (bytes: number | null) => {
+    if (row.complete || bytes === null) return formatBytes(bytes, { units });
+    return bytes > 0 ? `≥ ${formatBytes(bytes, { units })}` : "—";
+  };
   const Icon = open ? ChevronDown : ChevronRight;
   const name = row.checkout
     ? row.path.split("/").at(-1) || row.path

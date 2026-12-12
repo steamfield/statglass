@@ -151,25 +151,49 @@ impl ListenerRow {
     fn same_owner(&self, other: &Self) -> bool {
         self.pid == other.pid
             && self.start_time_us == other.start_time_us
+            && self.process == other.process
             && self.port == other.port
             && self.binding == other.binding
+            && self.publication == other.publication
     }
 }
 
 impl ListenerSnapshot {
+    fn owners(&self) -> std::collections::HashMap<u16, std::collections::HashSet<(i32, i64)>> {
+        let mut owners = std::collections::HashMap::new();
+        for r in &self.rows {
+            owners
+                .entry(r.port)
+                .or_insert_with(std::collections::HashSet::new)
+                .insert((r.pid, r.start_time_us));
+        }
+        owners
+    }
+
     async fn publications(&mut self, state: &AppState) {
-        if !self.rows.iter().any(|r| {
-            matches!(
-                r.process.as_str(),
-                "com.docker.backend" | "com.docker.back" | "OrbStack" | "OrbStack Helper" | "orb"
-            )
-        }) {
+        if self.truncated
+            || self.unreadable != 0
+            || !self.rows.iter().any(|r| {
+                matches!(
+                    r.process.as_str(),
+                    "com.docker.backend"
+                        | "com.docker.back"
+                        | "OrbStack"
+                        | "OrbStack Helper"
+                        | "orb"
+                )
+            })
+        {
             return;
         }
         let Some(inventory) = state.docker.listener_ports().await else {
             return;
         };
+        let owners = self.owners();
         for row in &mut self.rows {
+            if owners[&row.port].len() != 1 {
+                continue;
+            }
             let Some(socket) = row.socket() else { continue };
             if let Some((engine, id, name, private_port)) =
                 inventory.resolve(&row.process, socket.ip(), row.port)
@@ -190,13 +214,7 @@ fn mark_actions(data: &mut ListenerSnapshot) {
     if data.truncated || data.unreadable != 0 {
         return;
     }
-    let mut owners = std::collections::HashMap::new();
-    for r in &data.rows {
-        owners
-            .entry(r.port)
-            .or_insert_with(std::collections::HashSet::new)
-            .insert((r.pid, r.start_time_us));
-    }
+    let owners = data.owners();
     for r in &mut data.rows {
         r.actionable =
             owners[&r.port].len() == 1 && r.socket().is_some_and(|s| s.ip().is_loopback());
@@ -252,9 +270,7 @@ pub async fn listener_action(
     let original = state.listeners.get(snapshot, row)?;
     let port = original.port;
     let mut latest = spawn_blocking(move || collect(Some(port), snapshot)).await??;
-    if matches!(action, ListenerAction::Container) {
-        latest.publications(&state).await;
-    }
+    latest.publications(&state).await;
     guard(&state, &window, host)?;
     state.listeners.get(snapshot, row)?;
     let fresh = latest
@@ -263,7 +279,7 @@ pub async fn listener_action(
         .find(|r| r.same_owner(&original))
         .ok_or_else(changed)?;
     if matches!(action, ListenerAction::Container) {
-        if original.publication.is_none() || fresh.publication != original.publication {
+        if original.publication.is_none() {
             return Err(changed());
         }
         return Ok(String::new());

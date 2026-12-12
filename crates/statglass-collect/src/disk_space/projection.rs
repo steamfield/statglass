@@ -62,17 +62,20 @@ impl Scan {
         let mut tree = self.walk.tree.lock_ok();
         let mut directories = BTreeMap::new();
         let evidence = std::mem::take(&mut tree.evidence);
+        index.truncated |= tree.evidence_overflow;
         let invalid = evidence.get(&0).map(|p| p.0) != Some(root) || tree.truncated;
         index.partial |= invalid;
         let comparable = !invalid && !index.truncated && index.outputs.iter().all(Output::complete);
+        let mut live_bytes = evidence.len() * 128;
         for (id, (identity, linked)) in evidence {
+            live_bytes -= 128;
             if linked || !comparable {
                 continue;
             }
             if let (Some(parts), Some(node)) = (tree.rel_path(id), tree.get(id)) {
                 let path: PathBuf = parts.iter().collect();
                 index.cost += 256 + path.capacity();
-                if index.cost > BUDGET {
+                if index.cost + live_bytes > BUDGET {
                     index.truncated = true;
                     index.partial = true;
                     directories.clear();

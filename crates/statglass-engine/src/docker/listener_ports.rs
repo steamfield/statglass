@@ -42,14 +42,16 @@ impl DockerHandle {
 }
 
 fn unique(ports: &[PublishedPort], address: IpAddr, port: u16) -> Option<&PublishedPort> {
+    let first = ports
+        .iter()
+        .find(|p| p.host == port && p.address == address)?;
     let mut candidates = ports.iter().filter(|p| {
         p.host == port
             && (p.address == address || p.address.is_unspecified() || address.is_unspecified())
     });
-    let first = candidates.next()?;
-    (first.address == address
-        && candidates.all(|p| p.container == first.container && p.private == first.private))
-    .then_some(first)
+    candidates
+        .all(|p| p.container == first.container && p.private == first.private)
+        .then_some(first)
 }
 
 impl PortInventory {
@@ -97,5 +99,19 @@ mod tests {
             private: 5432,
         });
         assert_eq!(unique(&ports, ip, 15432), None);
+    }
+
+    #[test]
+    fn dual_stack_bind_order_does_not_matter() {
+        let ip = "0.0.0.0".parse().unwrap();
+        let mut ports = [ip, "::".parse().unwrap()].map(|address| PublishedPort {
+            container: "one".into(),
+            address,
+            host: 3000,
+            private: 80,
+        });
+        assert_eq!(unique(&ports, ip, 3000), Some(&ports[0]));
+        ports.reverse();
+        assert_eq!(unique(&ports, ip, 3000), Some(&ports[1]));
     }
 }
