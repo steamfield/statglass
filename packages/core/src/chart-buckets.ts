@@ -13,6 +13,12 @@ export const MAX_CHART_POINTS = 1200;
 /** Bars across a mirrored chart: one per sample up to this, then wider buckets. */
 export const MIRROR_MAX_BARS = 120;
 
+function requireDuration(name: string, ms: number): void {
+  if (!Number.isFinite(ms) || ms <= 0) {
+    throw new RangeError(`${name} must be a positive finite number`);
+  }
+}
+
 /**
  * The narrowest bucket, a whole multiple of `intervalMs`, that keeps
  * `windowMs` within `cap` points. A window that fits returns `intervalMs`.
@@ -20,11 +26,16 @@ export const MIRROR_MAX_BARS = 120;
  * @throws {RangeError} When `windowMs` or `intervalMs` is not a positive finite number, or `cap` is below 1.
  */
 export function plainBucketMs(
-  _windowMs: number,
-  _intervalMs: number,
-  _cap: number = MAX_CHART_POINTS
+  windowMs: number,
+  intervalMs: number,
+  cap: number = MAX_CHART_POINTS
 ): number {
-  throw new Error("not implemented");
+  requireDuration("windowMs", windowMs);
+  requireDuration("intervalMs", intervalMs);
+  if (!Number.isFinite(cap) || cap < 1) {
+    throw new RangeError("cap must be a finite number of at least 1");
+  }
+  return Math.max(1, Math.ceil(windowMs / intervalMs / cap)) * intervalMs;
 }
 
 /**
@@ -34,14 +45,27 @@ export function plainBucketMs(
  * @throws {RangeError} When `windowMs` or `intervalMs` is not a positive finite number, or `maxBars` is below 1.
  */
 export function mirrorBucketMs(
-  _windowMs: number,
-  _intervalMs: number,
-  _maxBars: number = MIRROR_MAX_BARS
+  windowMs: number,
+  intervalMs: number,
+  maxBars: number = MIRROR_MAX_BARS
 ): number {
-  throw new Error("not implemented");
+  requireDuration("windowMs", windowMs);
+  requireDuration("intervalMs", intervalMs);
+  if (!Number.isFinite(maxBars) || maxBars < 1) {
+    throw new RangeError("maxBars must be a finite number of at least 1");
+  }
+  const samples = Math.max(1, Math.round(windowMs / intervalMs));
+  const per = Math.max(1, Math.ceil(samples / maxBars));
+  return per * intervalMs;
 }
 
-/** Buckets of `bucketMs` that cover `windowMs`, at least one. */
-export function bucketCount(_windowMs: number, _bucketMs: number): number {
-  throw new Error("not implemented");
+/**
+ * Buckets of `bucketMs` that cover `windowMs`, at least one.
+ *
+ * @throws {RangeError} When `windowMs` or `bucketMs` is not a positive finite number.
+ */
+export function bucketCount(windowMs: number, bucketMs: number): number {
+  requireDuration("windowMs", windowMs);
+  requireDuration("bucketMs", bucketMs);
+  return Math.max(1, Math.round(windowMs / bucketMs));
 }
