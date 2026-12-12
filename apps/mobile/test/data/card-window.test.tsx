@@ -33,7 +33,8 @@ test("looks up older midpoints on the history grid and preserves missing and zer
       tEndMs: 80,
       firstRingMs: 60,
     })
-  ).toEqual([12, 12, null, null, 0, null, 22, 23]);
+    // The bucket [50, 60) ends on the first ring row, so it holds no ring sample and reads history.
+  ).toEqual([12, 12, null, null, 0, 0, 22, 23]);
 });
 
 test("a card bucket straddling the seam keeps the ring's value and ignores stored overlap", () => {

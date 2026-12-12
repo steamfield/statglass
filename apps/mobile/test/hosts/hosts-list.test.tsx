@@ -15,7 +15,13 @@ import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 import { mockAppState } from "@test/helpers/mock-app-state";
 import { renderWithProviders } from "@test/render";
 import { FakeNative, ok as nativeOk } from "@test/transport/fake-native";
-import { ExpoRoot, router, Stack, useLocalSearchParams } from "expo-router";
+import {
+  ExpoRoot,
+  type Href,
+  router,
+  Stack,
+  useLocalSearchParams,
+} from "expo-router";
 import {
   act,
   fireEvent,
@@ -906,7 +912,7 @@ const pagerRoutes = getMockContext({
   "settings/index": () => <Text variant="title">Settings screen</Text>,
 });
 
-test.each([
+test.each<[string, Href]>([
   ["a module page", `/${MOCK_HOST_ID}/cpu`],
   ["the host pager", `/${MOCK_HOST_ID}`],
 ])(
