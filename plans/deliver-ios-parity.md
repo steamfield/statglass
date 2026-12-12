@@ -320,5 +320,6 @@ Depends on: phase 3, phase 6
 - 2026-12-12: phase 4 scaffold (06f22170) carries D-164 and D-165.
 - 2026-12-12: phases 2, 3 and 4 started together from 03ab3f30, eight lanes (owner's raised cap). Lane 3c may also update `src/app/routes/dashboard/hosts/_components/host-card-layout.test.tsx` (asserted the fixed "last 10 minutes").
 - 2026-12-12: row contract extended at lane 3b's question: `RowCharts` keeps today's `latest`, `pending`, `stale`, `paused`, `error`, `summaryError` beside `cpu`; lane 3a owns `apps/mobile/src/hosts/row-model.ts` and makes `useHostVitals` refetch every 10 s while enabled, because load, pressure and disk come only from vitals and Rust sends status on transitions only.
+- 2026-12-12: lane 4d may also change `src-tauri/src/remote/server.rs` (pass the units source to pairing initialize), `crates/statglass-mobile/src/pairing/tests.rs`, the phone settings test, and create `apps/mobile/test/pairing/units.test.tsx`.
 
 ## Follow-ups
