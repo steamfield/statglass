@@ -463,8 +463,9 @@ export function hostStatusSummary(
       tone: "live",
       kind: null,
     };
+  // The Mac's Hosts card words for automatic connections being off.
   if (status.state === "disabled")
-    return { label: "Disabled", tone: "muted", kind: null };
+    return { label: "Connection off", tone: "muted", kind: null };
   const parked = parkedSummary(status);
   if (parked) return parked;
 
