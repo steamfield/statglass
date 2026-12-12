@@ -8,6 +8,7 @@ import {
   layoutChart,
   MODULE_TEST_NOW as now,
   openModule,
+  selectMoreRange,
   setModuleClock,
 } from "@test/helpers/module-screen";
 import { act, screen } from "@testing-library/react-native";
@@ -228,7 +229,11 @@ test("Memory tells the reader when the host is too old to answer history", async
     kind: "remote_unsupported",
     message: "No history feature",
   });
-  await openMemory(transport);
+  // The notice shows only on the history source; the 15-minute ring hides it.
+  await openModule(transport, "memory");
+  await screen.findByRole("tab", { name: "More, History range" });
+  await selectMoreRange("Last 7 days");
+  await layoutChart();
   expect(
     await screen.findByText(/^Update StatGlass on .+ to see history$/)
   ).toBeOnTheScreen();

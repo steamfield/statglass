@@ -11,22 +11,32 @@ import type {
   SeriesHistoryStats,
 } from "@core/generated/types";
 import { currentLayout, keysOf } from "@core/live-selectors";
-import { MEMORY_PRESSURE_HERO, memoryUsedHero } from "@core/module-hero";
+import {
+  type HeroChartSpec,
+  MEMORY_PRESSURE_HERO,
+  memoryUsedHero,
+} from "@core/module-hero";
 import { FULL_TABLE } from "@core/process-interest";
 import { DAY_MS } from "@core/time-grid";
+import type { ComponentProps } from "react";
 import type { ModuleRead } from "@/data/history";
 import {
   remoteStatusLine,
   useHostLive,
   useHostLiveSubscription,
 } from "@/data/live";
-import { type ModuleSeries, useModuleSeries } from "@/data/module-series";
-import { HistoryNotice } from "@/module/history-notice";
+import {
+  type ModuleSeries,
+  type SeriesView,
+  useModuleSeries,
+  useSeriesView,
+} from "@/data/module-series";
 import { LiveProcessTable } from "@/module/live-process-table";
 import { ModuleChart } from "@/module/module-chart";
 import { ModuleFrame } from "@/module/module-frame";
 import { ModuleNotice } from "@/module/module-notice";
 import type { ModulePageProps } from "@/module/pages/index";
+import { SeriesChart } from "@/module/series-chart";
 import { useModulePage } from "@/module/use-module-page";
 import { Card } from "@/ui/card";
 import { Text } from "@/ui/text";
@@ -141,7 +151,7 @@ function MemoryCharts({
   nowMs: number;
   onWidth(width: number): void;
 }) {
-  const { data: page, grid, displayedRange, events } = history;
+  const { data: page } = history;
   const pressureReported = usePressureReported(host);
   const pressure =
     pressureReported ??
@@ -149,26 +159,17 @@ function MemoryCharts({
   const plot = pressure
     ? MEMORY_PRESSURE_HERO
     : memoryUsedHero(total ?? 0, formatBytes);
-  const series = plot.lines(grid?.values ?? {}).map((line) => ({
-    ...line,
-    label: MEMORY_LABELS[line.key] ?? line.key,
-    readings: grid?.values[line.key],
-  }));
-  const hasSamples = series.some(({ values }) =>
-    values.some((value) => value !== null)
-  );
-  const swap = grid?.values["mem.swap_used"] ?? [];
-  const hasSwapSamples = swap.some((value) => value !== null);
-  const chart = {
-    gaps: page?.gaps ?? NO_GAPS,
-    range: displayedRange,
-    nowMs: Math.max(nowMs, displayedRange.toMs),
-    grid,
-    clockOffsetMs,
-    loading: history.source === "history" && history.isPending,
-    module: "memory",
-    accent: "mem",
-  } as const;
+  const chartProps = (view: SeriesView) =>
+    ({
+      gaps: page?.gaps ?? NO_GAPS,
+      range: view.displayedRange,
+      nowMs: Math.max(nowMs, view.displayedRange.toMs),
+      grid: view.grid,
+      clockOffsetMs,
+      loading: view.loading,
+      module: "memory",
+      accent: "mem",
+    }) as const;
   return (
     <>
       <Card
@@ -179,19 +180,23 @@ function MemoryCharts({
         <Text variant="cardTitle" accessibilityRole="header">
           {pressure ? "Pressure" : "Used and cached memory"}
         </Text>
-        <ModuleChart
-          {...chart}
-          series={hasSamples ? series : []}
-          ceiling={pressure ? 100 : total || { min: 1 }}
-          format={pressure ? formatPercent : formatBytes}
-          events={events ?? NO_EVENTS}
-          height={USED_CHART_HEIGHT}
-          label={plot.subject}
-        />
-        <HistoryNotice
-          query={history}
+        <SeriesChart
+          series={history}
           hostName={hostName}
-          hasSamples={hasSamples}
+          render={(view) => {
+            const series = usedLines(plot, view.grid);
+            return (
+              <ModuleChart
+                {...chartProps(view)}
+                series={hasMeasuredPoint(series) ? series : []}
+                ceiling={pressure ? 100 : total || { min: 1 }}
+                format={pressure ? formatPercent : formatBytes}
+                events={history.events ?? NO_EVENTS}
+                height={USED_CHART_HEIGHT}
+                label={plot.subject}
+              />
+            );
+          }}
         />
       </Card>
       <Card className="gap-2">
@@ -199,23 +204,70 @@ function MemoryCharts({
           Swap
         </Text>
         <SwapStats host={host} live={live} />
-        <ModuleChart
-          {...chart}
-          series={
-            hasSwapSamples
-              ? [{ key: "mem.swap_used", label: "Used", step: 1, values: swap }]
-              : []
-          }
-          ceiling={{ min: 100e6 }}
-          format={formatBytes}
-          events={NO_EVENTS}
-          height={SWAP_CHART_HEIGHT}
-          label="Swap used"
-        />
-        {history.isSuccess && !hasSwapSamples && (
-          <ModuleNotice message="No swap samples in this range" />
-        )}
+        <SwapChart series={history} chartProps={chartProps} />
       </Card>
+    </>
+  );
+}
+
+type ChartCommon = Pick<
+  ComponentProps<typeof ModuleChart>,
+  | "gaps"
+  | "range"
+  | "nowMs"
+  | "grid"
+  | "clockOffsetMs"
+  | "loading"
+  | "module"
+  | "accent"
+>;
+
+function usedLines(
+  plot: Pick<HeroChartSpec, "lines">,
+  grid: SeriesView["grid"]
+) {
+  return plot.lines(grid?.values ?? {}).map((line) => ({
+    ...line,
+    label: MEMORY_LABELS[line.key] ?? line.key,
+    readings: grid?.values[line.key],
+  }));
+}
+
+function hasMeasuredPoint(
+  series: readonly { values: readonly (number | null)[] }[]
+) {
+  return series.some(({ values }) => values.some((value) => value !== null));
+}
+
+/** The swap chart; reads its own points so the history notice stays with the used chart. */
+function SwapChart({
+  series,
+  chartProps,
+}: {
+  series: ModuleSeries;
+  chartProps: (view: SeriesView) => ChartCommon;
+}) {
+  const view = useSeriesView(series);
+  const swap = view.grid?.values["mem.swap_used"] ?? [];
+  const hasSwapSamples = swap.some((value) => value !== null);
+  return (
+    <>
+      <ModuleChart
+        {...chartProps(view)}
+        series={
+          hasSwapSamples
+            ? [{ key: "mem.swap_used", label: "Used", step: 1, values: swap }]
+            : []
+        }
+        ceiling={{ min: 100e6 }}
+        format={formatBytes}
+        events={NO_EVENTS}
+        height={SWAP_CHART_HEIGHT}
+        label="Swap used"
+      />
+      {series.isSuccess && !hasSwapSamples && (
+        <ModuleNotice message="No swap samples in this range" />
+      )}
     </>
   );
 }

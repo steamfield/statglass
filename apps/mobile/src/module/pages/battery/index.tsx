@@ -21,10 +21,12 @@ import { ModuleNotice } from "@/module/module-notice";
 import type { ModulePageProps } from "@/module/pages/index";
 import { RingCard, RingCards } from "@/module/rings/ring-cards";
 import { useWattRingCeiling } from "@/module/rings/watt-ring-ceiling";
+import { SeriesChart } from "@/module/series-chart";
 import { useModulePage } from "@/module/use-module-page";
 import {
   BatteryDayCard,
   batteryTimeField,
+  ChargeChart,
   useBatteryReadings,
 } from "./battery-day";
 
@@ -173,15 +175,25 @@ export function BatteryPage({ host, remote }: ModulePageProps) {
               <>
                 <BatteryRings readings={readings} ceiling={ceiling} />
                 <BatteryDayCard
-                  hostName={record?.display_name}
-                  history={history}
+                  chart={
+                    <SeriesChart
+                      series={history}
+                      hostName={record?.display_name}
+                      render={(view) => (
+                        <ChargeChart
+                          view={view}
+                          gaps={history.data?.gaps ?? []}
+                          requestedTo={range.toMs}
+                          clockOffset={range.offsetMs}
+                          events={events}
+                          formatEvent={formatEvent}
+                        />
+                      )}
+                    />
+                  }
                   onWidth={setWidth}
                   units={units}
                   readings={readings}
-                  clockOffset={range.offsetMs}
-                  requestedTo={range.toMs}
-                  events={events}
-                  formatEvent={formatEvent}
                 />
               </>
             )}

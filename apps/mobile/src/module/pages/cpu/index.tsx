@@ -11,12 +11,12 @@ import type { ModuleRead } from "@/data/history";
 import { useHosts } from "@/data/hosts-list";
 import { remoteStatusLine } from "@/data/live";
 import { useModuleSeries } from "@/data/module-series";
-import { HistoryNotice } from "@/module/history-notice";
 import { LiveProcessTable } from "@/module/live-process-table";
 import { ModuleChart } from "@/module/module-chart";
 import { ModuleFrame } from "@/module/module-frame";
 import { ModuleNotice } from "@/module/module-notice";
 import type { ModulePageProps } from "@/module/pages/index";
+import { SeriesChart, type SeriesView } from "@/module/series-chart";
 import { useModulePage } from "@/module/use-module-page";
 import { Card } from "@/ui/card";
 import { CoreLoad } from "./core-load";
@@ -30,6 +30,13 @@ const CPU_READ: ModuleRead = {
   selection: CPU_HERO.keys.map((metric) => ({ metric, labels: [] })),
   gridKeys: CPU_HERO.keys,
 };
+
+function cpuLines(grid: SeriesView["grid"]) {
+  return CPU_HERO.lines(grid?.values ?? {}).map((line) => ({
+    ...line,
+    label: line.key === "cpu.total" ? "Total" : "System",
+  }));
+}
 
 function cpuSubtitle(info: HostInfo) {
   const { performance, efficiency, total } = coreCounts(info);
@@ -63,18 +70,7 @@ export function CpuPage({ host, remote }: ModulePageProps) {
   const liveIssue =
     !live && connection.label !== "Connecting" ? connection.label : null;
   const history = useModuleSeries(host, CPU_READ, range, width, connected);
-  const { data, displayedRange, grid, events } = history;
-  const series = useMemo(
-    () =>
-      CPU_HERO.lines(grid?.values ?? {}).map((line) => ({
-        ...line,
-        label: line.key === "cpu.total" ? "Total" : "System",
-      })),
-    [grid]
-  );
-  const hasSamples = series.some(({ values }) =>
-    values.some((value) => value !== null)
-  );
+  const { data, events } = history;
   return (
     <ModuleFrame
       title="CPU"
@@ -93,28 +89,28 @@ export function CpuPage({ host, remote }: ModulePageProps) {
             testID="history-plot-layout"
             onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
           >
-            <ModuleChart
-              key={windowMs}
-              series={series}
-              gaps={data?.gaps ?? []}
-              ceiling={100}
-              format={formatPercent}
-              range={displayedRange}
-              nowMs={Math.max(displayedRange.toMs, range.toMs)}
-              events={events ?? []}
-              clockOffsetMs={range.offsetMs}
-              height={CPU_CHART_HEIGHT}
-              accent="cpu"
-              module="cpu"
-              label="CPU history"
-              grid={grid}
-              // Ring points draw while the history read for stats and events is pending.
-              loading={history.source === "history" && history.isPending}
-            />
-            <HistoryNotice
-              query={history}
+            <SeriesChart
+              series={history}
               hostName={record?.display_name}
-              hasSamples={hasSamples}
+              render={({ grid, displayedRange, loading }) => (
+                <ModuleChart
+                  key={windowMs}
+                  series={cpuLines(grid)}
+                  gaps={data?.gaps ?? []}
+                  ceiling={100}
+                  format={formatPercent}
+                  range={displayedRange}
+                  nowMs={Math.max(displayedRange.toMs, range.toMs)}
+                  events={events ?? []}
+                  clockOffsetMs={range.offsetMs}
+                  height={CPU_CHART_HEIGHT}
+                  accent="cpu"
+                  module="cpu"
+                  label="CPU history"
+                  grid={grid}
+                  loading={loading}
+                />
+              )}
             />
           </Card>
           {clusters.length > 0 ? (
