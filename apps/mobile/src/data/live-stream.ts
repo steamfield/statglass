@@ -179,7 +179,8 @@ export function useNetworkBars(
     host,
     NETWORK_KEYS,
     windowMs,
-    compact ? NETWORK_SLOTS : "mirror"
+    compact ? NETWORK_SLOTS : "mirror",
+    true
   );
   const upMax = useNiceCeiling(up, edgeMs ?? tEndMs, 100_000, {
     intervalMs,

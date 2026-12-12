@@ -232,6 +232,60 @@ describe("Live-versus-history note", () => {
   });
 });
 
+describe("Live-versus-history note by connection", () => {
+  async function pushCompactFrame(transport: MockTransport) {
+    await waitForLiveSubscriber(transport);
+    await act(() => {
+      transport.push({
+        kind: "layout",
+        layout_no: LAYOUT,
+        series: [{ metric: "cpu.total", labels: [] }],
+        kinds: ["gauge"],
+      });
+      transport.push({
+        kind: "frame",
+        ts_ms: EDGE + SECOND,
+        layout_no: LAYOUT,
+        timeline: 0,
+        values: [null],
+        held: [28],
+      });
+    });
+  }
+
+  test("a 24 hour chart shows the note", async () => {
+    const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+    await openModule(transport, "cpu");
+    await layoutChart();
+    await selectMoreRange("Last 1 day");
+    expect(await screen.findByText(HISTORY_RANGE_NOTE)).toBeOnTheScreen();
+  });
+
+  test("a compact-demand host at 15m drops the note once its live frames go stale", async () => {
+    const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+    await openModule(transport, "cpu");
+    await layoutChart();
+    await pushCompactFrame(transport);
+    expect(await screen.findByText(HISTORY_RANGE_NOTE)).toBeOnTheScreen();
+
+    await act(() => jest.advanceTimersByTimeAsync(3500));
+    await waitFor(() =>
+      expect(screen.queryByText(HISTORY_RANGE_NOTE)).not.toBeOnTheScreen()
+    );
+  });
+
+  test("an offline host at 15m shows no note beside its connection notice", async () => {
+    const transport = createMockTransport({
+      scenarios: ["phone-errors"],
+      autoTick: false,
+      historyRows: 2,
+    });
+    await openModule(transport, "cpu", "phone-offline");
+    expect(await screen.findByText("Offline since 14:02")).toBeOnTheScreen();
+    expect(screen.queryByText(HISTORY_RANGE_NOTE)).not.toBeOnTheScreen();
+  });
+});
+
 describe("Power & Sensors embedded battery range and thermal time axis", () => {
   test("embedded battery chart follows the global range across 15m, 1h and 7d instead of 24h", async () => {
     const transport = createMockTransport({ autoTick: false, historyRows: 2 });
