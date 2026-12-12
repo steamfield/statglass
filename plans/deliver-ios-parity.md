@@ -341,6 +341,7 @@ Depends on: phase 2
 ### Phase 6: states, and the overlay on the chart
 
 Scaffold: ce9e5c27 (no new contracts: earlier phases' interfaces are merged)
+Tag: ios-parity-phase-6
 
 Demo: host cards show history and read-failure notices; scrub shows markers and bucket width; a module page on a new host draws 1 Hz back to the start of a 15 m window.
 Depends on: phase 4, phase 5
