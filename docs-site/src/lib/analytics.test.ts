@@ -8,6 +8,7 @@ import {
 } from "../../tests/helpers/posthog-pipeline";
 import { everythingOn } from "../../tests/helpers/posthog-remote-config";
 import type { humanGate as HumanGate } from "@steamfield/ui/human-gate";
+import { SITE } from "../config";
 import type * as AnalyticsModule from "./analytics";
 import type { Consent, ConsentStore } from "./analytics";
 import type { EventName } from "./events";
@@ -395,6 +396,52 @@ describe("the human gate", () => {
     window.dispatchEvent(new Event("pagehide"));
     window.dispatchEvent(new Event("beforeunload"));
     expect(pipeline.captured("$pageleave").length).toBeGreaterThan(0);
+  });
+});
+
+describe("site link tracking", () => {
+  it("sends only download_clicked for a marked DMG link", async () => {
+    const doc = document.implementation.createHTMLDocument();
+    doc.body.innerHTML = `<header><a href="${SITE.download}" data-track-install="header">Download</a></header>`;
+    const { watchAnalyticsClicks } = await import("./analytics-clicks");
+    await start({ consent: consentStore() });
+    watchAnalyticsClicks(doc);
+    clickOn(doc.querySelector("a")!);
+
+    expect(
+      pipeline.captured().filter(({ event }) => !event.startsWith("$"))
+    ).toEqual([
+      expect.objectContaining({
+        event: "download_clicked",
+        properties: expect.objectContaining({
+          from: "header",
+          site: "statglass",
+        }),
+      }),
+    ]);
+  });
+
+  it("holds GitHub intent until the human gate opens, then sends it cookieless with the site", async () => {
+    const doc = document.implementation.createHTMLDocument();
+    doc.body.innerHTML = `<section data-track-surface="hero"><a href="${SITE.repo}">Source</a></section>`;
+    const { watchAnalyticsClicks } = await import("./analytics-clicks");
+    gate.reset();
+    await start({ consent: consentStore() });
+    watchAnalyticsClicks(doc);
+    clickOn(doc.querySelector("a")!);
+
+    expect(pipeline.captured("outbound_clicked")).toEqual([]);
+    gate.markHuman();
+    const event = await vi.waitFor(() => pipeline.only("outbound_clicked"));
+    expect(event.properties).toMatchObject({
+      destination: "github",
+      target_repo: "steamfield/statglass",
+      product: "statglass",
+      surface: "hero",
+      link_kind: "source",
+      site: "statglass",
+      $cookieless_mode: true,
+    });
   });
 });
 

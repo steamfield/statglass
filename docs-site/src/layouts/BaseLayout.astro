@@ -148,8 +148,8 @@ const jsonLd = graph
       })();
     </script>
     <script>
-      import { initAnalytics, track } from "@/lib/analytics";
-      import { EVENTS } from "@/lib/events";
+      import { initAnalytics } from "@/lib/analytics";
+      import { watchAnalyticsClicks } from "@/lib/analytics-clicks";
       import {
         createConsentStore,
         mountConsentBanner,
@@ -168,6 +168,7 @@ const jsonLd = graph
           site: "statglass",
           consent,
         });
+        watchAnalyticsClicks(document);
         mountConsentBanner(consent, {
           message:
             "The StatGlass docs count visits and clicks with PostHog. Accept lets it set cookies so repeat visits count once, and turns on session recordings and heatmaps.",
@@ -187,15 +188,6 @@ const jsonLd = graph
               : `Copy failed. The ${subject} is selected; press Cmd+C or Ctrl+C.`,
         },
       });
-      for (const link of document.querySelectorAll<HTMLElement>(
-        "[data-track-install]"
-      )) {
-        link.addEventListener("click", () =>
-          track(EVENTS.downloadClicked, {
-            from: link.dataset.trackInstall ?? "",
-          })
-        );
-      }
       // The header's hairline appears once the page scrolls under it.
       const header = document.querySelector<HTMLElement>("[data-header]");
       const sentinel = document.querySelector("[data-header-sentinel]");

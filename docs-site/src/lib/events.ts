@@ -5,6 +5,7 @@
  */
 export const EVENTS = {
   downloadClicked: "download_clicked",
+  outboundClicked: "outbound_clicked",
   demoStarted: "demo_started",
   demoDashboardOpened: "demo_dashboard_opened",
 } as const;
