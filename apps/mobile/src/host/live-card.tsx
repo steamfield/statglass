@@ -1,3 +1,4 @@
+/** Connect host readings and chart windows to the card renderers. */
 import { formatPercent } from "@core/format";
 import type { HostId } from "@core/generated/types";
 import {
@@ -21,6 +22,7 @@ import { memo } from "react";
 import type { ViewProps } from "react-native";
 import { shallow } from "zustand/shallow";
 import { BatteryCard } from "@/cards/battery-card";
+import { AREA_HEIGHT } from "@/cards/card-stream";
 import { CpuCard } from "@/cards/cpu-card";
 import { GpuCard } from "@/cards/gpu-card";
 import { MemoryCard } from "@/cards/memory-card";
@@ -73,7 +75,8 @@ function Cpu({ host, ...chrome }: LiveProps) {
     seriesKey: "cpu.total",
     subject: "CPU",
     now: formatPercent(cpu.total),
-    height: 52,
+    height: AREA_HEIGHT,
+    compact: chrome.compact,
   });
   return <CpuPresentation {...chrome} cpu={cpu} stream={stream} />;
 }
@@ -119,7 +122,8 @@ function Gpu({ host, ...chrome }: LiveProps) {
     seriesKey: "gpu.util",
     subject: "GPU",
     now: formatPercent(gpu.util),
-    height: 40,
+    height: AREA_HEIGHT,
+    compact: chrome.compact,
     yMax: 100,
   });
   return <GpuPresentation {...chrome} gpu={gpu} stream={stream} />;
@@ -168,7 +172,7 @@ const NetworkPresentation = memo(function NetworkPresentation(
 
 function Network({ host, ...chrome }: LiveProps) {
   const network = useHostLive(host, selectNetwork, shallow);
-  const bars = useNetworkBars(host);
+  const bars = useNetworkBars(host, chrome.compact);
   return <NetworkPresentation {...chrome} bars={bars} network={network} />;
 }
 
@@ -185,6 +189,7 @@ function Battery({ host, ...chrome }: LiveProps) {
   return <BatteryCard {...props} />;
 }
 
+/** Render the selected host module at the requested density. */
 export const LiveCard = memo(function LiveCard({
   card,
   totalBytes,
