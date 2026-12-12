@@ -160,13 +160,25 @@ fn i32_at(buf: &[u8], at: usize) -> i32 {
 /// machine (800 processes, 680 sockets).
 pub(crate) fn listening_ports(pid: i32, fds: &mut Vec<libc::proc_fdinfo>, out: &mut Vec<u16>) {
     out.clear();
+    // Process rows intentionally project partial reads onto the ports we did see.
+    visit_ports(pid, fds, |port, _| out.push(port));
+    out.sort_unstable();
+    out.dedup();
+}
+
+/// Visits each listening descriptor. False means some descriptors were unreadable.
+pub(super) fn visit_ports(
+    pid: i32,
+    fds: &mut Vec<libc::proc_fdinfo>,
+    mut visit: impl FnMut(u16, &[u8; SOCKET_FDINFO_SIZE]),
+) -> bool {
     let entry = size_of::<libc::proc_fdinfo>();
     crate::calls::count(crate::calls::Api::Libproc);
     // SAFETY: a null buffer asks for the size the fd list needs.
     let need =
         unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, std::ptr::null_mut(), 0) };
     if need <= 0 {
-        return;
+        return false;
     }
     // Headroom for fds opened between the two calls.
     let cap = need as usize / entry + 16;
@@ -174,6 +186,9 @@ pub(crate) fn listening_ports(pid: i32, fds: &mut Vec<libc::proc_fdinfo>, out: &
     // SAFETY: an all-zero proc_fdinfo is valid (two integers).
     fds.resize(cap, unsafe { std::mem::zeroed() });
     crate::calls::count(crate::calls::Api::Libproc);
+    // Zero bytes can mean an empty descriptor table or an error.
+    // SAFETY: __error points to this thread’s errno.
+    unsafe { *libc::__error() = 0 };
     // SAFETY: `fds` holds `cap` entries, `cap * entry` writable bytes.
     let n = unsafe {
         libc::proc_pidinfo(
@@ -185,8 +200,9 @@ pub(crate) fn listening_ports(pid: i32, fds: &mut Vec<libc::proc_fdinfo>, out: &
         )
     };
     if n <= 0 {
-        return;
+        return n == 0 && std::io::Error::last_os_error().raw_os_error() == Some(0);
     }
+    let mut complete = (n as usize) < cap * entry && (n as usize).is_multiple_of(entry);
     let mut info = [0u8; SOCKET_FDINFO_SIZE];
     for fd in &fds[..(n as usize / entry).min(cap)] {
         if fd.proc_fdtype as c_int != libc::PROX_FDTYPE_SOCKET {
@@ -203,18 +219,21 @@ pub(crate) fn listening_ports(pid: i32, fds: &mut Vec<libc::proc_fdinfo>, out: &
                 SOCKET_FDINFO_SIZE as c_int,
             )
         };
-        if got as usize != SOCKET_FDINFO_SIZE
-            || i32_at(&info, SOI_KIND) != SOCKINFO_TCP
-            || i32_at(&info, TCP_STATE) != TSI_S_LISTEN
-        {
+        if got as usize != SOCKET_FDINFO_SIZE {
+            // A descriptor closed between calls no longer contributes a binding.
+            if got > 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::EBADF) {
+                complete = false;
+            }
+            continue;
+        }
+        if i32_at(&info, SOI_KIND) != SOCKINFO_TCP || i32_at(&info, TCP_STATE) != TSI_S_LISTEN {
             continue;
         }
         // The port is the low 16 bits, in network byte order.
         let port = u16::from_be((i32_at(&info, TCP_LPORT) as u32 & 0xffff) as u16);
-        out.push(port);
+        visit(port, &info);
     }
-    out.sort_unstable();
-    out.dedup();
+    complete
 }
 
 /// The process name: `pbi_name` (up to 32 bytes), falling back to `pbi_comm`. Borrowed
@@ -567,15 +586,26 @@ mod tests {
     }
 
     #[test]
-    fn reads_a_listening_port_of_its_own() {
+    fn ports_project_both_families_once_and_ignore_connected_sockets() {
         // sizeof and offsetof for `socket_fdinfo` came from a C program against the
         // macOS 27 SDK (792; soi_kind 256, insi_lport 268, tcpsi_state 344). A socket
         // this process listens on proves them.
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
+        let v6 = std::net::TcpListener::bind(("::1", port)).unwrap();
+        let duplicate = v6.try_clone().unwrap();
+        let client = std::net::TcpStream::connect(l.local_addr().unwrap()).unwrap();
         let (mut fds, mut out) = (Vec::new(), Vec::new());
         listening_ports(std::process::id() as i32, &mut fds, &mut out);
-        assert!(out.contains(&port), "{port} not in {out:?}");
+        assert_eq!(
+            out.iter()
+                .copied()
+                .filter(|&p| p == port)
+                .collect::<Vec<_>>(),
+            [port]
+        );
+        assert!(!out.contains(&client.local_addr().unwrap().port()));
+        drop(duplicate);
     }
 
     /// One row per process the step-0 identity probe saw on macOS 27 (scratchpad

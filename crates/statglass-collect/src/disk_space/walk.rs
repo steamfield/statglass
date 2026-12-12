@@ -8,6 +8,8 @@ use std::sync::{Condvar, Mutex};
 
 use statglass_schema::lock::LockExt;
 
+use super::Identity;
+use super::developer::{Context, Index};
 use super::tree::{FileEntry, NodeId, Tree};
 
 /// Largest files a report lists.
@@ -18,12 +20,16 @@ pub const UNREADABLE_PATHS: usize = 50;
 /// One folder's entries. Reused across listings to keep allocations down.
 #[derive(Default)]
 pub struct Listing {
-    pub dirs: Vec<Box<str>>,
+    pub dirs: Vec<(Box<str>, u64)>,
+    pub incomplete: bool,
+    has_links: bool,
+    pub(crate) identity: Option<Identity>,
     pub files: Vec<ListedFile>,
 }
 
 pub struct ListedFile {
     pub name: Box<str>,
+    pub regular: bool,
     /// Allocated bytes.
     pub bytes: u64,
     /// The inode, for a file with more than one hard link (counted once).
@@ -43,8 +49,11 @@ pub trait Lister: Send {
     fn list(&mut self, dir: &Path, dev: u64, out: &mut Listing) -> Result<(), ListError>;
 }
 
+type Child = (Box<str>, (PathBuf, Option<Context>));
+
 struct Job {
     id: NodeId,
+    context: Option<Context>,
     path: PathBuf,
 }
 
@@ -60,6 +69,7 @@ pub(crate) struct Walk {
     /// Root-relative paths not entered (privacy-protected locations).
     pub skip: HashSet<PathBuf>,
     pub tree: Mutex<Tree>,
+    pub index: Option<Mutex<Index>>,
     queue: Mutex<(Vec<Job>, usize)>,
     wake: Condvar,
     pub cancelled: AtomicBool,
@@ -80,6 +90,7 @@ impl Walk {
         skip: HashSet<PathBuf>,
         name: &str,
         min_bytes: u64,
+        local: Option<Identity>,
     ) -> Self {
         let (mut tree, root_id) = Tree::with_root(name);
         tree.min_bytes = min_bytes;
@@ -87,6 +98,7 @@ impl Walk {
             queue: Mutex::new((
                 vec![Job {
                     id: root_id,
+                    context: local.map(Context::root),
                     path: root.clone(),
                 }],
                 0,
@@ -95,6 +107,7 @@ impl Walk {
             dev,
             skip,
             tree: Mutex::new(tree),
+            index: local.map(|_| Mutex::default()),
             wake: Condvar::new(),
             cancelled: AtomicBool::new(false),
             items: AtomicU64::new(0),
@@ -152,6 +165,8 @@ impl Walk {
 
     fn visit(&self, lister: &mut dyn Lister, job: &Job, listing: &mut Listing) {
         listing.dirs.clear();
+        listing.identity = None;
+        listing.incomplete = false;
         listing.files.clear();
         self.current.lock_ok().clone_from(&job.path);
         match lister.list(&job.path, self.dev, listing) {
@@ -164,27 +179,67 @@ impl Walk {
                         u.1.push(self.rel(&job.path).to_path_buf());
                     }
                 }
+                if let (Some(index), Some(context)) = (&self.index, &job.context) {
+                    index.lock_ok().missing(context);
+                    self.tree.lock_ok().observe(job.id, None, true);
+                }
                 self.tree.lock_ok().finish_empty(job.id);
                 return;
             }
         }
-        let dirs: Vec<Box<str>> = listing
-            .dirs
-            .drain(..)
-            .filter(|d| !self.skip.contains(&self.rel(&job.path).join(&**d)))
-            .collect();
+        let children = self.children(job, listing);
         let files = self.count_files(&job.path, listing);
-        let paths: Vec<PathBuf> = dirs.iter().map(|d| job.path.join(&**d)).collect();
-        let ids = self.tree.lock_ok().record_listing(job.id, dirs, files);
+        let (dirs, jobs): (Vec<_>, Vec<_>) = children.into_iter().unzip();
+        let mut tree = self.tree.lock_ok();
+        if self.index.is_some() {
+            let verified = job
+                .context
+                .as_ref()
+                .is_some_and(|context| context.verifies(listing));
+            tree.observe(
+                job.id,
+                listing.identity,
+                listing.has_links || listing.incomplete || !verified,
+            );
+        }
+        let ids = tree.record_listing(job.id, dirs, files);
+        drop(tree);
         if !ids.is_empty() {
             let mut q = self.queue.lock_ok();
-            q.0.extend(
-                ids.into_iter()
-                    .zip(paths)
-                    .map(|(id, path)| Job { id, path }),
-            );
+            q.0.extend(ids.into_iter().zip(jobs).map(|(id, (path, context))| Job {
+                id,
+                path,
+                context,
+            }));
             self.wake.notify_all();
         }
+    }
+
+    fn children(&self, job: &Job, listing: &mut Listing) -> Vec<Child> {
+        let rel = self.rel(&job.path);
+        let mut dirs = std::mem::take(&mut listing.dirs);
+        let before = dirs.len();
+        dirs.retain(|(name, _)| !self.skip.contains(&rel.join(&**name)));
+        listing.incomplete |= before != dirs.len();
+        let contexts = job
+            .context
+            .as_ref()
+            .zip(self.index.as_ref())
+            .map(|(context, index)| {
+                listing.has_links = listing.files.iter().any(|file| file.linked.is_some());
+                context.classify(index, rel, listing, &dirs)
+            });
+        dirs.into_iter()
+            .enumerate()
+            .map(|(i, (name, _))| {
+                let path = job.path.join(&*name);
+                let context = contexts
+                    .as_ref()
+                    .and_then(|entries| entries.get(i))
+                    .cloned();
+                (name, (path, context))
+            })
+            .collect()
     }
 
     /// Hard links count once; tracks the largest files; returns entries for the tree.

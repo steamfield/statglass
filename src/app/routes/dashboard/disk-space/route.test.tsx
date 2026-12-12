@@ -427,6 +427,94 @@ describe("Disk space landing states", () => {
 
 describe("Disk space", () => {
   scanTest(
+    "restores the named folder and sort when its old ID names another folder",
+    async () => {
+      const r = setup();
+      await scanBoot(r);
+      await finish(r);
+      await r.user.click(row(/^Users, /));
+      await screen.findByRole("heading", { name: "In Users" });
+      await r.user.click(
+        within(contents()).getByRole("button", { name: "Name" })
+      );
+      act(() => row(/^riley, /).focus());
+      const read = r.transport.diskSpaceSubtree;
+      const locate = r.transport.diskSpaceLocate;
+      r.transport.diskSpaceLocate = async (host, report, parts, largest) => {
+        const result = await locate(host, report, parts, largest);
+        if (result.status === "ok" && parts.join("/") === "Users")
+          return {
+            status: "ok",
+            data: { ...result.data, node: 99999, previous_bytes: 240000000000 },
+          };
+        return result;
+      };
+      r.transport.diskSpaceSubtree = async (host, report, node) => {
+        const users = await locate(host, report, ["Users"], null);
+        if (users.status === "ok") {
+          if (node === 99999) return read(host, report, users.data.node);
+          if (node === users.data.node) return read(host, report, null);
+        }
+        return read(host, report, node);
+      };
+      await r.user.click(screen.getByRole("button", { name: "Scan again" }));
+      await screen.findByText(/Scanning · about/);
+      await finish(r);
+      await waitFor(() => expect(row(/^riley, /)).toHaveFocus());
+      expect(
+        within(contents()).getByRole("columnheader", { name: "Name" })
+      ).toHaveAttribute("aria-sort", "ascending");
+      expect(screen.getByText(/This folder.*down/)).toBeVisible();
+      await r.user.click(row(/^riley, /));
+      await screen.findByRole("heading", { name: "In riley" });
+      expect(await screen.findByText(/This folder.*unchanged/)).toBeVisible();
+    }
+  );
+
+  scanTest(
+    "returns to the nearest retained folder without claiming deletion",
+    async () => {
+      const r = setup();
+      await scanBoot(r);
+      await finish(r);
+      await r.user.click(row(/^Users, /));
+      await r.user.click(await screen.findByRole("row", { name: /^riley, / }));
+      await screen.findByRole("heading", { name: "In riley" });
+      const locate = r.transport.diskSpaceLocate;
+      r.transport.diskSpaceLocate = async (host, id, parts, index) =>
+        locate(host, id, [...parts.slice(0, 1), "gone"], index);
+      await r.user.click(screen.getByRole("button", { name: "Scan again" }));
+      await screen.findByText(/Scanning · about/);
+      await finish(r);
+      expect(
+        await screen.findByText("Folder no longer shown. Returned to Users.")
+      ).toBeVisible();
+      expect(screen.getByRole("heading", { name: "In Users" })).toHaveFocus();
+      expect(screen.queryByText(/This folder ·/)).toBeNull();
+    }
+  );
+
+  scanTest("keeps independent navigation during a rescan", async () => {
+    const r = setup();
+    await scanBoot(r);
+    await finish(r);
+    await r.user.click(screen.getByRole("radio", { name: "Largest files" }));
+    await r.user.click(screen.getByRole("button", { name: "Scan again" }));
+    await screen.findByText(/Scanning · about/);
+    r.advance(MOCK_SCAN_MS - 100);
+    await r.user.click(
+      await screen.findByRole("row", { name: /^Users, .*folder$/ }, POLL)
+    );
+    await screen.findByRole("heading", { name: "In Users" });
+    await finish(r);
+    expect(screen.getByRole("radio", { name: "Contents" })).toBeChecked();
+    expect(
+      await screen.findByRole("heading", { name: "In Users" })
+    ).toBeVisible();
+  });
+});
+describe("Disk space report", () => {
+  scanTest(
     "fills the report in while scanning, then shows the finished breakdown",
     async () => {
       const r = setup();
@@ -548,11 +636,7 @@ describe("Disk space", () => {
           "/Users/riley/Projects/opendata/data/census.parquet"
         )
       );
-      expect(
-        screen.getByText(
-          "Copied /Users/riley/Projects/opendata/data/census.parquet"
-        )
-      ).toBeVisible();
+      expect(screen.getByText("Path copied")).toBeVisible();
     }
   );
 
@@ -582,6 +666,8 @@ describe("Disk space", () => {
     const r = setup();
     await scanBoot(r);
     await finish(r);
+    await r.user.click(screen.getByRole("radio", { name: "Developer files" }));
+    await screen.findByRole("table", { name: "Developer files" });
     await r.user.click(screen.getByRole("button", { name: "Scan again" }));
     await screen.findByText(/Scanning · about/);
     await r.user.click(screen.getByRole("button", { name: "Cancel" }));
@@ -591,6 +677,9 @@ describe("Disk space", () => {
       )
     ).toBeVisible();
     expect(screen.getByText("Used")).toBeVisible();
+    expect(
+      await screen.findByRole("table", { name: "Developer files" })
+    ).toBeVisible();
   });
 
   scanTest("says why a scan failed when its volume disconnects", async () => {

@@ -2,7 +2,8 @@
 
 Skill: deliver. Profile: deliver. On resume, re-read shared/lane-dag.md before anything else.
 plan_graph: /Users/riley/.claude/plugins/cache/claude-essentials/ce/6.0.0/shared/scripts/plan_graph.py
-Status: done (2026-11-23). Started: 2026-11-22. Timebox: none. Landing branch: deliver/process-tables (worktree /Users/riley/Projects/statglass-process-tables, cut from main bdf6ac94 plus cherry-picks of 9f3b206c app-group quit and a081b0d5 iOS RFC).
+Status: done (2026-11-23).
+Started: 2026-11-22. Timebox: none. Landing branch: deliver/process-tables (worktree /Users/riley/Projects/statglass-process-tables, cut from main bdf6ac94 plus cherry-picks of 9f3b206c app-group quit and a081b0d5 iOS RFC).
 Gate: `make rust-check && make architecture-check && cargo test -p statglass && make bindings-check && bun run check` (frontend part 61s). Filtered tests: `bun run test -- <path>` and `cargo test -p statglass <name filter>`. Typecheck: `bun run typecheck` and `cargo check -p statglass --all-targets`.
 Runner: plain commands. Rust commands in lane worktrees are prefixed with `CARGO_TARGET_DIR=/Users/riley/Projects/statglass-process-tables/target` so lanes share one build cache.
 Worktree setup: `git merge --ff-only deliver/process-tables && bun install --frozen-lockfile && make stub-dist`.
@@ -282,4 +283,4 @@ Test cases:
 - Final review (opus), twelve findings accepted. Builder fixes: (1) a usage group of one could name one process and quit another; (2) a recorded-table header click dropped the selection; (3) usage members read running from a frozen answer instead of the live batch; (4) one 'Not running' reason; (5) one Command-A rule everywhere (group quit targets plus visible members), Processes drops its every-process allTargets; (6) Network by app resets selection on a new range; (7) aria-expanded on group rows and arrow keys reach expandable rows with no targets; (9) D-137 corrections; (10) unused running parameter in quit_targets; (11) file-local exports. Orchestrator: (8) PROGRESS entry, (12) e2e-perf result.
 - Fix review: two defects fixed (no comparison against a held other-metric answer; a listed helper in a group of one stays reachable). Final gate on 28ff2afd green: 2410 frontend tests, 286 chromium e2e, e2e-perf 16 passed.
 - After the run, two user-reported bugs fixed: the recorded by-app card emptied and remounted at each 10 s edge of a long rolling window (a140fe50, held answer keyed on span), and the host menu opened over the logo with item-aligned placement (f70e6a99, popper). Gate green on f70e6a99: 2411 frontend tests, 287 chromium e2e; e2e-perf 16 passed on a140fe50.
-- Done. Merged to main locally, not pushed.
+- Done. The delivery and follow-up fixes are on `origin/main` (38e7fed1).

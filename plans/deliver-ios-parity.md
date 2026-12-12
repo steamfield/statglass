@@ -2,6 +2,7 @@
 
 Skill: deliver. Profile: deliver. On resume, re-read shared/lane-dag.md before anything else.
 plan_graph: /Users/riley/.claude/plugins/cache/claude-essentials/ce/6.3.0/shared/scripts/plan_graph.py
+Status: done (2026-12-12).
 Started: 2026-12-12. Timebox: none. Landing branch: deliver/ios-parity.
 Worktree: /Users/riley/Projects/statglass/.claude/worktrees/deliver-ios-parity
 Gate: `/private/tmp/claude-501/s/809468823404/scratchpad/gate.sh <worktree>` (about 10 min). It is `.claude/delegate.md`'s iPhone gate with `mobile-check` run step by step minus `expo install --check` and `expo-doctor`, which fail on main because Expo published newer patch versions (not this branch's doing). Filtered tests: `bun run test -- <path>` (desktop and core, Vitest), `bun run --cwd apps/mobile test -- <path>` (jest-expo, never `bun test`), `cargo test -p <crate> <filter>`. Typecheck: `bun run typecheck` and `bun run --cwd apps/mobile typecheck`.
@@ -473,3 +474,9 @@ Depends on: phase 3, phase 6
 - 2026-12-12: phase 6 review fixes merged (r6; lane 7a took the address line, battery notice and Network readout). Phase 7 merged (70564300); its first gate hit a `ps` timeout in agent-hooks-test while the iOS Rust build loaded the machine, so phase 7 was tagged only after the final gate. Final review in three areas (A: Rust/core/desktop plus src-tauri; B: phone data; C: phone UI). Blocks fixed: Network pin didn't freeze (fui), pairing units wiring untested (frust: `units_source` takes the settings owner), closed-bucket cache unguarded (fdata: bench on product code with a two-run regression check, cache unit test). Follow-ups fixed: remote-card units test, required units on card models, double bucketing on Memory/GPU, structured addresses, dead frame state, embedded battery range, one time axis, RowLatest, orphaned demand width, one owner for head stitch and grid shape, `perf-budget.json` mobile `_doc`. Phone section of perf-budget.json is new on this branch; two scenario numbers rose when they began timing product code (corrected baselines, no main threshold raised). Simulator check found "Disabled" vs the Mac's "Connection off"; fixed in `hostStatusSummary`. Final gate green on 3d171647 (3312 Vitest, 883 jest).
 
 ## Follow-ups
+
+- Check dark mode, large Dynamic Type and pairing with a real Mac on a physical iPhone.
+- Check whether the network rates wrap on narrow phones. The later memory bar adjustment
+  (`7fc4e055`) changed the memory row.
+- Demo hosts use 10 s history for the part of a 15 m chart older than the live ring.
+  The simulator also reported the existing RNScreens blurEffect warning.

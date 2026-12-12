@@ -220,6 +220,7 @@ pub fn hide_dashboard(window: &Window) {
     set_visible(&app, DASHBOARD, false);
     // A scan never runs in the backgrounded app; the report stays until the window goes.
     if let Some(state) = app.try_state::<AppState>() {
+        state.listeners.clear();
         state.disk_space.cancel();
     }
     let generation = bump(&app);

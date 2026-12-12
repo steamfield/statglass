@@ -133,3 +133,84 @@ test("a long folder name keeps its size visible in the narrow landing", async ({
   if (nameBox && sizeBox)
     expect(nameBox.x + nameBox.width).toBeLessThanOrEqual(sizeBox.x);
 });
+
+test("keyboard navigation returns to the sorted largest file at its scroll position", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 760, height: 820 });
+  await scanBoot(page);
+  await finish(page);
+  await page.getByRole("radio", { name: "Largest files" }).click();
+  const largest = page.getByRole("table", { name: "Largest files" });
+  await largest.getByRole("button", { name: "Name" }).click();
+  const trigger = largest.getByRole("button", {
+    name: "Actions for census.parquet",
+  });
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  const row = largest.getByRole("row").filter({ hasText: "census.parquet" });
+  const top = await row.evaluate((el) => el.getBoundingClientRect().top);
+  await page.keyboard.press("Enter");
+  const show = page.getByRole("menuitem", { name: "Show in Contents" });
+  await expect(show).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("row", { name: /^census.parquet,/ })
+  ).toBeFocused();
+  await expect(page.getByRole("heading", { name: "In data" })).toBeVisible();
+  const back = page.getByRole("button", { name: "Back to Largest files" });
+  await back.focus();
+  await page.keyboard.press("Enter");
+  await expect(row).toBeFocused();
+  await expect(
+    largest.getByRole("columnheader", { name: "Name" })
+  ).toHaveAttribute("aria-sort", "ascending");
+  expect(
+    await row.evaluate((el) => el.getBoundingClientRect().top)
+  ).toBeCloseTo(top, 0);
+});
+
+test("developer files keep the volume and active sort across a second scan", async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 1100, height: 1300 });
+  await scanBoot(page);
+  await finish(page);
+  const tab = page.getByRole("radio", { name: "Developer files" });
+  await tab.click();
+  const table = page.getByRole("table", { name: "Developer files" });
+  await table.getByRole("button", { name: "Location" }).click();
+  await expect(
+    table.getByRole("columnheader", { name: "Change" })
+  ).toBeHidden();
+  await page.getByRole("button", { name: "Scan again" }).click();
+  await expect(page.getByText(/Scanning · about/)).toBeVisible();
+  await expect(tab).toBeHidden();
+  await page.clock.runFor(9000);
+  await expect(tab).toBeChecked();
+  await expect(
+    table.getByRole("columnheader", { name: "Location" })
+  ).toHaveAttribute("aria-sort", "ascending");
+  await table.getByRole("button", { name: "Change" }).click();
+  await expect(
+    table.getByRole("columnheader", { name: "Change" })
+  ).toHaveAttribute("aria-sort", "descending");
+  await table.getByRole("button", { name: /statglass/ }).click();
+  await expect(table.getByText("18.6 GB → 18.6 GB")).toBeVisible();
+  await page.screenshot({
+    path: `test-results/screens/developer-files-${info.project.name}.png`,
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 760, height: 900 });
+  await expect(
+    table.getByRole("columnheader", { name: "Builds" })
+  ).toBeHidden();
+  await expect(
+    table.getByText("Builds 17.2 GB · Dependencies 1.4 GB")
+  ).toBeVisible();
+  expect(
+    await page.locator("main").evaluate((m) => m.scrollWidth - m.clientWidth)
+  ).toBe(0);
+});

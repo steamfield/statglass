@@ -1,8 +1,8 @@
 import { formatBytes } from "@core/format";
 import type { SpaceFile, SpaceNode, SpaceTarget } from "@core/generated/types";
 import { spaceKey } from "@core/space-treemap";
-import { Copy, File, Folder, FolderSearch } from "lucide-react";
-import type { KeyboardEvent, ReactNode } from "react";
+import { File, Folder } from "lucide-react";
+import type { KeyboardEvent } from "react";
 import { memo, useMemo } from "react";
 import {
   columnHelper,
@@ -12,17 +12,10 @@ import {
   MeterCell,
   useDataTable,
 } from "~/components/data-table";
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuLabel,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-} from "~/components/ui/context-menu";
 import { Table, TableCell, TableHeader, TableRow } from "~/components/ui/table";
 import { useHostNoun } from "~/hooks/use-host-record";
 import { cn } from "~/lib/utils";
+import type { TableSort } from "../_hooks/use-space-navigation";
 import {
   canOpen,
   countLabel,
@@ -31,12 +24,7 @@ import {
   shareLabel,
   sizeLabel,
 } from "../_lib/space";
-
-export interface SpaceItemActions {
-  /** Show in Finder; `null` on a remote host, whose files this Mac can't show. */
-  reveal: ((target: SpaceTarget) => void) | null;
-  copyPath: (target: SpaceTarget) => void;
-}
+import { ItemMenu, RowActions, type SpaceItemActions } from "./space-actions";
 
 /** Arrow keys move between rows; the rest is the caller's (open, up). */
 function moveFocus(e: KeyboardEvent<HTMLElement>) {
@@ -45,7 +33,7 @@ function moveFocus(e: KeyboardEvent<HTMLElement>) {
   const rows = [
     ...e.currentTarget.querySelectorAll<HTMLElement>("tr[data-row]"),
   ];
-  const at = rows.indexOf(document.activeElement as HTMLElement);
+  const at = rows.indexOf(document.activeElement?.closest("tr") as HTMLElement);
   const next = rows[e.key === "ArrowDown" ? at + 1 : Math.max(0, at - 1)];
   if (next) {
     e.preventDefault();
@@ -69,7 +57,9 @@ export const SpaceTable = memo(function SpaceTable({
   onOpen,
   onUp,
   actions,
+  sort,
 }: {
+  sort?: TableSort;
   rows: readonly SpaceNode[];
   total: number;
   hovered: string | null;
@@ -86,6 +76,7 @@ export const SpaceTable = memo(function SpaceTable({
   const sortable = useMemo(() => rows.filter((r) => !isRemainder(r)), [rows]);
   const synthetic = useMemo(() => rows.filter(isRemainder), [rows]);
   const data = useDataTable({
+    ...sort,
     data: sortable,
     columns: nodeColumns,
     getRowId: spaceKey,
@@ -167,6 +158,7 @@ const NodeRow = memo(function NodeRow({
   const row = (
     <TableRow
       data-row={key}
+      data-hint={JSON.stringify([node.kind, node.name])}
       tabIndex={0}
       aria-label={`${node.name}, ${pending ? `scanning, ${sizeText}` : sizeText}${opens ? ", folder" : ""}`}
       className={cn(
@@ -263,102 +255,30 @@ function KindIcon({ node }: { node: SpaceNode }) {
   );
 }
 
-function RowActions({
-  name,
-  target,
-  actions,
-}: {
-  name: string;
-  target: SpaceTarget;
-  actions: SpaceItemActions;
-}) {
-  const { reveal } = actions;
-  const button =
-    "grid size-6 place-items-center rounded-control text-fg-subtle opacity-0 outline-none hover:bg-selected hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 group-focus-within:opacity-100";
-  return (
-    <div className="flex justify-end gap-0.5">
-      {reveal && (
-        <button
-          type="button"
-          className={button}
-          aria-label={`Show ${name} in Finder`}
-          title="Show in Finder"
-          onClick={(e) => {
-            e.stopPropagation();
-            reveal(target);
-          }}
-        >
-          <FolderSearch aria-hidden className="size-3.5" />
-        </button>
-      )}
-      <button
-        type="button"
-        className={button}
-        aria-label={`Copy the path of ${name}`}
-        title="Copy path"
-        onClick={(e) => {
-          e.stopPropagation();
-          actions.copyPath(target);
-        }}
-      >
-        <Copy aria-hidden className="size-3.5" />
-      </button>
-    </div>
-  );
-}
-
-function ItemMenu({
-  name,
-  target,
-  actions,
-  children,
-}: {
-  name: string;
-  target: SpaceTarget;
-  actions: SpaceItemActions;
-  children: ReactNode;
-}) {
-  const { reveal } = actions;
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
-      <ContextMenuContent className="w-64">
-        <ContextMenuLabel className="truncate">{name}</ContextMenuLabel>
-        <ContextMenuSeparator />
-        {reveal && (
-          <ContextMenuItem onSelect={() => reveal(target)}>
-            Show in Finder
-          </ContextMenuItem>
-        )}
-        <ContextMenuItem onSelect={() => actions.copyPath(target)}>
-          Copy path
-        </ContextMenuItem>
-        <ContextMenuSeparator />
-        <p className="px-2 py-1.5 text-label text-muted-foreground">
-          Deleting may not free space at once while local snapshots or clones
-          still reference the data.
-        </p>
-      </ContextMenuContent>
-    </ContextMenu>
-  );
-}
-
 /** The 50 largest files anywhere in the scanned tree. */
 export const LargestFilesTable = memo(function LargestFilesTable({
   files,
   actions,
+  sort,
 }: {
+  sort?: TableSort;
   files: readonly SpaceFile[];
   actions: SpaceItemActions;
 }) {
   const data = useDataTable({
+    ...sort,
     data: files,
     columns: fileColumns,
     getRowId: fileId,
     tiebreak: (a, b) => a.index - b.index,
   });
   return (
-    <Table aria-label="Largest files" onKeyDown={moveFocus}>
+    <Table
+      aria-label="Largest files"
+      onKeyDown={(e) => {
+        if (e.currentTarget.contains(e.target as Node)) moveFocus(e);
+      }}
+    >
       <TableHeader>
         <DataTableHead table={data.table} />
       </TableHeader>
@@ -376,6 +296,7 @@ export const LargestFilesTable = memo(function LargestFilesTable({
             >
               <TableRow
                 data-row={f.index}
+                data-hint={JSON.stringify(["file", f.name, f.parent])}
                 tabIndex={0}
                 className="group text-small outline-none focus-visible:bg-selected focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
               >

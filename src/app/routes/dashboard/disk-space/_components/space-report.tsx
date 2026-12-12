@@ -1,34 +1,34 @@
 import type {
   SpaceCrumb,
-  SpaceFile,
   SpaceNode,
   SpaceReport,
   SpaceScanStatus,
 } from "@core/generated/types";
 import { ChevronRight } from "lucide-react";
-import { type ReactNode, useCallback, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useCallback } from "react";
 import { InlineMessage } from "~/components/inline-message";
 import { SectionCard } from "~/components/section-card";
-import { SegmentedControl } from "~/components/segmented-control";
 import { useIsLocalHost } from "~/hooks/use-is-local-host";
 import { useSeriesFocus } from "~/hooks/use-series-focus";
 import { cn } from "~/lib/utils";
 import {
+  fileNotice,
+  type ReturnPlace,
+  useSpaceNavigation,
+} from "../_hooks/use-space-navigation";
+import {
+  useDeveloperFiles,
   useSpaceItemActions,
   useSpaceLargest,
   useSpaceSubtree,
 } from "../_hooks/use-space-report";
+import { useTableDestination } from "../_hooks/use-table-destination";
 import { canOpen } from "../_lib/space";
+import { ActiveFolderChange } from "./folder-change";
 import { SpaceMap } from "./space-map";
+import { TableCard, TableMessages, VolumeTables } from "./space-report-tables";
 import { SpaceProgress, SpaceSummary } from "./space-summary";
-import {
-  LargestFilesTable,
-  type SpaceItemActions,
-  SpaceTable,
-} from "./space-table";
-
-type Tab = "contents" | "largest";
+import { SpaceTable } from "./space-table";
 
 /**
  * One volume's report, running or finished: figures, the drillable treemap
@@ -41,6 +41,8 @@ export function SpaceReportView({
   report,
   busy,
   onRescan,
+  restore,
+  onNavigate,
   onCancel,
   onVolumes,
 }: {
@@ -49,92 +51,112 @@ export function SpaceReportView({
   status: SpaceScanStatus | null;
   report: SpaceReport | null;
   busy: boolean;
-  onRescan: () => void;
+  onRescan: (place: ReturnPlace | null) => void;
+  restore: ReturnPlace | null;
+  onNavigate: () => void;
   onCancel: () => void;
   onVolumes: () => void;
 }) {
   const scanning = status !== null;
-  const [params] = useSearchParams();
-  const [folder, setFolder] = useState<number | null>(null);
-  const [tab, setTab] = useState<Tab>(() =>
-    !scanning && params.get("tab") === "largest" ? "largest" : "contents"
-  );
-  // Map and table share one hover; opening a folder drops it.
+  const local = useIsLocalHost();
+  const nav = useSpaceNavigation(reportId, scanning, restore, onNavigate);
+  const { tab, folder, open: go } = nav;
   const { active: hovered, setHovered, clear } = useSeriesFocus();
   const subtree = useSpaceSubtree(reportId, folder, scanning);
-  const largest = useSpaceLargest(reportId, tab === "largest" && !scanning);
-  // Reveal in Finder is this Mac's; a remote host's paths can only be copied.
-  const local = useIsLocalHost();
+  const largest = useSpaceLargest(reportId, tab === "largest" && !!report);
+  const developer = useDeveloperFiles(
+    tab === "developer" && local && report ? reportId : null
+  );
   const actions = useSpaceItemActions(reportId, local);
-  const data = subtree.data;
+  const data = subtree.isPlaceholderData ? undefined : subtree.data;
+  const ready =
+    !subtree.isPlaceholderData &&
+    !!{
+      contents: data,
+      largest: largest.data,
+      developer: developer.data,
+    }[tab];
+  const table = useTableDestination(
+    nav.destination,
+    ready,
+    nav.clearDestination
+  );
   const open = useCallback(
     (node: SpaceNode) => {
       if (!canOpen(node)) return;
       clear();
-      setFolder(node.id);
-      setTab("contents");
+      go(node.id);
     },
-    [clear]
+    [clear, go]
   );
   const path = data?.path ?? [];
+  function rescan() {
+    nav.cancel();
+    onRescan(
+      local
+        ? {
+            tab,
+            sorting: nav.sort.sorting,
+            parts: path.slice(1).map((c) => c.name),
+            anchor: table.anchor(),
+          }
+        : null
+    );
+  }
+  function jump(index: number) {
+    const file = largest.data?.find((f) => f.index === index);
+    if (file) void nav.jumpTo(file, table.fileAnchor(index));
+  }
+  const notice = fileNotice(data, nav.file);
   const up = () => {
     const parent = path.at(-2);
-    if (parent) setFolder(parent.id === path[0]?.id ? null : parent.id);
+    if (parent) go(parent.id === path[0]?.id ? null : parent.id);
   };
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <SectionCard accent="disk" title="Space" hiddenTitle className="gap-4">
-        {status ? (
-          <SpaceProgress status={status} onCancel={onCancel} />
-        ) : (
-          report && (
-            <SpaceSummary report={report} onRescan={onRescan} busy={busy} />
-          )
-        )}
-        <Breadcrumb
-          path={path}
+        <ReportOverview
+          status={status}
+          report={report}
+          onCancel={onCancel}
+          rescan={rescan}
+          busy={busy}
+          subtree={subtree}
+          nav={nav}
           onVolumes={onVolumes}
-          onCrumb={(c, i) => setFolder(i === 0 ? null : c.id)}
+          hovered={hovered}
+          setHovered={setHovered}
+          open={open}
         />
-        {subtree.isError ? (
-          <InlineMessage tone="status">
-            Couldn't load this folder. Scan again to refresh the report.
-          </InlineMessage>
-        ) : data ? (
-          <SpaceMap
-            subtree={data}
-            hovered={hovered}
-            onHover={setHovered}
-            onOpen={open}
-          />
-        ) : (
-          <div className="h-[220px]" aria-hidden />
-        )}
-        {actions.error ? (
-          <InlineMessage tone="error">{actions.error}</InlineMessage>
-        ) : (
-          actions.copied && (
-            <InlineMessage tone="status" className="truncate">
-              Copied {actions.copied}
-            </InlineMessage>
-          )
-        )}
       </SectionCard>
-      <TableCard
-        tab={tab}
-        onTab={setTab}
-        scanning={scanning}
-        folderName={data?.folder.name ?? "this folder"}
+      <div
+        ref={table.card}
+        onFocusCapture={(event) => {
+          if (scanning || restore) nav.cancel();
+          table.remember(event.target);
+        }}
       >
-        {tab === "largest" ? (
-          <Largest
-            files={largest.data}
-            failed={largest.isError}
+        <TableCard
+          tab={tab}
+          onTab={nav.select}
+          scanning={scanning}
+          developer={local && !!report}
+          folderName={data?.folder.name ?? "this folder"}
+        >
+          <TableMessages actions={actions} nav={nav} notice={notice} />
+          <VolumeTables
+            tab={tab}
             actions={actions}
+            nav={nav}
+            local={local}
+            report={report}
+            developer={developer}
+            largest={largest}
+            jump={jump}
           />
-        ) : (
-          data && (
+          {tab === "contents" && data && (
             <SpaceTable
+              sort={nav.sort}
               rows={data.children}
               total={data.total_bytes ?? 0}
               hovered={hovered}
@@ -143,67 +165,10 @@ export function SpaceReportView({
               onUp={up}
               actions={actions}
             />
-          )
-        )}
-      </TableCard>
+          )}
+        </TableCard>
+      </div>
     </div>
-  );
-}
-
-function TableCard({
-  tab,
-  onTab,
-  scanning,
-  folderName,
-  children,
-}: {
-  tab: Tab;
-  onTab: (tab: Tab) => void;
-  scanning: boolean;
-  folderName: string;
-  children: ReactNode;
-}) {
-  return (
-    <SectionCard
-      accent="disk"
-      origin="tr"
-      variant="default"
-      title={
-        tab === "largest" ? "Largest files on this volume" : `In ${folderName}`
-      }
-      headerAlign="center"
-      aside={
-        <SegmentedControl
-          options={[
-            { value: "contents", label: "Contents" },
-            { value: "largest", label: "Largest files", disabled: scanning },
-          ]}
-          value={tab}
-          onChange={onTab}
-          ariaLabel="Table"
-        />
-      }
-      className="overflow-hidden"
-    >
-      {children}
-    </SectionCard>
-  );
-}
-
-function Largest({
-  files,
-  failed,
-  actions,
-}: {
-  files: readonly SpaceFile[] | undefined;
-  failed: boolean;
-  actions: SpaceItemActions;
-}) {
-  if (files) return <LargestFilesTable files={files} actions={actions} />;
-  return (
-    <InlineMessage tone="status">
-      {failed ? "Couldn't load the largest files." : "Loading largest files…"}
-    </InlineMessage>
   );
 }
 
@@ -257,5 +222,86 @@ function Breadcrumb({
         })}
       </ol>
     </nav>
+  );
+}
+
+function ReportOverview({
+  status,
+  report,
+  onCancel,
+  rescan,
+  busy,
+  subtree,
+  nav,
+  onVolumes,
+  hovered,
+  setHovered,
+  open,
+}: {
+  status: SpaceScanStatus | null;
+  report: SpaceReport | null;
+  onCancel: () => void;
+  rescan: () => void;
+  busy: boolean;
+  subtree: ReturnType<typeof useSpaceSubtree>;
+  nav: ReturnType<typeof useSpaceNavigation>;
+  onVolumes: () => void;
+  hovered: string | null;
+  setHovered: (key: string | null) => void;
+  open: (node: SpaceNode) => void;
+}) {
+  const data = subtree.isPlaceholderData ? undefined : subtree.data;
+  const path = data?.path ?? [];
+  return (
+    <>
+      {status ? (
+        <SpaceProgress status={status} onCancel={onCancel} />
+      ) : (
+        report && (
+          <SpaceSummary
+            report={report}
+            onRescan={rescan}
+            busy={busy || subtree.isPlaceholderData}
+          />
+        )
+      )}
+      <Breadcrumb
+        path={path}
+        onVolumes={onVolumes}
+        onCrumb={(c, i) => nav.open(i === 0 ? null : c.id)}
+      />
+      {data && nav.missing && (
+        <InlineMessage tone="status">
+          Folder no longer shown. Returned to {data.folder.name}.
+        </InlineMessage>
+      )}
+      {data && report && !status && (
+        <ActiveFolderChange
+          report={report.id}
+          node={nav.folder}
+          parts={path.slice(1).map((c) => c.name)}
+          restored={nav.location}
+        />
+      )}
+      {subtree.isError ? (
+        <InlineMessage tone="status">
+          Couldn't load this folder. Scan again to refresh the report.
+        </InlineMessage>
+      ) : subtree.data ? (
+        <div
+          inert={subtree.isPlaceholderData}
+          aria-busy={subtree.isPlaceholderData}
+        >
+          <SpaceMap
+            subtree={subtree.data}
+            hovered={hovered}
+            onHover={setHovered}
+            onOpen={open}
+          />
+        </div>
+      ) : (
+        <div className="h-[220px]" aria-hidden />
+      )}
+    </>
   );
 }

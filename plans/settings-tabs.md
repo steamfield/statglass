@@ -2,6 +2,7 @@
 
 Skill: deliver. Profile: deliver. On resume, re-read shared/lane-dag.md before anything else.
 plan_graph: /Users/riley/.claude/plugins/cache/claude-essentials/ce/6.0.4/shared/scripts/plan_graph.py
+Status: done (2026-11-26).
 Started: 2026-11-26. Timebox: none. Landing branch: deliver/settings-tabs.
 Gate: `bun run check && bun run test:e2e` (check 85s; e2e measured at phase 1 landing). Filtered tests: `bun run test -- src/app/routes/dashboard/settings`. Typecheck: `bun run typecheck`.
 Runner: plain commands.

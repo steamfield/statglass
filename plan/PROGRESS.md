@@ -4,6 +4,46 @@ This file tracks where StatGlass is against the plan. Task-level checkboxes live
 
 Agents update this file whenever a phase starts or finishes. Each update adds a log entry: what changed, how it was verified, and anything left open. They also tick the matching checkboxes in the version doc.
 
+## Ports and Disk space on This Mac (2026-12-12)
+
+[Developer utilities](../plans/deliver-developer-utilities.md) reached source revision
+`f9f31bd6`. Processes now has an on-demand Ports view. It checks the socket owner before
+copying a loopback endpoint or opening a browser, and checks Docker publications against
+the connected engine. The live table keeps its own filters and sort order. Disk space
+restores navigation across rescans, links Largest files back to Contents and groups build
+output by checkout in Developer files. Changes use session-only, verified measurements.
+Remote reports and the numeric process port cache retain their previous contracts.
+
+Verification included a native macOS TCP listener, temporary-volume scans, reversed
+hard-link traversal, replaced objects, denied reads and 36 Chromium/WebKit cases.
+The iPhone gate passed after aligning SDK 58 dependencies. The documentation site passed
+246 tests and built 39 pages. Live Docker Desktop and OrbStack testing, a five-person
+usability trial and native Trash feasibility remain open.
+
+The local phase tag `developer-utilities-phase-1` marks `f9f31bd6`.
+`make check bindings-check` passed with 2,391 Rust tests (74 ignored), 3,325 desktop
+and core tests and current generated bindings. The isolated restart acceptance passed
+ordinary, background and remote-setup launches.
+
+## Developer monitoring proposals (2026-12-12)
+
+The [Disk space delivery plan](../plans/deliver-disk-space.md) sequences the scanner improvements.
+The [six proposal packs](../plans/developer-monitoring/README.md) cover Disk space
+navigation, a guarded local Move to Trash action, Ports, Developer files, Compare hosts
+and Projects. The [engineering guide](../plans/developer-monitoring/implementation.md)
+maps the first changes, dependencies and checks. [Wireframes](../plans/developer-monitoring/wireframes.md)
+show navigation and confirmation states. The original four proposals received independent
+review before the technical expansion. The planning commit changed no product code. Native feasibility,
+including the Trash identity guarantee, and usability trials remain open.
+
+## Delivery plan audit (2026-12-12)
+
+The [delivery index](../plans/README.md) links all 12 completed plans to commits on `origin/main`.
+Corrected 41 pending iPhone rows and the Docker launch row against the phase logs and merge history.
+Two remote alert tasks were folded into other work and remain marked cut. The index separates
+implementation from outstanding native checks and iPhone distribution. Earlier entries describe
+what was open at the time.
+
 ## iPhone and Mac parity (D-164, D-165) (2026-12-12)
 
 `plan/rfc-ios-parity.md`, `plans/deliver-ios-parity.md` (tags `ios-parity-phase-1` to `ios-parity-phase-7`). The Mac is the spec for the phone. Module charts plot 1 Hz ring buckets up to an hour, with the host's recent 1 s samples filling the window before the page opened (`RecentSamples`, a per-series overlay that never enters the ring or the store), and stored history beyond that; host page cards do the same at Overview caps. Charts are taller (CPU and Power 220, GPU 200, Network 193). The hosts list follows the global chart window, draws CPU on the Mac card's 0 to 100 scale with window ticks, shows memory as a bar and carries the Mac card's load, pressure, disk and network lines. Scrubbing shows hollow markers, the bucket width and gap context; a pin freezes the plotted window on every chart, Network included. Host page cards show read and history failures, a compact Power trace and the Mac's one-line address. The phone takes the paired Mac's units for bytes and rates, sent in the pairing reply, and the Mac's own Hosts cards now follow its Units setting too. Settings writes that fail revert and say so; Update from Mac confirms removals; an expired pairing code disables Confirm.

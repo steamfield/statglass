@@ -4,10 +4,17 @@ import type {
   SpaceTarget,
 } from "@core/generated/types";
 import { diskSpaceKeys, sameSpaceReport } from "@core/query-keys";
-import { CommandFailure, unwrap } from "@core/transport";
+import { unwrap } from "@core/transport";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useCopyToClipboard } from "~/hooks/use-copy-to-clipboard";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { COPIED_MS } from "~/hooks/use-copy-to-clipboard";
 import { SPACE_POLL_MS, spaceErrorText } from "~/hooks/use-disk-space";
 import { useRemoteHosts } from "~/hooks/use-remote-hosts";
 import { holdWhile } from "~/lib/queries/hold";
@@ -121,45 +128,72 @@ export function useSpaceLargest(report: number | null, enabled: boolean) {
   return query;
 }
 
-/**
- * Reveal in Finder (this Mac only: `null` on a remote host) and Copy path,
- * which copies the path as the host shows it; the last failure, or the path
- * just copied.
- */
-export function useSpaceItemActions(report: number | null, local: boolean) {
+/** A local summary is valid only for this completed report. */
+export function useDeveloperFiles(report: number | null) {
+  const transport = useTransport();
+  const host = useHostId();
+  return useQuery({
+    queryKey: [...diskSpaceKeys.host(host), "developer", report],
+    enabled: report !== null,
+    queryFn: () =>
+      unwrap(transport.diskSpaceDeveloperFiles(host, report ?? -1)),
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** Only the latest command in this report may write feedback or start a clipboard write. */
+export function useSpaceItemActions(report: number, local: boolean) {
   const transport = useTransport();
   const host = useHostId();
   const [error, setError] = useState<string | null>(null);
-  const { copy, text: copied } = useCopyToClipboard("disk-space");
-  const reveal = useCallback(
-    async (target: SpaceTarget) => {
-      if (report === null) return;
+  const [copied, setCopied] = useState<SpaceTarget | null>(null);
+  const sequence = useRef(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const reset = useCallback(() => {
+    sequence.current++;
+    clearTimeout(timer.current);
+  }, []);
+  useLayoutEffect(() => reset, [reset]);
+  const run = useCallback(
+    async (operation: "copy" | "reveal", target: SpaceTarget) => {
+      reset();
+      const request = sequence.current;
       setError(null);
-      const r = await transport.diskSpaceReveal(report, target);
-      if (r.status === "error")
-        setError(spaceErrorText(new CommandFailure(r.error)));
-    },
-    [report, transport]
-  );
-  const copyPath = useCallback(
-    async (target: SpaceTarget) => {
-      if (report === null) return;
-      setError(null);
-      let path: string;
+      setCopied(null);
       try {
-        path = await unwrap(transport.diskSpacePath(host, report, target));
-      } catch (e) {
-        setError(spaceErrorText(e));
-        return;
+        if (operation === "reveal") {
+          await unwrap(transport.diskSpaceReveal(report, target));
+          return;
+        }
+        const path = await unwrap(
+          transport.diskSpacePath(host, report, target)
+        );
+        if (request !== sequence.current) return;
+        try {
+          await navigator.clipboard.writeText(path);
+        } catch (cause) {
+          throw new Error("Couldn't copy the path.", { cause });
+        }
+        if (request !== sequence.current) return;
+        setCopied(target);
+        timer.current = setTimeout(() => setCopied(null), COPIED_MS);
+      } catch (cause) {
+        if (request === sequence.current) setError(spaceErrorText(cause));
       }
-      if (!(await copy(path))) setError("Couldn't copy the path.");
     },
-    [copy, host, report, transport]
+    [host, report, reset, transport]
   );
-  return {
-    reveal: local ? reveal : null,
-    copyPath,
-    error,
-    copied,
-  };
+  return useMemo(
+    () => ({
+      error,
+      copied,
+      dismiss: () => setError(null),
+      reveal: local
+        ? (target: SpaceTarget) => void run("reveal", target)
+        : null,
+      copyPath: (target: SpaceTarget) => void run("copy", target),
+    }),
+    [error, copied, local, run]
+  );
 }

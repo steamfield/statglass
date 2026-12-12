@@ -14,6 +14,7 @@ pub mod ifaddrs;
 pub mod iokit;
 pub mod ioreport;
 mod libproc;
+pub mod listeners;
 pub mod memory;
 pub mod network;
 pub mod nstat;

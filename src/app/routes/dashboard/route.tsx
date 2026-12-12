@@ -119,6 +119,22 @@ export default function DashboardLayout() {
   const hostId = useHostId();
   const selection = useHostSelection();
   const local = selection?.hosts.find((host) => host.is_local);
+  const transport = useTransport();
+  const previousHost = useRef(hostId);
+  useEffect(() => {
+    const prior = previousHost.current;
+    previousHost.current = hostId;
+    if (prior === hostId || prior !== local?.id) return;
+    void transport
+      .diskSpaceForgetComparison(prior)
+      .then((result) => {
+        if (result.status === "error")
+          console.warn("[disk-space] could not reset comparison", result.error);
+      })
+      .catch((error: unknown) =>
+        console.error("[disk-space] reset failed", error)
+      );
+  }, [hostId, local?.id, transport]);
   const remote = useRemoteHosts(selectConnection).data?.find(
     (host) => host.config.id === hostId
   );

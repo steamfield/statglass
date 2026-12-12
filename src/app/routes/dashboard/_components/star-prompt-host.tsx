@@ -11,6 +11,7 @@ import type { Transport } from "@core/transport";
 import { memo, useEffect, useState } from "react";
 import { StarPromptCard } from "~/components/star-prompt-card";
 import { useHistoryHealth } from "~/hooks/use-history-health";
+import { useWindowVisibility } from "~/hooks/use-window-visibility";
 import { openExternalUrl, recordStarPromptAction } from "~/lib/github-links";
 import { useTransport } from "~/lib/transport-context";
 import { useSettings } from "~/stores/settings-store";
@@ -54,37 +55,6 @@ function useStarPromptStatus(transport: Transport) {
   }, [transport]);
 
   return [status, setStatus] as const;
-}
-
-function useWindowVisibility(transport: Transport): boolean {
-  const [windowVisible, setWindowVisible] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    let eventSeen = false;
-    const unsubscribe = transport.onWindowVisibility((visible) => {
-      eventSeen = true;
-      if (active) {
-        setWindowVisible(visible);
-      }
-    });
-    transport.windowVisible().then(
-      (visible) => {
-        if (active && !eventSeen) {
-          setWindowVisible(visible);
-        }
-      },
-      (err: unknown) => {
-        console.error("[star-prompt] windowVisible failed", err);
-      }
-    );
-    return () => {
-      active = false;
-      unsubscribe();
-    };
-  }, [transport]);
-
-  return windowVisible;
 }
 
 function useCalmDelay(

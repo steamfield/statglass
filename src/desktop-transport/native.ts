@@ -37,16 +37,12 @@ function syncUnlisten(pending: Promise<() => void>): Unsubscribe {
 export function createTauriTransport(label: string): Transport {
   return {
     kind: "tauri",
-    windowLabel: () => label,
-    windowVisible: () => commands.windowVisible(),
-    onWindowVisibility: (cb) =>
-      syncUnlisten(
-        events
-          .windowVisibilityChanged(getCurrentWindow())
-          .listen((e) => cb(e.payload.visible))
-      ),
+    ...windowMethods(label),
     ...nativeDocker(),
     ...nativeDiskSpace(),
+    readListeners: commands.readListeners,
+    releaseListeners: commands.releaseListeners,
+    listenerAction: commands.listenerAction,
     ...nativePairing(),
     ...nativeHandover(),
     listHosts: () => commands.listHosts(),
@@ -141,5 +137,20 @@ export function createTauriTransport(label: string): Transport {
       syncUnlisten(events.eventRecorded.listen((e) => cb(e.payload))),
     onWindowAppearanceChanged: (cb) =>
       syncUnlisten(events.windowAppearanceChanged.listen((e) => cb(e.payload))),
+  };
+}
+
+function windowMethods(
+  label: string
+): Pick<Transport, "windowLabel" | "windowVisible" | "onWindowVisibility"> {
+  return {
+    windowLabel: () => label,
+    windowVisible: () => commands.windowVisible(),
+    onWindowVisibility: (cb) =>
+      syncUnlisten(
+        events
+          .windowVisibilityChanged(getCurrentWindow())
+          .listen((e) => cb(e.payload.visible))
+      ),
   };
 }

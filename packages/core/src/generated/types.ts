@@ -742,6 +742,31 @@ export type DestinationView = {
 	last: DeliveryRecord | null,
 };
 
+export type DeveloperFiles = {
+	rows: DeveloperLocation[],
+	previous_ms: number | null,
+	partial: boolean,
+	truncated: boolean,
+	shared_excluded: boolean,
+};
+
+export type DeveloperFolder = {
+	handle: number,
+	path: string,
+	bytes: number | null,
+	dependencies: boolean,
+};
+
+export type DeveloperLocation = {
+	path: string,
+	checkout: boolean,
+	builds: number | null,
+	dependencies: number | null,
+	previous_bytes: number | null,
+	complete: boolean,
+	folders: DeveloperFolder[],
+};
+
 export type DeviceIntentInfo = {
 	host: HostId,
 	host_name: string,
@@ -1272,6 +1297,7 @@ export type Edition = {
 	 *  `process_signal` answers `unavailable`; the UI should hide the actions.
 	 */
 	process_signal: boolean,
+	listeners: boolean,
 	/**
 	 *  The Disk page's Space view. False in the App Store edition, whose sandbox cannot
 	 *  read other apps' folders; the UI should hide the view.
@@ -1936,6 +1962,36 @@ export type LinuxPreparation = {
 	 *  identity first (`reset_remote_host_identity`).
 	 */
 	duplicate_of: string | null,
+};
+
+export type ListenerAction = "copy" | "http" | "https" | "container";
+
+export type ListenerPublication = {
+	engine: string,
+	id: string,
+	name: string,
+	private_port: number,
+};
+
+export type ListenerRow = {
+	pid: number,
+	start_time_us: number,
+	process: string,
+	port: number,
+	binding: string | null,
+	directory: string | null,
+	checkout: string | null,
+	branch: string | null,
+	publication: ListenerPublication | null,
+	actionable: boolean,
+};
+
+export type ListenerSnapshot = {
+	snapshot: number,
+	observed_ms: number | null,
+	unreadable: number,
+	truncated: boolean,
+	rows: ListenerRow[],
 };
 
 /**
@@ -3338,6 +3394,15 @@ export type SpaceKind = "folder" | "file" |
  *  unreadable and skipped folders, unmounted volumes. Not measured, so drawn as a gap.
  */
 "other";
+
+/**  A location in the retained tree. None selects the volume root. */
+export type SpaceLocation = {
+	node: number | null,
+	exact: boolean,
+	previous_bytes: number | null,
+	previous_ms: number | null,
+	current_bytes: number | null,
+};
 
 /**  One entry in a folder's breakdown. */
 export type SpaceNode = {

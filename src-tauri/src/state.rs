@@ -64,6 +64,7 @@ pub enum Route {
 
 pub struct AppState {
     pub docker: statglass_engine::docker::DockerHandle,
+    pub listeners: crate::listeners::Registry,
     pub docker_streams: crate::docker::DockerStreams,
     /// On-demand disk space scans; the report lives while the dashboard does.
     pub disk_space: Arc<statglass_engine::disk_space::SpaceService>,
@@ -168,6 +169,7 @@ impl AppState {
         );
         let state = AppState {
             docker: docker.clone(),
+            listeners: Default::default(),
             docker_streams: crate::docker::DockerStreams::default(),
             disk_space: Arc::new(statglass_engine::disk_space::SpaceService::with_summary(
                 &data_dir,

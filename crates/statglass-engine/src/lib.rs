@@ -123,6 +123,8 @@ pub use statglass_collect::Tick;
 pub use statglass_collect::calib::{NoScaleStore, ScaleStore};
 /// The local host's record (name, OS, model, chip, topology), read once at start.
 pub use statglass_collect::host_info::host_record;
+#[cfg(target_os = "macos")]
+pub use statglass_collect::macos::listeners;
 /// Quit and Force Quit's OS side, for the app shell's `process_signal` (D-029, D-065).
 pub use statglass_collect::process_control;
 /// Collector periods the app shell's sampling plans quote (D-092).

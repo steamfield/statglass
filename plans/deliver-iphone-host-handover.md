@@ -2,6 +2,7 @@
 
 Skill: deliver. Profile: deliver. On resume, re-read shared/lane-dag.md before anything else.
 plan_graph: /Users/riley/.claude/plugins/cache/claude-essentials/ce/6.0.4/shared/scripts/plan_graph.py
+Status: done (2026-11-26).
 Started: 2026-11-26. Timebox: none. Landing branch: deliver/iphone-host-handover.
 Worktree: /Users/riley/Projects/statglass-wt-handover
 Gate: `make rust-check bindings-check architecture-check && cargo test -p statglass-remote -p statglass && bun run check && make mobile-check`. Filtered tests: `cargo test -p <crate> <filter>`, `bun run test -- <path>`, `bun run --cwd apps/mobile test -- <path>`. Typecheck: `bun run typecheck`.

@@ -25,6 +25,7 @@ mod history;
 mod host_addresses;
 mod hosts;
 pub mod ipc;
+mod listeners;
 pub mod live;
 mod logging;
 mod notify;
@@ -84,6 +85,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             disk_space::disk_space_largest_files, disk_space::disk_space_reveal,
             disk_space::disk_space_path, disk_space::disk_space_highlights,
             disk_space::disk_space_reveal_highlight,
+            disk_space::disk_space_locate,
+            disk_space::disk_space_developer_files,
+            disk_space::disk_space_reveal_developer_folder,
+            disk_space::disk_space_forget_comparison,
             commands::list_hosts,
             remote::list_remote_hosts, remote::host_vitals, remote::local_rr_job, remote::set_hosts_recent_interest, remote::host_update_notice_dismissed, remote::dismiss_host_update_notice, remote::get_remote_update_status, remote::set_remote_update_policy,
             remote::remote_ssh_config_status,
@@ -123,6 +128,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::set_paused,
             commands::open_dashboard,
             commands::sensor_dump,
+            listeners::read_listeners,
+            listeners::release_listeners,
+            listeners::listener_action,
             commands::process_signal,
             commands::get_edition,
             cli_link::cli_link_status, cli_link::cli_install_link,
@@ -265,6 +273,7 @@ pub fn run() {
                     state.live.window_closed(window.label());
                     state.docker_streams.window_closed(&state, window.label());
                     if window.label() == windows::DASHBOARD {
+                        state.listeners.clear();
                         disk_space::dashboard_closed(&state);
                     }
                 }

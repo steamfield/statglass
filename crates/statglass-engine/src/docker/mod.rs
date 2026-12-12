@@ -9,8 +9,10 @@ pub use availability::{ReasonInput, unavailable_reason};
 mod event_lane;
 #[cfg(test)]
 mod integration_tests;
+mod listener_ports;
 mod logs;
 mod publication;
+pub use listener_ports::PortInventory;
 mod sampling;
 mod worker;
 use event_lane::admit_event;

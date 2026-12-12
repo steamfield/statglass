@@ -395,6 +395,7 @@ describe("Processes page, App Store edition (D-065)", () => {
       autoTick: false,
     });
     transport.getEdition = async () => ({
+      listeners: true,
       process_signal: true,
       disk_space: true,
     });

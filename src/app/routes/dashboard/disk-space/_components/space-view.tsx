@@ -1,8 +1,8 @@
 import { formatBytes } from "@core/format";
-import type { SpaceVolume } from "@core/generated/types";
+import type { SpaceReport, SpaceVolume } from "@core/generated/types";
 import { remoteQueryText } from "@core/remote-errors";
 import type { ComponentProps, ReactNode } from "react";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { InlineMessage } from "~/components/inline-message";
 import { PageHeader } from "~/components/page-header";
 import {
@@ -15,6 +15,7 @@ import {
 import { useHostNoun } from "~/hooks/use-host-record";
 import { DashboardBanners, DashboardBody } from "~/lib/dashboard-shell";
 import { useHostId } from "~/stores/host-store";
+import type { ReturnPlace } from "../_hooks/use-space-navigation";
 import { useSpaceDropped, useSpaceReport } from "../_hooks/use-space-report";
 import { spaceScreen } from "../_lib/space";
 import { SpaceLastScan } from "./space-last-scan";
@@ -76,7 +77,16 @@ function HostSpace({
   const { screen, ended } = spaceScreen(current, kept, vol);
   const landingLoading = useLandingLoading(volumes, highlights, screen.mode);
   const busy = scan.starting || scanning;
+  const { restore, rescan, discard } = useRescan(
+    vol,
+    kept,
+    screen,
+    ended,
+    scan,
+    include
+  );
   const start = (mount: string) => {
+    discard();
     onVol(mount);
     void scan.start(mount, [...include]);
   };
@@ -112,7 +122,9 @@ function HostSpace({
           status={screen.mode === "scan" ? screen.status : null}
           report={screen.mode === "report" ? screen.report : null}
           busy={busy}
-          onRescan={() => vol && start(vol)}
+          restore={restore}
+          onNavigate={discard}
+          onRescan={(place) => void rescan(place)}
           onCancel={() => void scan.cancel()}
           onVolumes={() => onVol(null)}
         />
@@ -230,4 +242,51 @@ function volumeErrorText(error: Error, noun: string) {
     remoteQueryText(error, "space reports") ??
     `Couldn't list the volumes on this ${noun}.`
   );
+}
+
+function useRescan(
+  vol: string | null,
+  kept: SpaceReport | null,
+  screen: ReturnType<typeof spaceScreen>["screen"],
+  ended: string | null,
+  scan: ReturnType<typeof useSpaceScan>,
+  include: ReadonlySet<string>
+) {
+  const [pending, setPending] = useState<{
+    place: ReturnPlace;
+    previous: number;
+    next: number;
+    volume: string;
+  } | null>(null);
+  const generation = useRef(0);
+  const discard = useCallback(() => {
+    generation.current++;
+    setPending(null);
+  }, []);
+  useEffect(() => {
+    if (pending && pending.volume !== vol) discard();
+  }, [vol, pending, discard]);
+  const rescan = async (place: ReturnPlace | null) => {
+    if (!vol || !kept) return;
+    discard();
+    const token = generation.current;
+    const options = place
+      ? kept.volume.protected
+          .filter((item) => !kept.skipped.includes(item.label))
+          .map((item) => item.key)
+      : [...include];
+    const next = await scan.start(vol, options);
+    if (place && next !== null && token === generation.current)
+      setPending({ place, previous: kept.id, next, volume: vol });
+  };
+  const restore =
+    pending &&
+    pending.volume === vol &&
+    screen.mode === "report" &&
+    screen.report &&
+    (screen.reportId === pending.next ||
+      (ended && screen.reportId === pending.previous))
+      ? pending.place
+      : null;
+  return { restore, rescan, discard };
 }

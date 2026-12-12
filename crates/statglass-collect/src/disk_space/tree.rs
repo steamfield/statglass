@@ -1,7 +1,8 @@
 //! The size tree a scan builds. Every folder's total is exact; what is kept below a
 //! finished folder follows the display rule (its 120 largest entries that are at least
 //! 0.5% of it), and everything else folds into that folder's "smaller items".
-use std::collections::HashMap;
+use super::Identity;
+use std::collections::{BTreeMap, HashMap};
 
 use statglass_schema::disk_space::{SPACE_PREVIEW, SpaceKind, SpaceNode};
 
@@ -78,6 +79,8 @@ pub(crate) struct FileEntry {
 #[derive(Debug, Default)]
 pub(crate) struct Tree {
     nodes: HashMap<NodeId, Node>,
+    pub evidence: BTreeMap<NodeId, (Identity, bool)>,
+    pub evidence_overflow: bool,
     next: NodeId,
     pub truncated: bool,
     /// Entries smaller than this are merged wherever they are, so a deep tree of small
@@ -101,6 +104,36 @@ impl Tree {
 
     pub fn get(&self, id: NodeId) -> Option<&Node> {
         self.nodes.get(&id)
+    }
+
+    /// Incomplete listings and multiply linked files invalidate their ancestor totals,
+    /// while independently measured siblings can still be compared.
+    pub fn observe(&mut self, id: NodeId, identity: Option<Identity>, uncertain: bool) {
+        if self.evidence_overflow {
+            return;
+        }
+        // Charge 128 bytes per identity including sparse B-tree nodes. Discard all
+        // evidence on overflow so later pruning cannot make a partial index look whole.
+        if self.evidence.len() >= super::developer::LIVE_EVIDENCE / 128 {
+            self.evidence.clear();
+            self.evidence_overflow = true;
+            return;
+        }
+        if let Some(identity) = identity {
+            self.evidence.insert(id, (identity, uncertain));
+        }
+        if uncertain {
+            let mut parent = self.get(id).and_then(|n| n.parent);
+            while let Some(id) = parent {
+                if let Some((_, ambiguous)) = self.evidence.get_mut(&id) {
+                    if *ambiguous {
+                        break;
+                    }
+                    *ambiguous = true;
+                }
+                parent = self.get(id).and_then(|n| n.parent);
+            }
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -232,6 +265,7 @@ impl Tree {
     fn remove_subtree(&mut self, id: NodeId) {
         let mut stack = vec![id];
         while let Some(id) = stack.pop() {
+            self.evidence.remove(&id);
             if let Some(node) = self.nodes.remove(&id) {
                 stack.extend(node.children);
             }
@@ -345,6 +379,17 @@ impl Tree {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wide_listing_discards_comparison_evidence_without_truncating_display() {
+        let mut tree = Tree::default();
+        let identity = Identity::from(&std::fs::metadata(".").unwrap());
+        for id in 0..100_000 {
+            tree.observe(id, Some(identity), false);
+        }
+        assert!(tree.evidence_overflow && tree.evidence.is_empty());
+        assert!(!tree.truncated);
+    }
 
     fn files(sizes: &[u64]) -> Vec<FileEntry> {
         sizes

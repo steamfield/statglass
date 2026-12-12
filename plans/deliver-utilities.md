@@ -2,6 +2,7 @@
 
 Skill: deliver. Profile: deliver. On resume, re-read shared/lane-dag.md before anything else.
 plan_graph: /Users/riley/.claude/plugins/cache/claude-essentials/ce/6.0.4/shared/scripts/plan_graph.py
+Status: done (2026-11-25).
 Started: 2026-11-25. Timebox: none. Landing branch: deliver/utilities.
 Gate: `bun run check && make rust-check bindings-check architecture-check` (about 110 s for `bun run check`). Filtered tests: `bun run test -- <path>`. Typecheck: `bun run typecheck`.
 Runner: plain commands. Lanes run as Codex through foreman (owner's request), model gpt-6.2-sol.

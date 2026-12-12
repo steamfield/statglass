@@ -1,8 +1,9 @@
 # Plan: remote alert rules
 
-Status: done. Skill: sprint. Profile: sprint. On resume, re-read shared/lane-dag.md before anything else.
+Skill: sprint. Profile: sprint. On resume, re-read shared/lane-dag.md before anything else.
 plan_graph: /Users/riley/.claude/plugins/cache/claude-essentials/ce/6.0.4/shared/scripts/plan_graph.py
-Started: 1795574260. Timebox: none. Landing branch: sprint/remote-alerts.
+Status: done (2026-11-25).
+Started: 2026-11-24. Timebox: none. Landing branch: sprint/remote-alerts.
 Gate: `make check` (405 s). Filtered tests: `cargo test -p <crate> <name filter>` and `bun run test -- <path>`. Typecheck: `cargo check --workspace --all-targets` and `bun run typecheck`.
 Runner: plain commands. Lanes are Codex runs through foreman (model gpt-6.2-sol), one managed worktree each at `.claude/worktrees/<run>` on `foreman/<run>`, cut from the phase scaffold. Codex leaves its work uncommitted; the orchestrator reviews it, runs `check-lane`, commits on the lane branch and merges. Lane tests are written by the lane (the scaffold carries the test-case list, not test files).
 Worktree setup: `bun install --frozen-lockfile`.

@@ -10,6 +10,7 @@ import type {
 } from "@core/generated/types";
 import { DAY_MS } from "@core/time-grid";
 import type { MockTransport } from "./contracts";
+import { type LocalReports, localReports } from "./developer-files";
 import { MOCK_HIGHLIGHTS } from "./disk-space-fixture";
 import {
   routeDiskSpace,
@@ -39,7 +40,7 @@ interface Plan extends MockVolume {
   ejectAt: number | null;
 }
 
-class Scan {
+export class Scan {
   readonly root: Node;
   readonly byId = new Map<number, Node>();
   readonly used: number;
@@ -55,6 +56,16 @@ class Scan {
     this.root = build(plan.tree, plan.skip);
     for (const n of nodes(this.root)) this.byId.set(n.id, n);
     this.used = plan.volume.used_bytes ?? 0;
+  }
+
+  previous: number | null = null;
+  compare(last: Scan | null) {
+    if (
+      last &&
+      last.plan.volume.mount === this.plan.volume.mount &&
+      last.plan.skipped.join("/") === this.plan.skipped.join("/")
+    )
+      this.previous = last.endedAt;
   }
 
   elapsed(now: number) {
@@ -356,7 +367,10 @@ export function createMockDiskSpace(
   now: () => number,
   remotes: SpaceRemotes = new Map(),
   initialMount?: string
-): SpaceMethods & HighlightMethods & Pick<MockTransport, "endSpaceSession"> {
+): SpaceMethods &
+  HighlightMethods &
+  LocalReports &
+  Pick<MockTransport, "endSpaceSession"> {
   const appstore = scenarios.includes("appstore");
   let running = seededScan(scenarios, initialMount, now());
   let nextId = running?.id ?? 0;
@@ -365,8 +379,10 @@ export function createMockDiskSpace(
   const settle = () => {
     running?.settle(now());
     if (!running || running.phase === "scanning") return;
-    if (running.phase === "done") report = running;
-    else ended = running;
+    if (running.phase === "done") {
+      running.compare(report);
+      report = running;
+    } else ended = running;
     running = null;
   };
   settle();
@@ -458,6 +474,15 @@ export function createMockDiskSpace(
         },
       },
       remotes
+    ),
+    ...localReports(
+      appstore,
+      now,
+      () => {
+        settle();
+        return report;
+      },
+      () => nextId
     ),
     endSpaceSession: () => {
       running?.end("cancelled", now());

@@ -3,6 +3,9 @@
 //! hides and drops the report when the dashboard is destroyed. A finished boot-volume
 //! scan also leaves its largest actionable folders (`SpaceHighlights`) in a small
 //! owner-only file, so the Overview can show them without scanning again.
+pub mod developer;
+#[cfg(test)]
+mod developer_tests;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -23,7 +26,10 @@ pub enum SpaceError {
     Scan(#[from] ScanError),
 }
 
+#[derive(Clone)]
 struct Entry {
+    eligible: bool,
+    previous: Option<Arc<developer::Comparison>>,
     id: u32,
     scan: Arc<Scan>,
     finished_ms: f64,
@@ -31,6 +37,7 @@ struct Entry {
 
 #[derive(Default)]
 struct Inner {
+    baseline: Option<developer::Baseline>,
     next_id: u32,
     running: Option<Entry>,
     report: Option<Entry>,
@@ -166,16 +173,25 @@ impl SpaceService {
             return Err(SpaceError::Busy);
         }
         let volume = plan.volume.mount.clone();
-        let scan = match platform::start(plan) {
+        let scan = match platform::start(plan, self.summary.is_some()) {
             Ok(scan) => scan,
             Err(e) => {
                 inner.ended = Some((SpacePhase::Failed, Some(e.to_string()), volume));
                 return Err(e.into());
             }
         };
+        if inner
+            .baseline
+            .as_ref()
+            .is_some_and(|old| !old.snapshot.matches(&scan))
+        {
+            inner.forget();
+        }
         inner.next_id = inner.next_id.wrapping_add(1);
         inner.running = Some(Entry {
             id: inner.next_id,
+            previous: None,
+            eligible: true,
             scan,
             finished_ms: 0.0,
         });
@@ -203,6 +219,7 @@ impl SpaceService {
         if let Some(entry) = inner.running.take() {
             entry.scan.cancel();
         }
+        inner.baseline = None;
         inner.report = None;
         inner.ended = None;
     }
@@ -250,8 +267,20 @@ fn settle(inner: &mut Inner) -> Option<&Entry> {
     }
     let mut entry = inner.running.take()?;
     let volume = entry.scan.plan().volume.mount.clone();
-    if phase == SpacePhase::Done && entry.scan.plan().root.exists() {
+    if phase == SpacePhase::Done && entry.scan.root_available() {
         entry.finished_ms = now_ms();
+        if entry.eligible
+            && let Some(snapshot) = entry.scan.snapshot()
+            && snapshot.comparable
+        {
+            entry.previous = inner
+                .baseline
+                .replace(developer::Baseline {
+                    snapshot: Arc::clone(snapshot),
+                    finished_ms: entry.finished_ms,
+                })
+                .map(|old| Arc::new(old.compare(snapshot)));
+        }
         inner.report = Some(entry);
         inner.ended = None;
         return inner.report.as_ref();
@@ -349,8 +378,8 @@ mod platform {
     pub fn plan(mount: &str, include: &[String]) -> Result<ScanPlan, ScanError> {
         space::plan(mount, include)
     }
-    pub fn start(plan: ScanPlan) -> Result<Arc<Scan>, ScanError> {
-        Scan::start(plan, BulkLister::for_this_thread, || {})
+    pub fn start(plan: ScanPlan, dashboard: bool) -> Result<Arc<Scan>, ScanError> {
+        Scan::start_with_projection(plan, BulkLister::for_this_thread, || {}, dashboard)
     }
 }
 
@@ -367,12 +396,12 @@ mod platform {
         space::plan(mount, include)
     }
     /// Enters the btrfs subvolumes mounted below the root (`linux::space`).
-    pub fn start(plan: ScanPlan) -> Result<Arc<Scan>, ScanError> {
+    pub fn start(plan: ScanPlan, dashboard: bool) -> Result<Arc<Scan>, ScanError> {
         let devices = plan.devices.clone();
         let lister = move || StdLister {
             devices: devices.clone(),
         };
-        Scan::start(plan, lister, || {})
+        Scan::start_with_projection(plan, lister, || {}, dashboard)
     }
 }
 
@@ -387,8 +416,8 @@ mod platform {
     pub fn plan(mount: &str, _include: &[String]) -> Result<ScanPlan, ScanError> {
         Err(ScanError::UnknownVolume(mount.to_owned()))
     }
-    pub fn start(plan: ScanPlan) -> Result<Arc<Scan>, ScanError> {
-        Scan::start(plan, StdLister::default, || {})
+    pub fn start(plan: ScanPlan, dashboard: bool) -> Result<Arc<Scan>, ScanError> {
+        Scan::start_with_projection(plan, StdLister::default, || {}, dashboard)
     }
 }
 
@@ -419,7 +448,7 @@ mod tests {
         }
     }
 
-    fn wait(service: &SpaceService, phase: SpacePhase) -> SpaceScanStatus {
+    pub(super) fn wait(service: &SpaceService, phase: SpacePhase) -> SpaceScanStatus {
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             let status = service.status();

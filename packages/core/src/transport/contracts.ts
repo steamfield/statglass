@@ -17,6 +17,7 @@ import type {
   CommandError,
   DeliveryOutcome,
   Destination,
+  DeveloperFiles,
   DeviceIntentInfo,
   DiskIoDevices,
   DiskIoPage,
@@ -66,6 +67,8 @@ import type {
   HostSamplesRequest,
   HostsChanged,
   HostVitals,
+  ListenerAction,
+  ListenerSnapshot,
   LiveMsg,
   Millis,
   NavigateRequested,
@@ -94,6 +97,7 @@ import type {
   SettingsSnapshot,
   SpaceFile,
   SpaceHighlights,
+  SpaceLocation,
   SpaceReport,
   SpaceScanStatus,
   SpaceSubtree,
@@ -413,6 +417,20 @@ export interface Transport {
     kind: SignalKind
   ): Promise<ProcessSignalResult>;
   /** What this build can do (D-065); fixed for the app run. */
+  readListeners(
+    host: HostId,
+    port: number | null
+  ): Promise<CommandResult<ListenerSnapshot>>;
+  releaseListeners(
+    host: HostId,
+    snapshot: number
+  ): Promise<CommandResult<null>>;
+  listenerAction(
+    host: HostId,
+    snapshot: number,
+    row: number,
+    action: ListenerAction
+  ): Promise<CommandResult<string>>;
   getEdition(): Promise<Edition>;
   /** The `~/.local/bin/statglass` link and whether it points at this app's CLI. */
   cliLinkStatus(): Promise<CommandResult<CliLinkStatus>>;
@@ -472,6 +490,22 @@ export interface Transport {
     host: HostId
   ): Promise<CommandResult<SpaceHighlights | null>>;
   /** Shows a folder of the highlights in Finder (local only). */
+  diskSpaceLocate(
+    host: HostId,
+    report: number,
+    parts: string[],
+    largest: number | null
+  ): Promise<CommandResult<SpaceLocation>>;
+  diskSpaceDeveloperFiles(
+    host: HostId,
+    report: number
+  ): Promise<CommandResult<DeveloperFiles>>;
+  diskSpaceRevealDeveloperFolder(
+    host: HostId,
+    report: number,
+    handle: number
+  ): Promise<CommandResult<null>>;
+  diskSpaceForgetComparison(host: HostId): Promise<CommandResult<null>>;
   diskSpaceRevealHighlight(path: string): Promise<CommandResult<null>>;
   getUpdateStatus(): Promise<UpdateStatus>;
   checkForUpdates(): Promise<CommandResult<UpdateStatus>>;
