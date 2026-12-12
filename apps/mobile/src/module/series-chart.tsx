@@ -15,6 +15,11 @@ import { ModuleFrameChartReporter } from "@/module/module-frame";
 
 export type { HistoryNoticeError, SeriesView } from "@/data/module-series";
 
+/** How a page draws from the view: one chart with the notice below, or its own layout. */
+type ChartDraw =
+  | { render: (view: SeriesView) => ReactNode }
+  | { layout: (view: SeriesView, notice: ReactNode) => ReactNode };
+
 /** Whether any series in the grid has a measured point. */
 function hasSamples(grid: SeriesView["grid"]): boolean {
   return Object.values(grid?.values ?? {}).some((series) =>
@@ -47,9 +52,10 @@ function shouldShowHistoryNote(
 }
 
 /**
- * Picks the chart's points from `series` (`useSeriesView`), draws them with `render`,
- * reports source and event-truncation state to `ModuleFrame`, and shows the history
- * notice below it only while history is the chart's source.
+ * Picks the chart's points from `series` (`useSeriesView`) once per tick and reports
+ * source and event-truncation state to `ModuleFrame`. The history notice, null unless
+ * history is the chart's source, goes below what `render` draws; a page that draws two
+ * charts from the one view passes `layout` instead and places the notice itself.
  *
  * @param hostName - The host's display name for the notice's wording.
  * @throws {RangeError} When `series.range` is empty or reversed.
@@ -57,12 +63,11 @@ function shouldShowHistoryNote(
 export function SeriesChart({
   series,
   hostName,
-  render,
+  ...draw
 }: {
   series: ModuleSeries;
   hostName?: string | undefined;
-  render: (view: SeriesView) => ReactNode;
-}) {
+} & ChartDraw) {
   const view = useSeriesView(series);
   const liveFlowing = useHostLive(
     series.host,
@@ -76,28 +81,27 @@ export function SeriesChart({
   );
   const eventsTruncated = hasTruncatedEvents(series.data);
   useEffect(() => {
-    reportChartState?.({
-      source: view.source,
-      showHistoryNote,
-      eventsTruncated,
-    });
-  }, [reportChartState, view.source, showHistoryNote, eventsTruncated]);
+    reportChartState?.({ showHistoryNote, eventsTruncated });
+  }, [reportChartState, showHistoryNote, eventsTruncated]);
   useEffect(
     () => () => {
       reportChartState?.(null);
     },
     [reportChartState]
   );
+  const notice =
+    view.source === "history" ? (
+      <HistoryNotice
+        query={series}
+        hostName={hostName}
+        hasSamples={hasSamples(view.grid)}
+      />
+    ) : null;
+  if ("layout" in draw) return draw.layout(view, notice);
   return (
     <>
-      {render(view)}
-      {view.source === "history" && (
-        <HistoryNotice
-          query={series}
-          hostName={hostName}
-          hasSamples={hasSamples(view.grid)}
-        />
-      )}
+      {draw.render(view)}
+      {notice}
     </>
   );
 }

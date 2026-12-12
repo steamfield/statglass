@@ -2,11 +2,7 @@
 import { type ByteUnits, formatBytes } from "@core/format";
 import type { Event } from "@core/generated/types";
 import { type ComponentProps, useCallback } from "react";
-import {
-  type ModuleSeries,
-  type SeriesView,
-  useSeriesView,
-} from "@/data/module-series";
+import type { SeriesView } from "@/data/module-series";
 import { type Ceiling, ModuleChart } from "@/module/module-chart";
 import { ModuleNotice } from "@/module/module-notice";
 
@@ -39,17 +35,21 @@ export function swapCeiling(bytes: ByteUnits): Ceiling {
     : { min: DECIMAL_SWAP_FLOOR, ladder: "decimal" };
 }
 
-/** The swap chart; reads its own points so the history notice stays with the used chart. */
+/**
+ * The swap chart, drawn from the used chart's view so both read the ring once per tick.
+ * @param loaded - Whether the history read succeeded, so a missing swap series is real.
+ */
 export function SwapChart({
-  series,
+  view,
+  loaded,
   chartProps,
   bytes,
 }: {
-  series: ModuleSeries;
+  view: SeriesView;
+  loaded: boolean;
   chartProps: (view: SeriesView) => ChartCommon;
   bytes: ByteUnits;
 }) {
-  const view = useSeriesView(series);
   const format = useCallback(
     (value: number) => formatBytes(value, { units: bytes }),
     [bytes]
@@ -71,7 +71,7 @@ export function SwapChart({
         height={SWAP_CHART_HEIGHT}
         label="Swap used"
       />
-      {series.isSuccess && !hasSwapSamples && (
+      {loaded && !hasSwapSamples && (
         <ModuleNotice message="No swap samples in this range" />
       )}
     </>

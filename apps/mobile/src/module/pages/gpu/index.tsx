@@ -12,12 +12,7 @@ import {
   useHostLive,
   useHostLiveSubscription,
 } from "@/data/live";
-import {
-  type ModuleSeries,
-  type SeriesView,
-  useModuleSeries,
-  useSeriesView,
-} from "@/data/module-series";
+import { type SeriesView, useModuleSeries } from "@/data/module-series";
 import { LiveProcessTable } from "@/module/live-process-table";
 import { ModuleChart } from "@/module/module-chart";
 import { ModuleFrame } from "@/module/module-frame";
@@ -80,17 +75,21 @@ type ChartCommon = Pick<
   | "loading"
 >;
 
-/** The GPU power chart; reads its own points so its notice stays with the utilization chart. */
+/**
+ * The GPU power chart, drawn from the utilization chart's view so both read the ring once per tick.
+ * @param loaded - Whether the history read succeeded, so a missing power series is real.
+ */
 function GpuPowerChart({
-  series,
+  view,
+  loaded,
   windowMs,
   chartProps,
 }: {
-  series: ModuleSeries;
+  view: SeriesView;
+  loaded: boolean;
   windowMs: number;
   chartProps: (view: SeriesView) => ChartCommon;
 }) {
-  const view = useSeriesView(series);
   return (
     <>
       <ModuleChart
@@ -104,7 +103,7 @@ function GpuPowerChart({
         module="power"
         label="GPU power"
       />
-      {series.isSuccess && !hasPowerSamples(view.grid) && (
+      {loaded && !hasPowerSamples(view.grid) && (
         <ModuleNotice message="No power samples in this range" />
       )}
     </>
@@ -171,6 +170,16 @@ export function GpuPage({ host, remote }: ModulePageProps) {
       loading: view.loading,
     }) as const;
 
+  // Built here so a tick's re-render of the charts reuses it and skips it.
+  const frequency = (
+    <Frequency
+      host={host}
+      remote={remote}
+      dvfsMhz={record?.info.gpu_dvfs_mhz}
+      stats={data?.stats}
+      windowMs={windowMs}
+    />
+  );
   return (
     <>
       {connected && <GpuLiveStream host={host} />}
@@ -186,45 +195,45 @@ export function GpuPage({ host, remote }: ModulePageProps) {
         {available && (
           <>
             <GpuStats host={host} remote={remote} stats={data?.stats} />
-            <Card
-              className="gap-2"
-              testID="history-plot-layout"
-              onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
-            >
-              <SeriesChart
-                series={history}
-                hostName={record?.display_name}
-                render={(view) => (
-                  <ModuleChart
-                    {...chartProps(view)}
-                    key={windowMs}
-                    series={utilizationLines(view.grid)}
-                    ceiling={100}
-                    format={formatPercent}
-                    height={UTILIZATION_CHART_HEIGHT}
-                    module="gpu"
-                    label="GPU history"
-                  />
-                )}
-              />
-            </Card>
-            <Frequency
-              host={host}
-              remote={remote}
-              dvfsMhz={record?.info.gpu_dvfs_mhz}
-              stats={data?.stats}
-              windowMs={windowMs}
+            <SeriesChart
+              series={history}
+              hostName={record?.display_name}
+              layout={(view, historyNotice) => (
+                <>
+                  <Card
+                    className="gap-2"
+                    testID="history-plot-layout"
+                    onLayout={({ nativeEvent }) =>
+                      setWidth(nativeEvent.layout.width)
+                    }
+                  >
+                    <ModuleChart
+                      {...chartProps(view)}
+                      key={windowMs}
+                      series={utilizationLines(view.grid)}
+                      ceiling={100}
+                      format={formatPercent}
+                      height={UTILIZATION_CHART_HEIGHT}
+                      module="gpu"
+                      label="GPU history"
+                    />
+                    {historyNotice}
+                  </Card>
+                  {frequency}
+                  <Card className="gap-2">
+                    <Text variant="cardTitle" accessibilityRole="header">
+                      Power
+                    </Text>
+                    <GpuPowerChart
+                      view={view}
+                      loaded={history.isSuccess}
+                      windowMs={windowMs}
+                      chartProps={chartProps}
+                    />
+                  </Card>
+                </>
+              )}
             />
-            <Card className="gap-2">
-              <Text variant="cardTitle" accessibilityRole="header">
-                Power
-              </Text>
-              <GpuPowerChart
-                series={history}
-                windowMs={windowMs}
-                chartProps={chartProps}
-              />
-            </Card>
           </>
         )}
         {available && (

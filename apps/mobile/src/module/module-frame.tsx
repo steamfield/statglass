@@ -12,7 +12,6 @@ import {
   useState,
 } from "react";
 import { View } from "react-native";
-import type { SeriesSource } from "@/data/module-series";
 import { Entrance, EntranceProvider } from "@/ui/entrance";
 import { ScreenScroll } from "@/ui/screen-scroll";
 import { Text } from "@/ui/text";
@@ -26,7 +25,7 @@ export const HISTORY_RANGE_NOTE =
 
 /** Chart-derived state reported by `SeriesChart` up to its enclosing `ModuleFrame`. */
 export interface ModuleFrameChartState {
-  source: SeriesSource;
+  /** Already false unless history is the chart's source. */
   showHistoryNote: boolean;
   eventsTruncated: boolean;
 }
@@ -89,7 +88,6 @@ export function ModuleFrame({
   onRange,
   children,
   events,
-  eventsTruncated,
   showDate,
 }: {
   title: string;
@@ -100,8 +98,6 @@ export function ModuleFrame({
   children: ReactNode;
   /** Passing an events reply keeps its rows virtualized in the screen's scroll. */
   events?: readonly Event[] | undefined;
-  /** Explicit override when a caller knows the events reply was clamped. */
-  eventsTruncated?: boolean | undefined;
   showDate?: boolean;
 }) {
   const statusNotice = useContext(ModuleStatusNotice);
@@ -110,16 +106,14 @@ export function ModuleFrame({
   );
   const reportChartState = useCallback((next: ModuleFrameChartState | null) => {
     setChartState((previous) =>
-      previous?.source === next?.source &&
       previous?.showHistoryNote === next?.showHistoryNote &&
       previous?.eventsTruncated === next?.eventsTruncated
         ? previous
         : next
     );
   }, []);
-  const showHistoryNote =
-    chartState?.source === "history" && chartState.showHistoryNote;
-  const truncated = eventsTruncated ?? chartState?.eventsTruncated ?? false;
+  const showHistoryNote = chartState?.showHistoryNote ?? false;
+  const truncated = chartState?.eventsTruncated ?? false;
   // Each section of the page enters in reading order, as a desktop module page does.
   const body = (
     <EntranceProvider>
