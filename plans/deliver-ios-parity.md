@@ -280,6 +280,7 @@ Depends on: phase 1
 ### Phase 5: every chart on the series source, desktop geometry
 
 Scaffold: ce7dd758 (no new contracts: phase 2 and 4 interfaces are merged)
+Tag: ios-parity-phase-5
 
 Demo: all module pages and host page cards draw from the series source at desktop heights; screenshot pairs against the desktop.
 Depends on: phase 2
@@ -338,6 +339,8 @@ Depends on: phase 2
 - Done when: `bun run --cwd apps/mobile test -- test/cards test/host` passes, the mobile typecheck is clean, and the bench script prints the new scenario (run it as its header documents).
 
 ### Phase 6: states, and the overlay on the chart
+
+Scaffold: ce9e5c27 (no new contracts: earlier phases' interfaces are merged)
 
 Demo: host cards show history and read-failure notices; scrub shows markers and bucket width; a module page on a new host draws 1 Hz back to the start of a 15 m window.
 Depends on: phase 4, phase 5
@@ -409,12 +412,29 @@ Depends on: phase 4, phase 5
 
 ### Phase 7: the Mac's units everywhere on the phone
 
+Scaffold: ce9e5c27 (no new contracts: earlier phases' interfaces are merged)
+
 Demo: a phone paired with a GiB, bits/s Mac shows GiB and bits/s on the hosts list, host page and module pages.
 Depends on: phase 3, phase 6
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | apps/mobile/src/hosts/host-row.tsx, apps/mobile/src/data/sparkline-model.ts, apps/mobile/src/host/live-card.tsx, apps/mobile/src/module/pages/memory/, apps/mobile/src/module/pages/network/, apps/mobile/src/data/processes.ts | | | sonnet | pending | | |
+| a | M | apps/mobile/src/data/display-units.ts, apps/mobile/src/hosts/row-context.tsx, apps/mobile/src/hosts/host-row.tsx, apps/mobile/src/host/live-card.tsx, apps/mobile/src/cards/, apps/mobile/src/module/pages/memory/, apps/mobile/src/module/pages/network/, apps/mobile/src/data/processes.ts, packages/core/src/host-readings.ts, packages/core/src/host-readings.test.ts, src/app/routes/dashboard/hosts/_lib/host-card-model.ts, apps/mobile/test/units/ | packages/core/src/format/units.ts, packages/core/src/format/bytes.ts, src/app/hooks/use-units.ts, packages/core/src/popover/cards/memory.ts | | opus | pending | | |
+
+#### Lane a brief
+
+- Goal: a phone paired with a Mac set to GiB and bits/s shows GiB and bits/s everywhere the Mac would: hosts list, host page cards, Memory and Network pages, process tables (D-165 item 4; RFC 4.5 "Units").
+- Interface: `useDisplayUnits()` in `apps/mobile/src/data/display-units.ts` returns the core formatter options, `DisplayUnits` from `@core/format` (`{ rate, bytes, temperature }`) built with `displayUnits` from the stored `SharedUnits`, so call sites pass `{ units: units.bytes }` / `{ units: units.rate }` exactly as the desktop does with `useUnits()` (`src/app/hooks/use-units.ts`). Temperature stays the phone's own choice (D-164 item 5): fill it from whatever the phone uses today, not from the Mac. Rename the phone's current `DisplayUnits` alias so the name means one thing.
+- Behavior:
+  - Shared readings: `hostReadings(vitals, live)` in `@core/host-readings` formats memory, disk and rates without units, on both apps. Give it a units argument (a measurable input, not a platform flag, per rules/shared-packages.md) and pass `useUnits()` from the desktop's `host-card-model.ts` callers too, so the Mac's Hosts cards also follow its own Units setting (a desktop bug the phone inherited).
+  - Phone call sites: Memory page and live stats, the swap floor (100 MB today, hard-coded decimal: it follows the memory unit as the desktop's does), Network page live stats, history chart axis and scrub, process table columns (`processes.ts`), host page cards (`cards/`, `live-card.tsx`), hosts row readings (`row-context.tsx`). The welcome example preview keeps fixed units.
+  - Installed memory size stays `formatMarketingMemory` ("24 GB" in both modes), as on the desktop.
+- Entry points: phone with no paired Mac (defaults: GB, MB/s); paired with a GiB + bits/s Mac; units changing after a later pairing (every screen updates without relaunch).
+- Invalid inputs: none beyond D-165's lenient decode (already in phone-settings).
+- Mutations: a call site left on defaults; temperature taken from the Mac; desktop Hosts card still ignoring Units.
+- Tests: `apps/mobile/test/units/` renders the hosts list, a host page and the Memory and Network pages with stored units `{ memory: "binary", network: "bits_per_sec" }` and asserts "GiB" and "Mb/s"/"Gb/s" text, plus defaults with none stored; `packages/core/src/host-readings.test.ts` covers both unit modes; one desktop Hosts test with bits/s set.
+- Out of scope: temperature units; new settings UI on the phone (there is none, by decision 8).
+- Done when: `bun run --cwd apps/mobile test` and `bun run test -- packages/core/src/host-readings src/app/routes/dashboard/hosts` pass; both typechecks clean.
 
 ## Log
 
@@ -438,5 +458,6 @@ Depends on: phase 3, phase 6
 - 2026-12-12: lanes 3a and 3b merged as a pair; the 3a merge commit was made with --no-verify because it can't typecheck without 3b (the 3b merge ran the hooks). Eight hosts-list tests and the demand test asserted the old row; fixed on deliver/ios-parity-3fix.
 - 2026-12-12: phase 2/4 review: two blocks, both in the series hook. The page-level ring subscription re-renders the whole CPU page each tick, and the history notice shows under a ring chart. Contract change: `SeriesChart` (`apps/mobile/src/module/series-chart.tsx`, lane 5b) owns the ring subscription and the source-aware loading, error and notice; pages render charts through it (lane 5a). 5b also owns `module-series-regressions.test.tsx`. Follow-ups: the head stitch skips work once the ring covers the window (5b); the mock RecentSamples reply matches the host (empty series omitted, selector order, 64 cap) and units survive a pairing cancelled after the call started, fixed on deliver/ios-parity-r24.
 - 2026-12-12: phase 3 gate green (3,303 Vitest, 762 jest); tagged ios-parity-phase-3 on 9e67a2d2. Lane 5b merged into 5a so the SeriesChart contract and its five page callers land together; 5a also owns three tests that asserted the history notice over a ring chart.
+- 2026-12-12: phase 5 gate: one timeout in statglass-remote-helper `restricted.rs:115` under load (crate untouched since phase 3, passes alone in 0.19 s); rerun green (3,303 Vitest, 794 jest). Tagged ios-parity-phase-5 on ce9e5c27. Phase 6 and 7 briefs written; phase 7 also fixes the Mac Hosts cards ignoring Units (`hostReadings` formats without units on both apps).
 
 ## Follow-ups
