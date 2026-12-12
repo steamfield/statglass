@@ -3,6 +3,8 @@ import { brushBucketMs } from "@core/brush";
 import {
   bucketCount,
   MAX_CHART_POINTS,
+  MIRROR_MAX_BARS,
+  mirrorBucketMs,
   plainBucketMs,
 } from "@core/chart-buckets";
 import {
@@ -40,8 +42,23 @@ export type ModuleSeries = Omit<ReturnType<typeof useModuleHistory>, "grid"> & {
   source: SeriesSource;
 };
 
+/**
+ * How a chart groups its points: `area` is the desktop's line and area ladder (up to
+ * `MAX_CHART_POINTS`), `mirror` its mirrored bar charts (up to `MIRROR_MAX_BARS`).
+ */
+export type BucketLadder = "area" | "mirror";
+
+/** Options for `useModuleSeries`. */
+export interface ModuleSeriesOptions {
+  /** Bucket ladder for the chart; `area` when absent. */
+  buckets?: BucketLadder;
+}
+
 /** Points per series a module's history read asks for: the desktop cap, within the remote's. */
-const MODULE_HISTORY_POINTS = Math.min(MAX_CHART_POINTS, HISTORY_MAX_POINTS);
+const HISTORY_POINTS: Record<BucketLadder, number> = {
+  area: Math.min(MAX_CHART_POINTS, HISTORY_MAX_POINTS),
+  mirror: Math.min(MIRROR_MAX_BARS, HISTORY_MAX_POINTS),
+};
 
 const selectGridInterval = (state: PhoneLive) => gridIntervalMs(state.status);
 const selectFirstRowMs = (state: PhoneLive) => state.columns.firstTsMs();
@@ -50,24 +67,30 @@ const selectFirstRowMs = (state: PhoneLive) => state.columns.firstTsMs();
  * The fixed history budget once the plot has been measured, so the read still waits
  * for layout but no longer scales with the plot's width.
  */
-function moduleHistoryWidth(width: PlotWidth): PlotWidth {
+function moduleHistoryWidth(width: PlotWidth, points: number): PlotWidth {
   const measured = typeof width === "number" ? width : (width?.columns ?? 0);
   return Number.isFinite(measured) && measured >= 1
-    ? { columns: MODULE_HISTORY_POINTS }
+    ? { columns: points }
     : null;
 }
 
 /**
- * The desktop's ring ladder: the narrowest bucket that keeps the window within
- * `MAX_CHART_POINTS`, snapped to the brush widths.
+ * The desktop's ring buckets for a ladder: the narrowest bucket that keeps the window
+ * within the ladder's cap (`plainBucketMs` for areas, `mirrorBucketMs` for bars),
+ * snapped to the brush widths as `live-mirror-chart.tsx` and `use-window-series.ts` do.
  *
  * @throws {RangeError} When `windowMs` or `intervalMs` is not a positive finite number.
  */
-function ringGridShape(windowMs: number, intervalMs: number) {
-  const bucketMs = brushBucketMs(
-    plainBucketMs(windowMs, intervalMs, MAX_CHART_POINTS),
-    intervalMs
-  );
+function ringGridShape(
+  windowMs: number,
+  intervalMs: number,
+  buckets: BucketLadder
+) {
+  const plainMs =
+    buckets === "mirror"
+      ? mirrorBucketMs(windowMs, intervalMs, MIRROR_MAX_BARS)
+      : plainBucketMs(windowMs, intervalMs, MAX_CHART_POINTS);
+  const bucketMs = brushBucketMs(plainMs, intervalMs);
   return { bucketMs, count: bucketCount(windowMs, bucketMs) };
 }
 
@@ -117,12 +140,14 @@ function useRingGrid(
   host: HostId,
   keys: readonly string[],
   windowMs: number,
+  buckets: BucketLadder,
   history: SeriesGrid | null,
   enabled: boolean
 ): SeriesGrid | null {
+  // `gridIntervalMs` never returns 0, which the bucket math rejects.
   const intervalMs = useHostLive(host, selectGridInterval);
   const firstRingMs = useHostLive(host, selectFirstRowMs);
-  const { bucketMs, count } = ringGridShape(windowMs, intervalMs);
+  const { bucketMs, count } = ringGridShape(windowMs, intervalMs, buckets);
   const ring = useRingBuckets(host, keys, bucketMs, count, { enabled });
   return useMemo(() => {
     if (ring.endMs === null || !hasRawRows(ring.values, keys)) return null;
@@ -155,11 +180,13 @@ function useRingRange(
  *
  * The ring when the range is rolling, no longer than `RING_SPAN_MS`, and the ring holds
  * raw rows for the keys; stored history otherwise (fixed ranges, longer windows, compact
- * demand). Ring points use `plainBucketMs(window, gridInterval, MAX_CHART_POINTS)` snapped
- * with `brushBucketMs`, the desktop's ladder; buckets wholly before the ring's first row
- * take the history head's values. History is asked for `min(MAX_CHART_POINTS,
- * HISTORY_MAX_POINTS)` points. History still loads on ring windows for stats, gaps and
- * events, and its error is not the chart's error while the ring covers the window.
+ * demand). Ring points use the desktop's ladder snapped with `brushBucketMs`:
+ * `plainBucketMs(window, gridInterval, MAX_CHART_POINTS)` by default, or
+ * `mirrorBucketMs(window, gridInterval, MIRROR_MAX_BARS)` with `{ buckets: "mirror" }`.
+ * Buckets wholly before the ring's first row take the history head's values. History is
+ * asked for the ladder's cap within `HISTORY_MAX_POINTS` (500 or 120 points). History
+ * still loads on ring windows for stats, gaps and events, and its error is not the
+ * chart's error while the ring covers the window.
  *
  * @throws Outside PhoneTransportProvider, or before a transport is chosen.
  * @throws {RangeError} When `range` is empty or reversed.
@@ -169,13 +196,14 @@ export function useModuleSeries(
   read: ModuleRead,
   range: HistoryRange,
   width: PlotWidth,
-  connected: boolean
+  connected: boolean,
+  { buckets = "area" }: ModuleSeriesOptions = {}
 ): ModuleSeries {
   const history = useModuleHistory(
     host,
     read,
     range,
-    moduleHistoryWidth(width),
+    moduleHistoryWidth(width, HISTORY_POINTS[buckets]),
     connected
   );
   const windowMs = range.toMs - range.fromMs;
@@ -188,6 +216,7 @@ export function useModuleSeries(
     host,
     read.gridKeys,
     windowMs,
+    buckets,
     history.grid,
     ringEligible
   );

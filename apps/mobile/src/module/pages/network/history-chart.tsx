@@ -3,7 +3,6 @@ import { timeTicks, valueTicks } from "@core/chart-math/axis-ticks";
 import { eventLabel } from "@core/events";
 import { formatHistoryTime, formatRate, MISSING } from "@core/format";
 import type { Event, Gap } from "@core/generated/types";
-import type { historyGrid } from "@core/history-grid";
 import { gapBands } from "@core/history-state";
 import { NETWORK_HERO } from "@core/module-hero";
 import { DAY_MS, MINUTE_MS } from "@core/time-grid";
@@ -16,6 +15,7 @@ import { memo, useMemo, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import type { HistoryRange } from "@/data/history";
+import type { SeriesGrid } from "@/data/module-series";
 import { useNiceCeiling } from "@/data/nice-ceiling";
 import { useChartScrub } from "@/module/chart-scrub";
 import { Button } from "@/ui/button";
@@ -25,8 +25,9 @@ import { GapBands } from "@/widgets/gap-bands";
 import { MirrorBarsPlot } from "@/widgets/mirror-bars";
 
 const { upKey, downKey, upLabel, downLabel, minCeiling } = NETWORK_HERO.chart;
-const UP_HEIGHT = 64;
-const DOWN_HEIGHT = 96;
+// The desktop's module mirror chart: 72 up, 120 down and the 1 pt axis, 193 in all.
+const UP_HEIGHT = 72;
+const DOWN_HEIGHT = 120;
 const HEIGHT = UP_HEIGHT + DOWN_HEIGHT + 1;
 const SUBJECT = "Network history, upload above the line, download below";
 const NO_VALUES: readonly (number | null)[] = [];
@@ -101,7 +102,7 @@ export function NetworkHistoryChart({
   gaps,
   events,
 }: {
-  grid: ReturnType<typeof historyGrid> | null;
+  grid: SeriesGrid | null;
   range: HistoryRange;
   nowMs: number;
   loading: boolean;
@@ -260,7 +261,9 @@ export function NetworkHistoryChart({
       {time !== null && (
         <View className="flex-row flex-wrap items-start justify-between gap-2">
           <View className="shrink gap-1">
-            <Text variant="caption">{time}</Text>
+            <Text variant="caption" tabular>
+              {time}
+            </Text>
             <Text variant="value">
               {upLabel} · {upload}
             </Text>

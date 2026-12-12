@@ -261,7 +261,7 @@ test("a focused Network page reads addresses when its connecting host becomes re
 });
 
 test("Network draws the two rates, direction ceilings and time ticks, and reads the chosen bucket", async () => {
-  const transport = createMockTransport({ autoTick: false });
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
   const first = now - 15 * MINUTE_MS;
   jest
     .spyOn(transport, "hostHistory")
@@ -334,7 +334,7 @@ test("Network draws the two rates, direction ceilings and time ticks, and reads 
 });
 
 test("empty Network history explains that there are no samples to inspect", async () => {
-  const transport = createMockTransport({ autoTick: false });
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
   jest.spyOn(transport, "hostHistory").mockResolvedValue({
     status: "ok",
     data: {
@@ -479,7 +479,7 @@ test("Network reports busy history after bounded retry and offers a working Retr
 });
 
 test("a lower Network peak holds the previous scale for a minute", async () => {
-  const transport = createMockTransport({ autoTick: false });
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
   let peak = 20e6;
   const read = jest
     .spyOn(transport, "hostHistory")
@@ -529,19 +529,4 @@ test("a lower Network peak holds the previous scale for a minute", async () => {
   expect(
     await screen.findByText(`↓ Download · ${formatRate(peak)}`)
   ).toBeOnTheScreen();
-});
-
-test("Network asks for one bar per six points of plot, like the desktop's narrow mirror charts", async () => {
-  const transport = createMockTransport({ autoTick: false });
-  const history = jest.spyOn(transport, "hostHistory");
-  await openModule(transport, "network");
-  await layoutChart();
-  await waitFor(() =>
-    expect(history).toHaveBeenCalledWith(
-      expect.objectContaining({ max_points: 50 })
-    )
-  );
-  expect(history).not.toHaveBeenCalledWith(
-    expect.objectContaining({ max_points: 120 })
-  );
 });
