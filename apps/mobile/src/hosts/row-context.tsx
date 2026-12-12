@@ -64,9 +64,11 @@ type Readings = ReturnType<typeof rowReadings>;
 export function RowContext({
   readings,
   cpu,
+  ticks,
 }: {
   readings: Readings;
-  cpu: RowCharts["cpu"];
+  cpu: RowCharts["cpu"] | null;
+  ticks: RowCharts["cpuTicks"];
 }) {
   return (
     <View className="gap-3">
@@ -78,7 +80,12 @@ export function RowContext({
             {readings.cpu}
           </Text>
         </View>
-        {cpu && <StreamArea variant="spark" {...cpu} height={ROW_CPU_HEIGHT} />}
+        {cpu && (
+          <>
+            <StreamArea {...cpu} height={ROW_CPU_HEIGHT} />
+            <WindowTicks ticks={ticks} />
+          </>
+        )}
       </View>
       <InlineBar
         label="Memory"
@@ -88,6 +95,30 @@ export function RowContext({
         accent="mem"
       />
       <ReadingsGrid items={readings.vitals} />
+    </View>
+  );
+}
+
+/** The window labels under the CPU plot, spread edge to edge; "now" is brighter. */
+function WindowTicks({ ticks }: { ticks: readonly string[] }) {
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      className="flex-row justify-between"
+    >
+      {ticks.map((tick, i) => (
+        <Text
+          // A window under 2 s repeats a label; the slot is the identity.
+          // biome-ignore lint/suspicious/noArrayIndexKey: fixed tick slots
+          key={i}
+          variant="caption"
+          tone={i === ticks.length - 1 ? undefined : "faint"}
+          tabular
+        >
+          {tick}
+        </Text>
+      ))}
     </View>
   );
 }

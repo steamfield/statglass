@@ -76,7 +76,15 @@ function useRow(host: HostRecord, needsPairing: boolean) {
   // first status read is out the blank readings stay, so the row doesn't jump.
   const pendingRemote = !needsPairing && !host.is_local && status.isPending;
   const collapsed = !connected && !pendingRemote;
-  return { connection, stale, readings, errors, cpu, collapsed };
+  return {
+    connection,
+    stale,
+    readings,
+    errors,
+    cpu,
+    ticks: charts.cpuTicks,
+    collapsed,
+  };
 }
 
 function rowLabel(
@@ -136,7 +144,9 @@ export function HostRow({
           connection={row.connection}
           diskWarning={row.readings.diskWarning}
         />
-        {!row.collapsed && <RowContext readings={row.readings} cpu={row.cpu} />}
+        {!row.collapsed && (
+          <RowContext readings={row.readings} cpu={row.cpu} ticks={row.ticks} />
+        )}
         {row.errors.map((error) => (
           <Text key={error} variant="caption" tone="destructive">
             {error}

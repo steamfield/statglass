@@ -6,6 +6,7 @@
 import { commandError } from "@core/command-error";
 import type { HostId, LiveMsg } from "@core/generated/types";
 import { hostClock } from "@core/host-clock";
+import { liveWindowTicks } from "@core/live-window";
 import { hostKeys } from "@core/query-keys";
 import { bucketIndex } from "@core/series-stats";
 import { HOUR_MS } from "@core/time-grid";
@@ -30,6 +31,7 @@ import type { PhoneTransport } from "./seam";
 import {
   appendSummary,
   cpuSparkline,
+  emptyCpuSparkline,
   loadingCpuSparkline,
   rowBucketCount,
   rowBucketMs,
@@ -339,12 +341,24 @@ export function useHostSparkline(id: HostId, allowed = true): RowCharts {
       ? { page: answer.page, toMs: answer.range.toMs }
       : null;
     const plotted = rowCpuWindow(reply, stream.summaries, windowMs, bucketMs);
-    if (!plotted) return null;
+    // Before the read starts (a query not yet enabled) the plot is still loading.
+    if (!plotted)
+      return history.isPending
+        ? loadingCpuSparkline(windowMs)
+        : emptyCpuSparkline(windowMs);
     const gaps = answer ? rowGapBands(answer.page, plotted.timing) : [];
     return cpuSparkline(plotted.values, plotted.timing, gaps);
-  }, [answer, bucketMs, history.isLoading, stream.summaries, windowMs]);
+  }, [
+    answer,
+    bucketMs,
+    history.isLoading,
+    history.isPending,
+    stream.summaries,
+    windowMs,
+  ]);
   return {
     cpu,
+    cpuTicks: liveWindowTicks(windowMs),
     latest: latestReadings(latest, host.memoryBytes),
     pending: history.isLoading,
     stale: stream.stale,

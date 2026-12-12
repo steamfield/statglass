@@ -34,7 +34,7 @@ const NOW =
 type MockTransport = ReturnType<typeof createMockTransport>;
 
 function RowProbe() {
-  const { cpu } = useHostSparkline(MOCK_HOST_ID);
+  const { cpu, cpuTicks } = useHostSparkline(MOCK_HOST_ID);
   const values = cpu?.series[0]?.values ?? [];
   return (
     <>
@@ -43,6 +43,17 @@ function RowProbe() {
         {JSON.stringify(values.slice(-2).map(roundTenth))}
       </Text>
       <Text accessibilityLabel="Chart name">{cpu?.ariaLabel ?? "none"}</Text>
+      <Text accessibilityLabel="Plot">
+        {JSON.stringify({
+          height: cpu?.height,
+          yMax: cpu?.yMax,
+          gridlines: cpu?.gridlines,
+          gaps: cpu?.gaps?.length,
+          values: cpu?.series[0]?.values.filter((value) => value !== null)
+            .length,
+        })}
+      </Text>
+      <Text accessibilityLabel="Ticks">{JSON.stringify(cpuTicks)}</Text>
     </>
   );
 }
@@ -165,7 +176,7 @@ test.each([
     await renderRow(transport, windowMs);
     await waitFor(() =>
       expect(screen.getByLabelText("Chart name")).toHaveTextContent(
-        new RegExp(`^CPU history over the last ${words}, peak \\d+%`)
+        new RegExp(`^CPU history over the last ${words}(?!, loading)`)
       )
     );
     const request = lastRequest(history);
@@ -252,13 +263,15 @@ test("at 7 days a row unmounted and remounted inside an hour reuses its reply", 
   const history = jest.spyOn(transport, "hostHistory");
   await renderRow(transport, SEVEN_DAYS);
   await waitFor(() =>
-    expect(screen.getByLabelText("Chart name")).toHaveTextContent(/peak/)
+    expect(screen.getByLabelText("Chart name")).toHaveTextContent(
+      /^CPU history over the last 7 days(?!, loading)/
+    )
   );
   await fireEvent.press(screen.getByLabelText("Toggle row"));
   await act(() => jest.advanceTimersByTimeAsync(30 * MINUTE_MS));
   await fireEvent.press(screen.getByLabelText("Toggle row"));
   expect(screen.getByLabelText("Chart name")).toHaveTextContent(
-    /^CPU history over the last 7 days, peak/
+    /^CPU history over the last 7 days(?!, loading)/
   );
   await act(() => jest.advanceTimersByTimeAsync(1_000));
   expect(history).toHaveBeenCalledTimes(1);
@@ -301,4 +314,57 @@ test("retained summaries never outgrow the open and just-closed buckets", () => 
         Math.floor(ts / bucketMs) === Math.floor((covered + 5_000) / bucketMs)
     )
   ).toBe(true);
+});
+
+test("a 12% idle host plots on the fixed 0 to 100 scale with a gridline at 50", async () => {
+  const transport = createMockTransport({ autoTick: false });
+  jest
+    .spyOn(transport, "hostHistory")
+    .mockImplementation(async (request) => ok(cpuReply(request, 10_000, 12)));
+  await renderRow(transport, 5 * MINUTE_MS);
+  await waitFor(() =>
+    expect(screen.getByLabelText("Plot")).toHaveTextContent(/"yMax":100/)
+  );
+  expect(
+    JSON.parse(screen.getByLabelText("Plot").props.children)
+  ).toMatchObject({ yMax: 100, gridlines: [50], height: 72 });
+});
+
+test.each([
+  [5 * MINUTE_MS, ["−5m", "−3m", "now"]],
+  [15 * MINUTE_MS, ["−15m", "−8m", "now"]],
+  [SEVEN_DAYS, ["−7d", "−84h", "now"]],
+])("a %d ms window labels its ticks %j", async (windowMs, ticks) => {
+  const transport = createMockTransport({ autoTick: false });
+  await renderRow(transport, windowMs);
+  expect(JSON.parse(screen.getByLabelText("Ticks").props.children)).toEqual(
+    ticks
+  );
+});
+
+test("a window with no CPU readings keeps the 72 pt plot and its gap band", async () => {
+  const transport = createMockTransport({ autoTick: false });
+  jest.spyOn(transport, "hostHistory").mockImplementation(async (request) =>
+    ok({
+      ...cpuReply(request, 10_000, 0),
+      series: [],
+      gaps: [
+        {
+          start_ms: request.from_ms - 1_000,
+          end_ms: null,
+          module: null,
+          reason: "sleep" as const,
+        },
+      ],
+    })
+  );
+  await renderRow(transport, 5 * MINUTE_MS);
+  await waitFor(() =>
+    expect(screen.getByLabelText("Chart name")).toHaveTextContent(
+      /^CPU history over the last 5 minutes, no readings$/
+    )
+  );
+  expect(
+    JSON.parse(screen.getByLabelText("Plot").props.children)
+  ).toMatchObject({ height: 72, values: 0, gaps: 1 });
 });

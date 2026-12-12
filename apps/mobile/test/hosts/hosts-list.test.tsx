@@ -44,6 +44,7 @@ import { Text } from "@/ui/text";
 
 const NOW = new Date(2026, 10, 24, 14, 0).getTime();
 const MINUTE = 60_000;
+const hidden = { includeHiddenElements: true };
 
 function HostDetails() {
   const { host } = useLocalSearchParams();
@@ -352,12 +353,11 @@ test("uses integer epoch milliseconds even with a fractional monotonic clock", a
   expect(Number.isInteger(request?.to_ms)).toBe(true);
 });
 
-test("describes the CPU chart, its plotted peak and gaps, and labels the percentage ceiling", async () => {
-  const transport = sparklineDemo();
-  // Hand-built so the peak the label announces is a known value.
-  jest.spyOn(transport, "hostHistory").mockImplementation(async (request) =>
+/** A one-series CPU history reply with a point per entry, `[minutes from the start, avg]`. */
+function cpuHistory(points: [number, number][]) {
+  return async (request: HostHistoryRequest) =>
     ok({
-      tier: "m1",
+      tier: "m1" as const,
       bucket_ms: MINUTE,
       complete_to_ms: request.to_ms ?? NOW,
       gaps: [],
@@ -368,27 +368,74 @@ test("describes the CPU chart, its plotted peak and gaps, and labels the percent
         {
           key: { metric: "cpu.total", labels: [] },
           hold_ms: MINUTE,
-          points: [
-            { t: request.from_ms, avg: 5, min: 5, max: 5 },
-            { t: request.from_ms + 2 * MINUTE, avg: 24, min: 12, max: 40 },
-          ],
+          points: points.map(([minute, avg]) => ({
+            t: request.from_ms + minute * MINUTE,
+            avg,
+            min: avg,
+            max: avg,
+          })),
         },
       ],
-    })
+    });
+}
+
+function cpuPlot() {
+  return screen.getByRole("image", { name: /^CPU history over the last/ });
+}
+
+function ruleYs(plot: ReturnType<typeof cpuPlot>) {
+  return plot
+    .queryAll((el) => el.type === "RNSVGLine")
+    .map((rule) => Number(rule.props.y1));
+}
+
+test("describes the CPU chart and its gaps without a plotted peak", async () => {
+  const transport = sparklineDemo();
+  jest.spyOn(transport, "hostHistory").mockImplementation(
+    cpuHistory([
+      [0, 5],
+      [2, 24],
+    ])
   );
   await renderHosts(transport);
   expect(
     await screen.findByRole("button", {
-      name: /MacBook Pro.*CPU history over the last 15 minutes, peak 24%, gaps in history/,
+      name: /MacBook Pro.*CPU history over the last 15 minutes, gaps in history/,
     })
   ).toBeOnTheScreen();
-  expect(
-    screen.getByRole("image", {
-      name: /^CPU history over the last 15 minutes, peak 24%/,
-    })
-  ).toBeOnTheScreen();
-  // The plotted bucket averages set the ceiling, not the stored maximum.
-  expect(screen.getByText("30%")).toBeOnTheScreen();
+});
+
+test("a 12% idle host plots on the Mac's fixed 0 to 100 scale with a gridline at 50", async () => {
+  const transport = sparklineDemo();
+  const points = Array.from({ length: 15 }, (_, i): [number, number] => [
+    i,
+    12,
+  ]);
+  jest.spyOn(transport, "hostHistory").mockImplementation(cpuHistory(points));
+  await renderHosts(transport);
+  await screen.findByRole("image", { name: /^CPU history(?!.*loading)/ });
+  // 72 pt plot: the 50 line sits at the middle, and no peak-fitted ceiling label shows.
+  expect(ruleYs(cpuPlot())).toContain(36);
+  expect(screen.queryByText("20%")).toBeNull();
+  expect(screen.queryByText("100%")).toBeNull();
+});
+
+test("the CPU plot's window ticks follow the chart range", async () => {
+  const transport = sparklineDemo();
+  await renderHosts(transport);
+  await screen.findByRole("image", { name: /^CPU history(?!.*loading)/ });
+  expect(screen.getByText("−15m", hidden)).toBeOnTheScreen();
+  expect(screen.getByText("−8m", hidden)).toBeOnTheScreen();
+  expect(screen.getByText("now", hidden)).toBeOnTheScreen();
+});
+
+test("the CPU plot's window ticks change with the range", async () => {
+  const transport = sparklineDemo();
+  await renderHosts(transport, { chartWindowMs: 60 * MINUTE });
+  await screen.findByRole("image", { name: /^CPU history(?!.*loading)/ });
+  expect(screen.getByText("−1h", hidden)).toBeOnTheScreen();
+  expect(screen.getByText("−30m", hidden)).toBeOnTheScreen();
+  expect(screen.queryByText("−15m", hidden)).toBeNull();
 });
 
 test("connected rows dim when summaries stop and brighten when they resume", async () => {
@@ -419,7 +466,7 @@ test("a history sleep gap is announced on the live host row", async () => {
   expect(await screen.findByText("Live")).toBeOnTheScreen();
   expect(
     await screen.findByRole("button", {
-      name: /^MacBook Pro, macOS, Live, .*CPU history over the last hour, peak \d+%, gaps in history/,
+      name: /^MacBook Pro, macOS, Live, .*CPU history over the last hour, gaps in history/,
     })
   ).toBeOnTheScreen();
 });
@@ -793,7 +840,7 @@ test("reconnecting hides cached readings until the vitals and history reads succ
     .map(({ id }) => id);
   await renderHosts(transport, { removed: hidden });
   const liveReadings =
-    /^build, Linux, Live, .*CPU history over the last 15 minutes, peak/;
+    /^build, Linux, Live, .*CPU history over the last 15 minutes(?!, loading)/;
   expect(
     await screen.findByRole("button", { name: liveReadings })
   ).toBeOnTheScreen();
@@ -889,7 +936,7 @@ test("the hosts header range control changes the rows' history window", async ()
   const history = jest.spyOn(transport, "hostHistory");
   await renderHosts(transport);
   await screen.findByRole("button", {
-    name: /^MacBook Pro.*CPU history over the last 15 minutes, peak/,
+    name: /^MacBook Pro.*CPU history over the last 15 minutes(?!, loading)/,
   });
   expect(lastRowRead(history)).toEqual({ windowMs: 15 * MINUTE, columns: 60 });
   const [hour] = screen.getAllByRole("tab", { name: "1h, History range" });
@@ -897,7 +944,7 @@ test("the hosts header range control changes the rows' history window", async ()
   await fireEvent.press(hour);
   expect(
     await screen.findByRole("button", {
-      name: /^MacBook Pro.*CPU history over the last hour, peak/,
+      name: /^MacBook Pro.*CPU history over the last hour(?!, loading)/,
     })
   ).toBeOnTheScreen();
   expect(lastRowRead(history)).toEqual({ windowMs: 60 * MINUTE, columns: 60 });
@@ -942,7 +989,7 @@ test.each<[string, Href]>([
     expect(screen.getByLabelText("Hosts list")).toBe(list);
     expect(
       await screen.findByRole("button", {
-        name: /^MacBook Pro.*CPU history over the last hour, peak/,
+        name: /^MacBook Pro.*CPU history over the last hour(?!, loading)/,
       })
     ).toBeOnTheScreen();
     expect(lastRowRead(history)).toEqual({
@@ -957,7 +1004,7 @@ test("at 7 days a row scrolled out and back reuses its history reply", async () 
   const history = jest.spyOn(transport, "hostHistory");
   await renderHosts(transport, { chartWindowMs: 7 * 24 * 60 * MINUTE });
   await screen.findByRole("button", {
-    name: /^MacBook Pro.*CPU history over the last 7 days, peak/,
+    name: /^MacBook Pro.*CPU history over the last 7 days(?!, loading)/,
   });
   const show = (keys: string[]) =>
     fireEvent(screen.getByLabelText("Hosts list"), "viewableItemsChanged", {
@@ -969,7 +1016,7 @@ test("at 7 days a row scrolled out and back reuses its history reply", async () 
   await show([MOCK_HOST_ID]);
   expect(
     await screen.findByRole("button", {
-      name: /^MacBook Pro.*CPU history over the last 7 days, peak/,
+      name: /^MacBook Pro.*CPU history over the last 7 days(?!, loading)/,
     })
   ).toBeOnTheScreen();
   expect(history).toHaveBeenCalledTimes(reads);

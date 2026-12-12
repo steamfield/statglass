@@ -73,7 +73,7 @@ async function renderRow(
 test("a live demo row shows the disk warning, meter and readings in VoiceOver order", async () => {
   await renderRow(demo(), "remote-nas");
   const chart = await screen.findByRole("image", {
-    name: /^CPU history.*peak/,
+    name: /^CPU history(?!.*loading)/,
   });
   const row = screen.getByRole("button");
   expect(row).toHaveAccessibleName(
@@ -164,16 +164,20 @@ test("the local CPU plot stays 72 points tall from loading through history", asy
   expect(screen.getByRole("button")).toHaveAccessibleName(
     `MacBook Pro, macOS, Live, CPU 18%, Memory 42%, Load 2.40 of 14 cores, Mem pressure Normal, Disk 56% 220 GB free, Network ${NETWORK}`
   );
-  await act(() => jest.advanceTimersByTimeAsync(1000));
+  // The loading plot shows from the first render, so the failed read's retry delay still has to pass.
   expect(
-    await screen.findByRole("image", { name: /^CPU history.*peak/ })
+    await screen.findByRole(
+      "image",
+      { name: /^CPU history(?!.*loading)/ },
+      { timeout: 5000 }
+    )
   ).toHaveStyle({ height: 72 });
 });
 
 test("a compact frame replaces only CPU, memory and network, retaining local context", async () => {
   const transport = demo();
   const { host } = await renderRow(transport, MOCK_HOST_ID);
-  await screen.findByRole("image", { name: /^CPU history.*peak/ });
+  await screen.findByRole("image", { name: /^CPU history(?!.*loading)/ });
   await act(() => {
     transport.push({
       kind: "layout",
@@ -207,7 +211,7 @@ test("absent vitals stay blank until the local query succeeds", async () => {
   const transport = demo();
   transport.failNext("hostVitals", phoneCommandFailures.retryNetwork);
   await renderRow(transport, MOCK_HOST_ID);
-  await screen.findByRole("image", { name: /^CPU history.*peak/ });
+  await screen.findByRole("image", { name: /^CPU history(?!.*loading)/ });
   expect(screen.getByRole("button")).toHaveAccessibleName(
     new RegExp(`^MacBook Pro, macOS, Live, ${MISSING_READINGS}, CPU history`)
   );

@@ -17,8 +17,10 @@ export type RowLatest = Pick<
 
 /** A row's history chart and the state of the reads behind it. */
 export interface RowCharts {
-  /** The CPU lane: a loading plot while the first reply is on its way, null with no samples. */
-  cpu: StreamAreaData | null;
+  /** The CPU lane: a loading plot while the first reply is on its way, otherwise always a plot (empty with no samples). */
+  cpu: StreamAreaData;
+  /** The three window labels under the plot, oldest first, as on the Mac card. */
+  cpuTicks: readonly string[];
   /** The latest summary's readings; undefined until one arrives. Memory is null while the host's capacity is unknown. */
   latest: RowLatest | undefined;
   /** The row's history read is out; a row not yet asked for isn't pending. */
