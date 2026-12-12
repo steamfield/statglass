@@ -71,24 +71,34 @@ function useRow(host: HostRecord, needsPairing: boolean) {
     readError(charts.summaryError, "Live summaries", connected),
   ].filter((error) => error !== null);
   const cpu = connected ? charts.cpu : null;
-  return { connection, stale, readings, errors, cpu };
+  // As the Mac card swaps its metrics for the reconnect panel whenever a remote
+  // isn't live, a row that can't be read collapses to its status line. While the
+  // first status read is out the blank readings stay, so the row doesn't jump.
+  const pendingRemote = !needsPairing && !host.is_local && status.isPending;
+  const collapsed = !connected && !pendingRemote;
+  return { connection, stale, readings, errors, cpu, collapsed };
 }
 
 function rowLabel(
   host: HostRecord,
-  { connection, readings, errors, cpu }: ReturnType<typeof useRow>
+  { connection, readings, errors, cpu, collapsed }: ReturnType<typeof useRow>
 ) {
+  const measurements = collapsed
+    ? []
+    : [
+        readings.diskWarning,
+        `CPU ${readings.cpu}`,
+        `Memory ${readings.memory}`,
+        ...readings.vitals.map(({ label, value, secondary }) =>
+          [label, value, secondary].filter(Boolean).join(" ")
+        ),
+        cpu?.loading ? null : cpu?.ariaLabel,
+      ];
   return [
     host.display_name,
     PLATFORMS[host.info.os].label,
     connection.label,
-    readings.diskWarning,
-    `CPU ${readings.cpu}`,
-    `Memory ${readings.memory}`,
-    ...readings.vitals.map(({ label, value, secondary }) =>
-      [label, value, secondary].filter(Boolean).join(" ")
-    ),
-    cpu?.loading ? null : cpu?.ariaLabel,
+    ...measurements,
     ...errors,
   ]
     .filter(Boolean)
@@ -126,7 +136,7 @@ export function HostRow({
           connection={row.connection}
           diskWarning={row.readings.diskWarning}
         />
-        <RowContext readings={row.readings} cpu={row.cpu} />
+        {!row.collapsed && <RowContext readings={row.readings} cpu={row.cpu} />}
         {row.errors.map((error) => (
           <Text key={error} variant="caption" tone="destructive">
             {error}

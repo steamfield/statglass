@@ -145,7 +145,7 @@ test("shows local and remote hosts in phone order with OS, statuses and headline
   });
 
   const build = await screen.findByRole("button", {
-    name: "Build server, Linux, Connecting, CPU —, Memory —, Network —",
+    name: "Build server, Linux, Connecting",
   });
   expect(
     screen.getAllByRole("button", { name: /, Linux|, macOS/ })

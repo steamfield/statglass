@@ -64,24 +64,72 @@ export function rowBucketCount(windowMs: number, bucketMs: number) {
  * Adds a summary, keeping the open bucket's summaries plus the just-closed
  * bucket's until a history read covers them (`coveredToMs`, the end of the
  * last read): closed buckets are drawn from history, so the retained list
- * never outgrows two buckets. A new timeline (the host restarted) starts over.
+ * never outgrows two buckets. A host without history (`windowBuckets` set to
+ * the window's bucket count) keeps every bucket in the window instead, each
+ * closed one merged into a single summary. A new timeline (the host
+ * restarted) starts over.
  */
 export function appendSummary(
   previous: readonly Summary[],
   next: Summary,
   bucketMs: number,
-  coveredToMs: number
+  coveredToMs: number,
+  windowBuckets: number | null = null
 ): Summary[] {
   const open = bucketIndex(next.ts, bucketMs);
-  const retained = previous.filter(
+  const current = previous.filter(
+    (summary) => summary.timeline === next.timeline && summary.ts < next.ts
+  );
+  if (windowBuckets !== null)
+    return [
+      ...closedBuckets(current, bucketMs, open - windowBuckets + 1, open),
+      next,
+    ];
+  const retained = current.filter(
     (summary) =>
-      summary.timeline === next.timeline &&
-      summary.ts < next.ts &&
-      (bucketIndex(summary.ts, bucketMs) === open ||
-        (summary.ts > coveredToMs &&
-          bucketIndex(summary.ts, bucketMs) === open - 1))
+      bucketIndex(summary.ts, bucketMs) === open ||
+      (summary.ts > coveredToMs &&
+        bucketIndex(summary.ts, bucketMs) === open - 1)
   );
   return [...retained, next];
+}
+
+/**
+ * The summaries from bucket `first` on, each bucket before `open` merged into
+ * one, so a window's worth stays bounded by its bucket count.
+ */
+function closedBuckets(
+  summaries: readonly Summary[],
+  bucketMs: number,
+  first: number,
+  open: number
+): Summary[] {
+  const kept: Summary[] = [];
+  for (const summary of summaries) {
+    const index = bucketIndex(summary.ts, bucketMs);
+    if (index < first) continue;
+    const last = kept.at(-1);
+    if (last && index < open && bucketIndex(last.ts, bucketMs) === index)
+      kept[kept.length - 1] = mergeSummaries(last, summary);
+    else kept.push(summary);
+  }
+  return kept;
+}
+
+/** Two summaries of one bucket as one, each value weighted by its period. */
+function mergeSummaries(a: Summary, b: Summary): Summary {
+  const weigh = (x: number | null | undefined, y: number | null | undefined) =>
+    x == null
+      ? (y ?? null)
+      : y == null
+        ? x
+        : (x * a.intervalMs + y * b.intervalMs) / (a.intervalMs + b.intervalMs);
+  return {
+    ts: a.ts,
+    timeline: a.timeline,
+    intervalMs: a.intervalMs + b.intervalMs,
+    values: a.values.map((value, i) => weigh(value, b.values[i])),
+  };
 }
 
 function cpuGaps(gaps: readonly Gap[]) {

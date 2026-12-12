@@ -111,7 +111,7 @@ test("a live demo row shows the disk warning, meter and readings in VoiceOver or
   ).toBeNull();
 });
 
-test("going offline clears previous readings, disk warning and CPU plot", async () => {
+test("going offline collapses the row to its status line, dropping readings, disk warning and CPU plot", async () => {
   const transport = demo();
   const { client, host } = await renderRow(transport, "remote-nas");
   const previous = await unwrap(transport.hostVitals(host.id));
@@ -122,12 +122,11 @@ test("going offline clears previous readings, disk warning and CPU plot", async 
       last_seen_ms: PHONE_LAST_SEEN_MS,
     })
   );
+  // The Mac card shows its reconnect panel instead of metrics here.
   const row = await screen.findByRole("button", {
-    name: `nas, Linux, Offline since 14:02, ${MISSING_READINGS}`,
+    name: "nas, Linux, Offline since 14:02",
   });
-  expect(row).toHaveTextContent(
-    "nasOffline since 14:02CPU—Memory—Load—Mem pressure—Disk—Network—"
-  );
+  expect(row).toHaveTextContent("nasOffline since 14:02", { exact: true });
   expect(screen.queryByText("Disk 93%")).toBeNull();
   expect(screen.queryByRole("image", hidden)).toBeNull();
   expect(screen.queryByTestId("meter-fill", hidden)).toBeNull();
@@ -137,19 +136,21 @@ test("going offline clears previous readings, disk warning and CPU plot", async 
     await jest.advanceTimersByTimeAsync(0);
   });
   expect(screen.getByRole("button")).toHaveAccessibleName(
-    `nas, Linux, Offline since 14:02, ${MISSING_READINGS}`
+    "nas, Linux, Offline since 14:02"
+  );
+  expect(screen.getByRole("button")).toHaveTextContent(
+    "nasOffline since 14:02",
+    { exact: true }
   );
 });
 
-test("a host needing pairing shows only missing measurements", async () => {
+test("a host needing pairing collapses to its status line", async () => {
   await renderRow(demo(), "remote-build", true);
   expect(
     await screen.findByRole("button", {
-      name: `build, Linux, Needs pairing, ${MISSING_READINGS}`,
+      name: "build, Linux, Needs pairing",
     })
-  ).toHaveTextContent(
-    "buildNeeds pairingCPU—Memory—Load—Mem pressure—Disk—Network—"
-  );
+  ).toHaveTextContent("buildNeeds pairing", { exact: true });
 });
 
 test("the local CPU plot stays 72 points tall from loading through history", async () => {
