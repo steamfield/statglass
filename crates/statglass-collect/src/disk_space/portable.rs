@@ -17,17 +17,31 @@ impl Lister for StdLister {
         if meta.dev() != dev && !self.devices.contains(&meta.dev()) {
             return Err(ListError::OtherDevice);
         }
+        if !meta.is_dir() {
+            return Err(ListError::Unreadable);
+        }
+        out.identity = Some(super::Identity::from(&meta));
         let entries = std::fs::read_dir(dir).map_err(|_| ListError::Unreadable)?;
-        for entry in entries.flatten() {
+        for entry in entries {
+            let Ok(entry) = entry else {
+                out.incomplete = true;
+                continue;
+            };
             let Ok(meta) = entry.metadata() else {
+                out.incomplete = true;
                 continue; // Removed since the listing.
             };
-            let name: Box<str> = entry.file_name().to_string_lossy().into();
+            let Ok(name) = entry.file_name().into_string() else {
+                out.incomplete = true;
+                continue;
+            };
+            let name = name.into_boxed_str();
             if meta.is_dir() {
-                out.dirs.push(name);
+                out.dirs.push((name, meta.ino()));
             } else {
                 out.files.push(ListedFile {
                     name,
+                    regular: meta.is_file(),
                     bytes: meta.blocks().saturating_mul(512),
                     // Inode numbers repeat across devices (btrfs subvolumes); fold the
                     // device in so links are matched within one.

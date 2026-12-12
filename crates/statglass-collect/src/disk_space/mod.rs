@@ -1,6 +1,12 @@
 //! On-demand disk space scans (plan/disk-space-report.md). Not a `Collector`: no tick,
 //! no series. A scan walks one volume on its own threads and keeps a size tree that the
 //! UI reads while it runs and after it finishes.
+mod developer;
+mod projection;
+pub use developer::Output;
+mod identity;
+pub use identity::Identity;
+pub use projection::{Resolved, Snapshot};
 mod highlights;
 mod portable;
 mod tree;
@@ -86,6 +92,8 @@ pub struct Scan {
     plan: ScanPlan,
     walk: Arc<walk::Walk>,
     started: Instant,
+    local: Option<Identity>,
+    snapshot: std::sync::OnceLock<Arc<Snapshot>>,
     finished: std::sync::Mutex<Option<(SpacePhase, Instant)>>,
 }
 
@@ -97,17 +105,34 @@ impl Scan {
         lister: impl Fn() -> L + Send + Sync + 'static,
         on_done: impl FnOnce() + Send + 'static,
     ) -> Result<Arc<Self>, ScanError> {
-        let dev = device_of(&plan.root).map_err(ScanError::Start)?;
+        Self::start_with_projection(plan, lister, on_done, false)
+    }
+
+    /// Opts into transient local dashboard evidence without changing the scan request.
+    /// Returns ScanError when the volume or worker cannot be opened.
+    pub fn start_with_projection<L: Lister + 'static>(
+        plan: ScanPlan,
+        lister: impl Fn() -> L + Send + Sync + 'static,
+        on_done: impl FnOnce() + Send + 'static,
+        dashboard: bool,
+    ) -> Result<Arc<Self>, ScanError> {
+        use std::os::unix::fs::MetadataExt;
+        let meta = std::fs::symlink_metadata(&plan.root).map_err(ScanError::Start)?;
+        let dev = meta.dev();
+        let local = dashboard.then(|| Identity::from(&meta));
         let walk = Arc::new(walk::Walk::new(
             plan.root.clone(),
             dev,
             plan.skip.clone(),
             &plan.volume.name,
             plan.used_bytes / MIN_KEEP_DIVISOR,
+            local,
         ));
         let scan = Arc::new(Self {
             walk: Arc::clone(&walk),
             started: Instant::now(),
+            local,
+            snapshot: Default::default(),
             finished: std::sync::Mutex::new(None),
             plan,
         });
@@ -123,6 +148,9 @@ impl Scan {
                         s.spawn(move || walk.work(&mut lister()));
                     }
                 });
+                if !coordinator.walk.cancelled.load(Ordering::Relaxed) {
+                    coordinator.freeze();
+                }
                 let phase = if coordinator.walk.cancelled.load(Ordering::Relaxed) {
                     SpacePhase::Cancelled
                 } else {
@@ -263,7 +291,7 @@ impl Scan {
     }
 
     /// A root-relative path as Finder shows it: firmlinked paths under "/".
-    fn absolute(&self, rel: PathBuf) -> PathBuf {
+    pub fn absolute(&self, rel: PathBuf) -> PathBuf {
         if self
             .plan
             .firmlinked
@@ -350,10 +378,4 @@ fn synthetic(name: &str, kind: SpaceKind, bytes: f64) -> SpaceNode {
 
 fn display(path: &std::path::Path) -> String {
     path.to_string_lossy().into_owned()
-}
-
-#[cfg(unix)]
-fn device_of(path: &std::path::Path) -> std::io::Result<u64> {
-    use std::os::unix::fs::MetadataExt;
-    Ok(std::fs::symlink_metadata(path)?.dev())
 }
