@@ -96,13 +96,70 @@ describe("mock recentSamples", () => {
     expect(series.map((s) => s.key.metric)).toEqual(["cpu.total"]);
   });
 
-  it("answers an empty run list for a held series with no rows since", async () => {
+  it("omits a held series that has no rows since the requested time", async () => {
     const ring = ringWith([], 5);
 
     const { series } = await ask(ring, [CPU], NOW + 1);
 
-    expect(series).toHaveLength(1);
-    expect(series[0]?.runs).toEqual([]);
+    expect(series).toEqual([]);
+  });
+
+  it("orders series by the first selector that matches them, then by key", async () => {
+    const ring = ringWith([], 3);
+    const system: SeriesSelector = { metric: "cpu.system", labels: [] };
+    const load: SeriesSelector = { metric: "cpu.load", labels: [] };
+
+    // cpu.total precedes cpu.system and every core in the ring; the cores sit
+    // in P-then-E order there, while the host sorts them by key (E before P).
+    const { series } = await ask(ring, [system, load, CPU], 0);
+
+    const names = series.map((s) =>
+      [s.key.metric, ...s.key.labels.map(([, value]) => value)].join(" ")
+    );
+    expect(names).toEqual([
+      "cpu.system",
+      "cpu.load E0",
+      "cpu.load E1",
+      "cpu.load E2",
+      "cpu.load E3",
+      "cpu.load P0",
+      "cpu.load P1",
+      "cpu.load P2",
+      "cpu.load P3",
+      "cpu.load P4",
+      "cpu.load P5",
+      "cpu.load P6",
+      "cpu.load P7",
+      "cpu.load P8",
+      "cpu.load P9",
+      "cpu.total",
+    ]);
+  });
+
+  it("accepts 64 selectors and refuses 65 with the host's invalid-argument error", async () => {
+    const ring = ringWith([], 3);
+    const ask64 = Array.from({ length: 64 }, () => CPU);
+    const recent = createMockRecentSamples(ring, []);
+
+    const accepted = await recent({
+      host: MOCK_HOST_ID,
+      series: ask64,
+      since_ms: 0,
+    });
+    const refused = await recent({
+      host: MOCK_HOST_ID,
+      series: [...ask64, CPU],
+      since_ms: 0,
+    });
+
+    expect(accepted.status).toBe("ok");
+    expect(refused).toEqual({
+      status: "error",
+      error: {
+        kind: "invalid_argument",
+        message: "Requested 65 recent sample selectors. Select at most 64.",
+      },
+    });
   });
 
   it("answers remote_unsupported for a host in the phone-old-host scenario", async () => {

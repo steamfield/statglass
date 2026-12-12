@@ -1,6 +1,7 @@
 /**
  * The mock host's answer to `recentSamples` (D-165): raw rows from the mock ring for
- * the requested series, grouped into runs that share a sampling interval. A host in
+ * the requested series, grouped into runs that share a sampling interval. Like the
+ * host it omits a series with no rows and refuses over 64 selectors. A host in
  * the `phone-old-host` scenario answers as an older host would, `remote_unsupported`.
  */
 import type {
@@ -52,18 +53,50 @@ export function runsForColumn(
 }
 
 /**
- * The ring's series that any requested selector matches, once each and in
- * ring order, as `[column, key]` pairs. A selector matching nothing adds nothing.
+ * Most selectors one `recentSamples` request may carry: `MAX_SAMPLE_SELECTORS` in
+ * `statglass-remote/src/host_queries.rs` (not exported to the generated types).
+ */
+export const MAX_SAMPLE_SELECTORS = 64;
+
+/** Orders two strings by code unit, as Rust's `str` ordering does for ASCII. */
+function compareText(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
+/** Rust's derived `SeriesKey` order: the metric, then the label pairs in turn. */
+function compareKeys(a: SeriesSampleKey, b: SeriesSampleKey): number {
+  const byMetric = compareText(a.metric, b.metric);
+  if (byMetric !== 0) return byMetric;
+  const shared = Math.min(a.labels.length, b.labels.length);
+  for (let i = 0; i < shared; i++) {
+    const [aName = "", aValue = ""] = a.labels[i] ?? [];
+    const [bName = "", bValue = ""] = b.labels[i] ?? [];
+    const byLabel = compareText(aName, bName) || compareText(aValue, bValue);
+    if (byLabel !== 0) return byLabel;
+  }
+  return a.labels.length - b.labels.length;
+}
+
+type SeriesSampleKey = SampleSeries["key"];
+
+/**
+ * The ring's series that any requested selector matches, once each, as
+ * `[column, key]` pairs. Like the host they follow the first selector that
+ * matches them, then the key; a selector matching nothing adds nothing.
  */
 function heldColumns(
   ring: Pick<MockRing, "gen">,
   request: HostSamplesRequest
-): [number, SampleSeries["key"]][] {
-  return ring.gen.keys.flatMap((key, column) =>
-    request.series.some((selector) => matches(key, selector))
-      ? [[column, key] as [number, SampleSeries["key"]]]
-      : []
-  );
+): [number, SeriesSampleKey][] {
+  const held = ring.gen.keys.flatMap((key, column) => {
+    const order = request.series.findIndex((selector) =>
+      matches(key, selector)
+    );
+    return order < 0 ? [] : [{ order, column, key }];
+  });
+  held.sort((a, b) => a.order - b.order || compareKeys(a.key, b.key));
+  return held.map(({ column, key }) => [column, key]);
 }
 
 /**
@@ -85,11 +118,19 @@ export function createMockRecentSamples(
         },
       };
     }
+    if (request.series.length > MAX_SAMPLE_SELECTORS) {
+      return {
+        status: "error",
+        error: {
+          kind: "invalid_argument",
+          message: `Requested ${request.series.length} recent sample selectors. Select at most ${MAX_SAMPLE_SELECTORS}.`,
+        },
+      };
+    }
     const rows = ring.rows.filter((row) => row.ts >= request.since_ms);
-    const series = heldColumns(ring, request).map(([column, key]) => ({
-      key,
-      runs: runsForColumn(rows, column),
-    }));
+    const series = heldColumns(ring, request)
+      .map(([column, key]) => ({ key, runs: runsForColumn(rows, column) }))
+      .filter((entry) => entry.runs.length > 0);
     return { status: "ok", data: { series } };
   };
 }
