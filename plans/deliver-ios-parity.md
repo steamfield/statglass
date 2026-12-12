@@ -414,6 +414,7 @@ Depends on: phase 4, phase 5
 ### Phase 7: the Mac's units everywhere on the phone
 
 Scaffold: ce9e5c27 (no new contracts: earlier phases' interfaces are merged)
+Tag: ios-parity-phase-7
 
 Demo: a phone paired with a GiB, bits/s Mac shows GiB and bits/s on the hosts list, host page and module pages.
 Depends on: phase 3, phase 6
@@ -468,5 +469,7 @@ Depends on: phase 3, phase 6
 - 2026-12-12: lane 7a dispatched from d33dd9d7 while the phase 6 gate runs (its files don't overlap any open work); it also splits history-chart.tsx. module-chart.tsx and module-series.ts split on deliver/ios-parity-split.
 
 - 2026-12-12: phase 6 tagged ios-parity-phase-6 (d33dd9d7; gate 3,307 Vitest, 852 jest). Split merged (0db8cd58). Phase 6 review: blocks: history note shown when it shouldn't be (isSuccess clause, stale hasLiveFrame after a session drop) and the expanded Network card listing every address where the Mac shows one `lan · public` line. Follow-ups: compact Network card still breaks bars at gaps, read-failure wording with two owners, battery failure folded into the Power card notice, Network readout duplicating ChartReadout. Address line, battery notice and readout go to lane 7a (now also owns live-card-power.tsx and host-card-states.test.tsx); the rest to deliver/ios-parity-r6. Error model line 40 corrected: a failed write reverts (RFC 7, lane 6d).
+
+- 2026-12-12: phase 6 review fixes merged (r6; lane 7a took the address line, battery notice and Network readout). Phase 7 merged (70564300); its first gate hit a `ps` timeout in agent-hooks-test while the iOS Rust build loaded the machine, so phase 7 was tagged only after the final gate. Final review in three areas (A: Rust/core/desktop plus src-tauri; B: phone data; C: phone UI). Blocks fixed: Network pin didn't freeze (fui), pairing units wiring untested (frust: `units_source` takes the settings owner), closed-bucket cache unguarded (fdata: bench on product code with a two-run regression check, cache unit test). Follow-ups fixed: remote-card units test, required units on card models, double bucketing on Memory/GPU, structured addresses, dead frame state, embedded battery range, one time axis, RowLatest, orphaned demand width, one owner for head stitch and grid shape, `perf-budget.json` mobile `_doc`. Phone section of perf-budget.json is new on this branch; two scenario numbers rose when they began timing product code (corrected baselines, no main threshold raised). Simulator check found "Disabled" vs the Mac's "Connection off"; fixed in `hostStatusSummary`. Final gate green on 3d171647 (3312 Vitest, 883 jest).
 
 ## Follow-ups
