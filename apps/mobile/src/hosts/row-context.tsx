@@ -12,19 +12,14 @@ import { InlineBar } from "@/widgets/inline-bar";
 import { BarSwatch } from "@/widgets/stack-bar";
 import { StatList } from "@/widgets/stat-list";
 import { StreamArea } from "@/widgets/stream-area";
-import { ROW_CPU_HEIGHT, type RowCharts } from "./row-model";
+import { ROW_CPU_HEIGHT, type RowCharts, type RowLatest } from "./row-model";
 
 const FOUR_COLUMN_MIN_WIDTH = 360;
 const LARGE_TYPE_SCALE = 1.35;
 
-type Summary = Pick<
-  HostVitals,
-  "cpu_pct" | "memory_pct" | "net_rx_bps" | "net_tx_bps"
->;
-
 function currentVitals(
   vitals: HostVitals | null,
-  latest: Summary | undefined,
+  latest: RowLatest | undefined,
   memoryKnown: boolean
 ): HostVitals | null {
   if (!latest) return vitals;
@@ -51,7 +46,7 @@ function currentVitals(
  */
 export function rowReadings(
   vitals: HostVitals | null,
-  latest: Summary | undefined,
+  latest: RowLatest | undefined,
   memoryKnown: boolean,
   live: boolean,
   units: HostReadingUnits
