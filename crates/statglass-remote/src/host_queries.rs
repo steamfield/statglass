@@ -11,12 +11,18 @@ use statglass_proto::{
 };
 use statglass_schema::disk_space::SpaceVolume;
 use statglass_schema::lock::LockExt;
-use statglass_schema::{JS_SAFE_INT_MAX, SeriesSelector};
+use statglass_schema::{JS_SAFE_INT_MAX, SeriesKey, SeriesSelector};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-// The answering task checks the encoded reply against MAX_WIRE_BYTES after selectors expand.
+// Limits selector matching work. A single selector may still match many columns.
 const MAX_SAMPLE_SELECTORS: usize = 64;
+// Reserve 40% of the wire limit for framing and variation in CBOR metadata.
+const SAMPLE_REPLY_BUDGET: usize = crate::codec::MAX_WIRE_BYTES * 3 / 5;
+const SAMPLE_VALUE_BYTES: usize = 5;
+const SAMPLE_RUN_BYTES: usize = 64;
+const SAMPLE_KEY_BYTES: usize = 64;
+const LABEL_PAIR_BYTES: usize = 20;
 
 /// The host's space report service, and which session started its scan.
 pub struct SpaceAccess {
@@ -191,41 +197,80 @@ fn recent_samples(hub: &LiveHub, query: RecentSamplesQuery, now: i64) -> Answer 
     }
     let since_ms = query.since_ms.max(now - RING_SPAN_MS);
     let segments = hub.backfill(since_ms);
-    let series = sample_series(&segments, &query.series);
+    let series = newest_sample_runs(&segments, &query.series)
+        .into_iter()
+        .map(|((_, key), mut runs)| {
+            runs.reverse();
+            WireSampleSeries {
+                key: key.clone(),
+                runs,
+            }
+        })
+        .collect();
     Answer::RecentSamples(RecentSamplesAnswer { series })
 }
 
-fn sample_series(
-    segments: &[BackfillSegment],
+// The first matching selector determines each key's position, even across layout changes.
+fn newest_sample_runs<'a>(
+    segments: &'a [BackfillSegment],
     selectors: &[SeriesSelector],
-) -> Vec<WireSampleSeries> {
-    // A selector can match several keys. Keep each key once, under its first selector.
+) -> BTreeMap<(usize, &'a SeriesKey), Vec<WireSampleRun>> {
+    let mut remaining = SAMPLE_REPLY_BUDGET;
     let mut by_key = BTreeMap::new();
-    for segment in segments {
+    // Spend the budget newest first. Every matching column shares the same row cutoff.
+    for segment in segments.iter().rev() {
+        let mut columns = Vec::new();
         for (column, key) in segment.layout.series.iter().enumerate() {
             let Some(order) = selectors.iter().position(|selector| selector.matches(key)) else {
                 continue;
             };
-            let runs = by_key.entry((order, key)).or_insert_with(Vec::new);
-            runs.push(sample_run(segment, column));
+            remaining = remaining.saturating_sub(SAMPLE_RUN_BYTES);
+            if !by_key.contains_key(&(order, key)) {
+                remaining = remaining.saturating_sub(sample_key_bytes(key));
+            }
+            columns.push(((order, key), column));
         }
+        if columns.is_empty() {
+            continue;
+        }
+        let row_bytes = columns.len() * SAMPLE_VALUE_BYTES;
+        let keep = segment.rows.len().min(remaining / row_bytes);
+        if keep == 0 {
+            break;
+        }
+        let skip = segment.rows.len() - keep;
+        for (index, column) in columns {
+            let runs = by_key.entry(index).or_insert_with(Vec::new);
+            runs.push(sample_run(segment, column, skip));
+        }
+        if skip > 0 {
+            break;
+        }
+        remaining -= keep * row_bytes;
     }
     by_key
-        .into_iter()
-        .map(|((_, key), runs)| WireSampleSeries {
-            key: key.clone(),
-            runs,
-        })
-        .collect()
 }
 
-fn sample_run(segment: &BackfillSegment, column: usize) -> WireSampleRun {
+fn sample_key_bytes(key: &SeriesKey) -> usize {
+    // Allow for the series map and the CBOR headers around each pair of label strings.
+    let labels: usize = key
+        .labels
+        .iter()
+        .map(|(k, v)| LABEL_PAIR_BYTES + k.len() + v.len())
+        .sum();
+    SAMPLE_KEY_BYTES + key.metric.as_str().len() + labels
+}
+
+fn sample_run(segment: &BackfillSegment, column: usize, skip: usize) -> WireSampleRun {
+    let interval_ms = i64::from(segment.interval_ms);
+    let offset = i64::try_from(skip).unwrap_or(i64::MAX);
     WireSampleRun {
-        start_ms: segment.start_ms,
-        interval_ms: i64::from(segment.interval_ms),
+        start_ms: segment.start_ms + offset * interval_ms,
+        interval_ms,
         values: segment
             .rows
             .iter()
+            .skip(skip)
             .map(|row| row.get(column).copied().filter(|value| value.is_finite()))
             .collect(),
     }
@@ -276,7 +321,7 @@ mod tests {
     use statglass_engine::{BusMsg, FrameLayout, HistoryStore, HistoryStoreError, LiveFrame};
     use statglass_proto::{HelloAck, HostAlertRules, Message, RECENT_SAMPLES_FEATURE, RuleEntry};
     use statglass_schema::{
-        AlertRule, Capabilities, Cmp, Condition, HostRecord, Labels, MetricId, OsKind, SeriesKey,
+        AlertRule, Capabilities, Cmp, Condition, HostRecord, Labels, MetricId, OsKind,
     };
     use statglass_store::{StoreError, rusqlite};
     use tokio::io::AsyncWriteExt;
@@ -499,29 +544,91 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn oversized_recent_samples_return_a_bounded_error_instead_of_partial_runs() {
-        let server = Arc::new(sample_host());
-        let hub = server.live();
-        let layout = Arc::new(FrameLayout {
+    fn core_layout() -> Arc<FrameLayout> {
+        Arc::new(FrameLayout {
             layout_no: 1,
             series: (0..64)
-                .map(|i| SeriesKey::parse(&format!("cpu.load{{core={i}}}")).unwrap())
+                .map(|i| SeriesKey::parse(&format!("cpu.load{{core={i:02}}}")).unwrap())
                 .collect(),
-        });
-        // A CBOR float that needs all five bytes puts 64 full-rate series over 1 MiB.
-        let start = wall_ms() - 3_500_000;
-        for i in 0..3_500 {
-            publish(&hub, &layout, start + i * 1_000, 1_000, &[42.123; 64]);
-        }
-        let query = samples(0, &["cpu.load"]);
-        assert_eq!(
-            sample_reply(server, SessionScope::Full, query).await,
-            Answer::Error {
-                code: ErrorCode::Internal,
-                message: "The answer exceeds the transport limit".into(),
-            }
+        })
+    }
+
+    fn bounded_core_samples(
+        server: &HostServer<DefaultHost>,
+        layout: &FrameLayout,
+        since_ms: i64,
+    ) -> RecentSamplesAnswer {
+        let reply = Message::Reply {
+            id: u32::MAX,
+            answer: server.answer(1, samples(since_ms, &["cpu.load"])),
+        };
+        let bytes = statglass_proto::encode_message(&reply).unwrap().len();
+        assert!(bytes < codec::MAX_WIRE_BYTES, "reply took {bytes} bytes");
+        let Message::Reply {
+            answer: Answer::RecentSamples(answer),
+            ..
+        } = reply
+        else {
+            panic!("expected recent samples");
+        };
+        assert!(
+            answer
+                .series
+                .iter()
+                .map(|series| &series.key)
+                .eq(layout.series.iter())
         );
+        answer
+    }
+
+    #[test]
+    fn oversized_recent_samples_keep_the_same_newest_window_for_every_key() {
+        let server = sample_host();
+        let hub = server.live();
+        let layout = core_layout();
+        // A CBOR float that needs all five bytes puts 64 full-rate series over 1 MiB.
+        let since_ms = wall_ms() - 3_500_000;
+        for i in 0..3_400 {
+            publish(&hub, &layout, since_ms + i * 1_000, 1_000, &[42.123; 64]);
+        }
+        let slow_start = since_ms + 3_400_000;
+        for i in 0..50 {
+            publish(&hub, &layout, slow_start + i * 2_000, 2_000, &[51.123; 64]);
+        }
+        let answer = bounded_core_samples(&server, &layout, since_ms);
+        let cutoff = answer.series[0].runs[0].start_ms;
+        assert!(cutoff > since_ms && cutoff < slow_start);
+        assert_eq!((cutoff - since_ms) % 1_000, 0);
+        let kept = usize::try_from((slow_start - cutoff) / 1_000).unwrap();
+        let expected = [
+            run(cutoff, 1_000, &vec![Some(42.123); kept]),
+            run(slow_start, 2_000, &[Some(51.123); 50]),
+        ];
+        for series in answer.series {
+            assert_eq!(series.runs, expected);
+        }
+    }
+
+    #[test]
+    fn fragmented_recent_samples_budget_for_run_headers_and_drop_whole_segments() {
+        let server = sample_host();
+        let hub = server.live();
+        let layout = core_layout();
+        let since_ms = wall_ms() - 2_500_000;
+        for i in 0..500 {
+            publish(&hub, &layout, since_ms + i * 5_000, 1_000, &[42.123; 64]);
+        }
+        let answer = bounded_core_samples(&server, &layout, since_ms);
+        let cutoff = answer.series[0].runs[0].start_ms;
+        assert!(cutoff > since_ms);
+        let expected: Vec<_> = (0..500)
+            .map(|i| since_ms + i * 5_000)
+            .filter(|&ts| ts >= cutoff)
+            .map(|ts| run(ts, 1_000, &[Some(42.123)]))
+            .collect();
+        for series in answer.series {
+            assert_eq!(series.runs, expected);
+        }
     }
 
     #[derive(Default)]
