@@ -15,7 +15,7 @@ import {
   type Module,
   type SeriesHistoryStats,
 } from "../generated/types";
-import { floorTo, MINUTE_MS } from "../time-grid";
+import { floorTo } from "../time-grid";
 
 /** One sampler tick: the bucket still filling is not complete yet. */
 const SAMPLER_TICK_MS = 1_000;
@@ -222,7 +222,6 @@ async function readLocalHistory(
   const compactHistory =
     demo &&
     request.events_for === null &&
-    to_ms - from_ms === 30 * MINUTE_MS &&
     request.series.length === SUMMARY_METRICS.size &&
     request.series.every(
       ({ metric, labels }) => labels.length === 0 && SUMMARY_METRICS.has(metric)

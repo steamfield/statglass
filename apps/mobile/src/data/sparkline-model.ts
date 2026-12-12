@@ -1,15 +1,32 @@
+/**
+ * The hosts-list row's CPU history on the RFC 4.4 bucket model: buckets of
+ * `max(window / 60, 10 s, summary period)` aligned to wall-clock multiples,
+ * the host's stored averages for closed buckets, and the open bucket as the
+ * stored partial value merged with the compact summaries that arrived since.
+ * Pure functions; the row's hook owns the reads and the clock.
+ */
+import { bucketCount } from "@core/chart-buckets";
 import { niceCeiling } from "@core/chart-math/nice-ceiling";
-import { formatPercent, formatRate, MISSING } from "@core/format";
-import type { historyGrid } from "@core/history-grid";
-import { MINUTE_MS } from "@core/time-grid";
-import { type GapSpan, gapBandsModel } from "@core/widget-models/gap-band";
-import type { MirrorBarsData } from "@core/widget-models/mirror-bars";
+import { formatPercent, MISSING } from "@core/format";
+import type { Gap, HistoryPage } from "@core/generated/types";
+import { gapBands } from "@core/history-state";
+import { spanWords } from "@core/live-window";
+import { bucketIndex } from "@core/series-stats";
+import type { GapSpan } from "@core/widget-models/gap-band";
 import type { StreamAreaData } from "@core/widget-models/stream-area";
+import { ROW_CPU_HEIGHT } from "@/hosts/row-model";
 
-/** The history window shared by the row cache and chart model. */
-export const SPARKLINE_MS = 30 * MINUTE_MS;
+/** The shortest summary period the row asks the host for. */
 export const SUMMARY_MS = 5_000;
+/** Buckets across the row's plot when the window is long enough to fill them. */
+export const ROW_BUCKETS = 60;
+/** The narrowest bucket: the host's finest stored tier, so no slot is finer than the data. */
+export const ROW_MIN_BUCKET_MS = 10_000;
 
+const CPU_METRIC = "cpu.total";
+const CPU_FLOOR_PCT = 10;
+
+/** One compact summary: `values` follow `ROW_METRICS`, CPU first. */
 export type Summary = {
   ts: number;
   timeline: number;
@@ -17,61 +34,210 @@ export type Summary = {
   values: (number | null)[];
 };
 
-export function appendSummary(previous: readonly Summary[], next: Summary) {
-  const { ts, timeline } = next;
-  const retained =
-    previous.at(-1)?.timeline === timeline
-      ? previous.filter(
-          (point) => point.ts < ts && point.ts > ts - SPARKLINE_MS
-        )
-      : [];
+/** A bucket's duration-weighted average; `weightMs` 0 means nothing measured. */
+export interface BucketAverage {
+  avg: number | null;
+  weightMs: number;
+}
+
+/**
+ * The row's bucket width for a window and the host's summary period.
+ * A summary lands in every bucket, and no bucket is finer than 10 s.
+ */
+export function rowBucketMs(windowMs: number, summaryPeriodMs: number) {
+  return Math.ceil(
+    Math.max(windowMs / ROW_BUCKETS, ROW_MIN_BUCKET_MS, summaryPeriodMs)
+  );
+}
+
+/**
+ * How many buckets cover the window: 60, or fewer when the 10 s floor or a
+ * slow summary period widens them.
+ *
+ * @throws {RangeError} When either duration is not a positive finite number.
+ */
+export function rowBucketCount(windowMs: number, bucketMs: number) {
+  return bucketCount(windowMs, bucketMs);
+}
+
+/**
+ * Adds a summary, keeping the open bucket's summaries plus the just-closed
+ * bucket's until a history read covers them (`coveredToMs`, the end of the
+ * last read): closed buckets are drawn from history, so the retained list
+ * never outgrows two buckets. A new timeline (the host restarted) starts over.
+ */
+export function appendSummary(
+  previous: readonly Summary[],
+  next: Summary,
+  bucketMs: number,
+  coveredToMs: number
+): Summary[] {
+  const open = bucketIndex(next.ts, bucketMs);
+  const retained = previous.filter(
+    (summary) =>
+      summary.timeline === next.timeline &&
+      summary.ts < next.ts &&
+      (bucketIndex(summary.ts, bucketMs) === open ||
+        (summary.ts > coveredToMs &&
+          bucketIndex(summary.ts, bucketMs) === open - 1))
+  );
   return [...retained, next];
 }
 
-export function sparkWindow(
-  history: ReturnType<typeof historyGrid> | null,
-  historyEnd: number,
-  summaries: readonly Summary[],
-  keys: readonly string[]
+function cpuGaps(gaps: readonly Gap[]) {
+  return gaps.filter(({ module }) => module === null || module === "cpu");
+}
+
+/** Running sums for a row of buckets, `firstIndex` being the first bucket's wall-clock index. */
+interface BucketSums {
+  firstIndex: number;
+  bucketMs: number;
+  sums: number[];
+  weights: number[];
+}
+
+/** Spreads one stored value over the row buckets its span [startMs, endMs) overlaps. */
+function addSpan(
+  acc: BucketSums,
+  value: number,
+  startMs: number,
+  endMs: number
 ) {
-  const latest = summaries.at(-1);
-  if (!latest) {
-    return {
-      values: keys.map((key) => history?.values[key] ?? []),
-      tEndMs: history?.endMs ?? 0,
-      intervalMs: history?.bucketMs ?? SUMMARY_MS,
-    };
+  const { firstIndex, bucketMs, sums, weights } = acc;
+  const first = Math.max(0, bucketIndex(startMs, bucketMs) - firstIndex);
+  const last = Math.min(
+    sums.length - 1,
+    bucketIndex(endMs - 1, bucketMs) - firstIndex
+  );
+  for (let i = first; i <= last; i++) {
+    const bucketStart = (firstIndex + i) * bucketMs;
+    const overlap =
+      Math.min(endMs, bucketStart + bucketMs) - Math.max(startMs, bucketStart);
+    sums[i] = (sums[i] ?? 0) + value * overlap;
+    weights[i] = (weights[i] ?? 0) + overlap;
   }
-  const { intervalMs } = latest;
-  const count = Math.floor(SPARKLINE_MS / intervalMs) + 1;
-  const start = latest.ts - (count - 1) * intervalMs;
-  const values = keys.map((key) => {
-    const buckets = history?.values[key];
-    if (!history || !buckets) return Array<number | null>(count).fill(null);
-    const historyStart =
-      history.endMs - (buckets.length - 1) * history.bucketMs;
-    return Array.from({ length: count }, (_, i) => {
-      // Plot the host's bucket average across the span the bucket covers.
-      const ts = start + i * intervalMs;
-      if (ts > historyEnd) return null;
-      const covered = Math.min(ts, history.endMs);
-      const bucket = Math.floor((covered - historyStart) / history.bucketMs);
-      return buckets[bucket] ?? null;
-    });
-  });
-  // Keep distinct samples when host timestamps round to the same grid slot.
-  let next = count;
-  for (let index = summaries.length - 1; index >= 0; index--) {
-    const sample = summaries[index];
-    if (!sample) continue;
-    const i = Math.min(next - 1, Math.round((sample.ts - start) / intervalMs));
-    if (i < 0) break;
-    values.forEach((series, metric) => {
-      series[i] = sample.values[metric] ?? null;
-    });
-    next = i;
+}
+
+/**
+ * Lays the reply's CPU averages on the row's buckets, `count` of them from
+ * `firstIndex`, weighting each stored bucket by the time it overlaps a row
+ * bucket. The reply's buckets can be finer or coarser than the row's. A stored
+ * bucket under a gap is left out, as `historyGrid` does, and nothing past
+ * `toMs` (the end of the read) counts.
+ */
+export function historyBuckets(
+  page: HistoryPage,
+  firstIndex: number,
+  count: number,
+  bucketMs: number,
+  toMs: number
+): BucketAverage[] {
+  const acc: BucketSums = {
+    firstIndex,
+    bucketMs,
+    sums: new Array<number>(count).fill(0),
+    weights: new Array<number>(count).fill(0),
+  };
+  const gaps = cpuGaps(page.gaps);
+  const cpu = page.series.find(
+    ({ key }) => key.metric === CPU_METRIC && key.labels.length === 0
+  );
+  for (const { t, avg } of cpu?.points ?? []) {
+    const end = Math.min(t + page.bucket_ms, toMs);
+    if (avg === null || end <= t) continue;
+    if (gaps.some((gap) => gap.start_ms < end && (gap.end_ms ?? end) > t))
+      continue;
+    addSpan(acc, avg, t, end);
   }
-  return { values, tEndMs: latest.ts, intervalMs };
+  return acc.weights.map((weightMs, i) => ({
+    avg: weightMs > 0 ? (acc.sums[i] ?? 0) / weightMs : null,
+    weightMs,
+  }));
+}
+
+/**
+ * Folds each summary newer than the history read (`afterMs`) into its bucket
+ * as a running average that starts from the bucket's stored partial value,
+ * each summary weighted by the period it stands for. Returns the averages.
+ */
+export function foldSummaries(
+  buckets: readonly BucketAverage[],
+  summaries: readonly Summary[],
+  firstIndex: number,
+  bucketMs: number,
+  afterMs: number
+): (number | null)[] {
+  const folded = buckets.map((bucket) => ({ ...bucket }));
+  for (const { ts, intervalMs, values } of summaries) {
+    const value = values[0];
+    const bucket = folded[bucketIndex(ts, bucketMs) - firstIndex];
+    if (ts <= afterMs || value == null || !bucket) continue;
+    bucket.weightMs += intervalMs;
+    const avg = bucket.avg ?? value;
+    bucket.avg = avg + ((value - avg) * intervalMs) / bucket.weightMs;
+  }
+  return folded.map(({ avg }) => avg);
+}
+
+/** A history reply and the end of the window it was read for. */
+export interface RowHistory {
+  page: HistoryPage;
+  toMs: number;
+}
+
+/** Where the plotted buckets sit in time, and the window they cover. */
+export interface RowTiming {
+  /** Start of the open (last) bucket. */
+  tEndMs: number;
+  bucketMs: number;
+  windowMs: number;
+}
+
+/**
+ * The row's CPU buckets: stored averages, with the summaries newer than the
+ * read folded into theirs, and the open bucket last. The open bucket is the one holding the newer of the read's
+ * end and the latest summary. Null before either has arrived.
+ */
+export function rowCpuWindow(
+  history: RowHistory | null,
+  summaries: readonly Summary[],
+  windowMs: number,
+  bucketMs: number
+): { values: (number | null)[]; timing: RowTiming } | null {
+  const latest = summaries.at(-1)?.ts ?? -Infinity;
+  const nowMs = Math.max(history?.toMs ?? -Infinity, latest);
+  if (!Number.isFinite(nowMs)) return null;
+  const count = rowBucketCount(windowMs, bucketMs);
+  const openIndex = bucketIndex(nowMs, bucketMs);
+  const firstIndex = openIndex - count + 1;
+  const buckets = history
+    ? historyBuckets(history.page, firstIndex, count, bucketMs, history.toMs)
+    : Array.from({ length: count }, () => ({ avg: null, weightMs: 0 }));
+  const values = foldSummaries(
+    buckets,
+    summaries,
+    firstIndex,
+    bucketMs,
+    history?.toMs ?? -Infinity
+  );
+  return {
+    values,
+    timing: { tEndMs: openIndex * bucketMs, bucketMs, windowMs },
+  };
+}
+
+/** The reply's CPU and whole-host gaps over the plotted buckets, without captions (the row is too short). */
+export function rowGapBands(
+  page: HistoryPage,
+  { tEndMs, bucketMs, windowMs }: RowTiming
+): GapSpan[] {
+  const count = rowBucketCount(windowMs, bucketMs);
+  return gapBands(
+    page.gaps,
+    tEndMs - (count - 1) * bucketMs,
+    tEndMs + bucketMs,
+    { module: "cpu" }
+  ).map((band) => ({ ...band, showCaption: false }));
 }
 
 function peak(values: readonly (number | null)[]) {
@@ -81,121 +247,55 @@ function peak(values: readonly (number | null)[]) {
   );
 }
 
-function gapDescription(...series: (readonly (number | null)[])[]) {
-  return series.some((values) => values.includes(null))
-    ? ", gaps in history"
-    : "";
-}
-
-const historyLabel = (name: string) =>
-  `${name} history over the last 30 minutes`;
-
-export function percentSparkline(
-  accent: "cpu" | "mem",
-  values: (number | null)[],
-  maxima: readonly (number | null)[],
-  timing: Pick<StreamAreaData, "intervalMs" | "tEndMs">,
-  gaps: readonly GapSpan[]
-): StreamAreaData | null {
-  const max = peak(maxima);
-  if (max === null) return null;
-  const floor = accent === "cpu" ? 10 : 25;
-  // The 30% rung keeps the short plot useful between 20% and 40%.
-  const yMax =
-    max > floor && max > 20 && max <= 30 ? 30 : niceCeiling(max, floor);
-  return {
-    ...timing,
-    accent,
-    height: 36,
-    yMax,
-    gaps,
-    ceilingLabel: formatPercent(yMax),
-    series: [
-      { key: accent === "cpu" ? "cpu.total" : "mem.used", values, step: 1 },
-    ],
-    ariaLabel: `${historyLabel(accent === "cpu" ? "CPU" : "Memory")}, peak ${formatPercent(max)}${gapDescription(values)}`,
-  };
-}
-
-/** The row's network bars and their gap bands. */
-export type RowSparkbars = MirrorBarsData & {
-  bands: ReturnType<typeof gapBandsModel>;
-};
-
-export function networkSparkbars(
-  down: (number | null)[],
-  up: (number | null)[],
-  downMax: readonly (number | null)[],
-  upMax: readonly (number | null)[],
-  timing: Pick<MirrorBarsData, "intervalMs" | "tEndMs">,
-  budget: number,
-  gaps: readonly GapSpan[]
-): RowSparkbars | null {
-  const downPeak = peak(downMax);
-  const upPeak = peak(upMax);
-  if (downPeak === null && upPeak === null) return null;
-  const stride = Math.max(1, Math.ceil(down.length / budget));
-  const bars = (values: (number | null)[]) => {
-    const groups = [];
-    // Anchor the groups at now so the rightmost summary remains visible.
-    for (let end = values.length; end > 0; end -= stride) {
-      const group = values.slice(Math.max(0, end - stride), end);
-      // A bar shows the highest measured bucket in its span. A span
-      // without any samples remains empty.
-      groups.push(peak(group));
-    }
-    return groups.reverse();
-  };
-  const end = timing.tEndMs ?? 0;
-  return {
-    ...timing,
-    intervalMs: timing.intervalMs * stride,
-    accent: "net",
-    up: bars(up),
-    down: bars(down),
-    upMax: niceCeiling(upPeak ?? 0),
-    downMax: niceCeiling(downPeak ?? 0),
-    bands: gapBandsModel(gaps, end - SPARKLINE_MS, end),
-    ariaLabel: `${historyLabel("Network")}, download peak ${formatRate(downPeak)}, upload peak ${formatRate(upPeak)}${gapDescription(down, up)}`,
-  };
+/** The CPU plot's ceiling: a nice ceiling, with a 30% rung for the 20-30% band. */
+function cpuCeiling(max: number) {
+  return max > 20 && max <= 30 ? 30 : niceCeiling(max, CPU_FLOOR_PCT);
 }
 
 /**
- * The row's charts while its history is on its way: the same plots with the
- * loading mark and no data, so the row keeps its height when the history lands.
+ * The row's CPU plot from its bucket averages, or null when no bucket has
+ * a value. Its accessible name says the window in words ("last 15 minutes").
  */
-const EMPTY_BARS: readonly null[] = Array.from({ length: 30 }, () => null);
-
-function loadingSparklines() {
-  const loading = (accent: "cpu" | "mem", key: string): StreamAreaData => ({
-    loading: true,
-    accent,
-    height: 36,
-    yMax: 100,
-    tEndMs: 0,
-    intervalMs: SUMMARY_MS,
-    ceilingLabel: MISSING,
-    series: [{ key, values: [], step: 1 }],
-    ariaLabel: `${historyLabel(accent === "cpu" ? "CPU" : "Memory")}, loading`,
-  });
-  const network: RowSparkbars = {
-    loading: true,
-    accent: "net",
-    // Empty slots give the plot its width; nothing is drawn in them.
-    up: EMPTY_BARS,
-    down: EMPTY_BARS,
-    intervalMs: SUMMARY_MS,
-    upMax: 1,
-    downMax: 1,
-    bands: [],
-    ariaLabel: `${historyLabel("Network")}, loading`,
-  };
+export function cpuSparkline(
+  values: (number | null)[],
+  { tEndMs, bucketMs, windowMs }: RowTiming,
+  gaps: readonly GapSpan[]
+): StreamAreaData | null {
+  const max = peak(values);
+  if (max === null) return null;
+  const yMax = cpuCeiling(max);
+  const gapText = values.includes(null) ? ", gaps in history" : "";
   return {
-    data: loading("cpu", "cpu.total"),
-    memory: loading("mem", "mem.used"),
-    network,
+    accent: "cpu",
+    height: ROW_CPU_HEIGHT,
+    tEndMs,
+    intervalMs: bucketMs,
+    yMax,
+    gaps,
+    ceilingLabel: formatPercent(yMax),
+    series: [{ key: CPU_METRIC, values, step: 1 }],
+    ariaLabel: `${cpuHistoryLabel(windowMs)}, peak ${formatPercent(max)}${gapText}`,
   };
 }
 
-/** Built once: the placeholders never change. */
-export const LOADING_SPARKLINES = loadingSparklines();
+function cpuHistoryLabel(windowMs: number) {
+  return `CPU history over the ${spanWords(windowMs, null)}`;
+}
+
+/**
+ * The CPU plot while the row's history is on its way: the frame and the
+ * loading mark at the plot's height, so the row keeps its size when it lands.
+ */
+export function loadingCpuSparkline(windowMs: number): StreamAreaData {
+  return {
+    loading: true,
+    accent: "cpu",
+    height: ROW_CPU_HEIGHT,
+    yMax: 100,
+    tEndMs: 0,
+    intervalMs: ROW_MIN_BUCKET_MS,
+    ceilingLabel: MISSING,
+    series: [{ key: CPU_METRIC, values: [], step: 1 }],
+    ariaLabel: `${cpuHistoryLabel(windowMs)}, loading`,
+  };
+}

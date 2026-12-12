@@ -10,11 +10,8 @@ import { unwrap } from "@core/transport";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect, useIsFocused } from "expo-router";
 import { useCallback, useContext, useEffect } from "react";
-import { useWindowDimensions } from "react-native";
 import { RowVisibility } from "./demand";
-import { historyPointBudget } from "./history";
 import { useAppActive } from "./live";
-import { SPARKLINE_MS } from "./sparkline-model";
 import { useIsDemo, usePhoneTransport } from "./transport-context";
 
 const CPU = "cpu.total";
@@ -131,38 +128,41 @@ export function useHostsWaitingForNetwork(hosts: readonly HostRecord[]) {
   return status.isSuccess && status.data;
 }
 
-/** Headline readings while the row is waiting for summaries or memory capacity. */
+/** How often a visible row rereads vitals, so load, memory pressure and disk stay current. */
+export const VITALS_REFRESH_MS = 10_000;
+
+/**
+ * A host's vitals for its row, reread every 10 s while the row is visible,
+ * its screen focused, the app in the foreground and the host connected.
+ */
 export function useHostVitals(id: HostId, connected: boolean) {
   const transport = usePhoneTransport();
   const focused = useIsFocused();
   const active = useAppActive();
   const visible = useContext(RowVisibility)?.visible ?? true;
+  const enabled = focused && active && visible && connected;
   return useQuery({
     queryKey: hostKeys.vitals(id),
     queryFn: () => unwrap(transport.hostVitals(id)),
-    enabled: focused && active && visible && connected,
+    enabled,
+    refetchInterval: VITALS_REFRESH_MS,
   });
 }
 
-/** The cache key for a row sparkline at the given width. */
-export const sparklineKey = (id: HostId, width: number) =>
-  historyKeys.hostHistory(
-    id,
-    ROW_SERIES,
-    { windowMs: SPARKLINE_MS },
-    historyPointBudget(width)
-  );
+/** The cache key for a row's history over `windowMs`, read at `columns` buckets. */
+export const sparklineKey = (id: HostId, windowMs: number, columns: number) =>
+  historyKeys.hostHistory(id, ROW_SERIES, { windowMs }, columns);
 
-/** Discard readings from the previous connection before the row goes live again. */
+/**
+ * Discard vitals from the previous connection before the row goes live again.
+ * The row's history hook drops its own history the same way.
+ */
 export function useClearOfflineHostReadings(id: HostId, connected: boolean) {
   const cache = useQueryClient();
-  const window = useWindowDimensions();
-  const width = useContext(RowVisibility)?.width ?? window.width;
   useEffect(() => {
     if (connected) return;
     void cache.resetQueries({ queryKey: hostKeys.vitals(id), exact: true });
-    void cache.resetQueries({ queryKey: sparklineKey(id, width), exact: true });
-  }, [cache, connected, id, width]);
+  }, [cache, connected, id]);
 }
 
 export interface HostRetryFailure {
