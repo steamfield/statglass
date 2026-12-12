@@ -30,8 +30,12 @@ pub fn start(app: &AppHandle) -> anyhow::Result<()> {
     let handover = app.state::<HandoverState>();
     handover.start(app, &dir, rx.clone());
     if let Ok(local) = state.host(state.local) {
-        app.state::<PairingState>()
-            .initialize(&dir, local.record(), handover.source());
+        app.state::<PairingState>().initialize(
+            &dir,
+            local.record(),
+            handover.source(),
+            Some(crate::pairing::units_source(app)),
+        );
     }
     let paths = SocketPaths::new(dir);
     let handle = app.clone();

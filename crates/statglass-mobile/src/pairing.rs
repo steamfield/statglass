@@ -70,7 +70,7 @@ async fn pair_with_dialer<D: Dialer>(
     dialer: impl FnOnce(Arc<dyn Signer>) -> D,
 ) -> Result<PairedHost, CommandError> {
     let phone = sessions.phone_id()?;
-    let (host, offered, unavailable) = {
+    let (host, offered, unavailable, units) = {
         let payload = decode(text, wall_ms())?;
         if payload.host.host_id == phone {
             return Err(RemoteError::Identity("cannot pair this device to itself".into()).into());
@@ -82,9 +82,12 @@ async fn pair_with_dialer<D: Dialer>(
             session_pairing::pair(&dialer, &payload, &device_key, device_name, model, phone)
                 .await?;
         let host = restricted_host(payload.host.host_id, payload.host.name, endpoint)?;
-        let (offered, unavailable) = match reply {
+        let (offered, unavailable, units) = match reply {
             PairReply::Approved {
-                hosts, unavailable, ..
+                hosts,
+                unavailable,
+                units,
+                ..
             } if payload.can_hand_over => (
                 hosts
                     .into_iter()
@@ -95,15 +98,17 @@ async fn pair_with_dialer<D: Dialer>(
                     .into_iter()
                     .map(handover::unavailable_host)
                     .collect(),
+                units,
             ),
-            _ => (Vec::new(), Vec::new()),
+            PairReply::Approved { units, .. } => (Vec::new(), Vec::new(), units),
+            _ => (Vec::new(), Vec::new(), None),
         };
-        (host, offered, unavailable)
+        (host, offered, unavailable, units)
     };
 
     let sessions = sessions.clone();
     tokio::task::spawn_blocking(move || {
-        sessions.add_paired_host(host, &device_key, offered, unavailable, None)
+        sessions.add_paired_host(host, &device_key, offered, unavailable, units)
     })
     .await
     .map_err(|error| CommandError::Internal {

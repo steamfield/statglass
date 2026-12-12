@@ -6,8 +6,7 @@ use crate::{ControlRequest, ControlResponse, command::shell_quote};
 use p256::elliptic_curve::{Generate, sec1::ToSec1Point};
 use statglass_proto::handover::UnavailableHost;
 use statglass_proto::pairing::{
-    BundleHost, CODE_ALPHABET, PAYLOAD_VERSION, PairError, PairReply, PairStart, PairingPayload,
-    encode_pair_frame,
+    BundleHost, PAYLOAD_VERSION, PairError, PairReply, PairStart, PairingPayload, encode_pair_frame,
 };
 use statglass_schema::lock::LockExt;
 use std::{
@@ -19,8 +18,10 @@ use std::{
 };
 
 mod helper_link;
+mod offer;
 mod relay;
 pub use helper_link::{ensure_helper_link, link_helper};
+use offer::{entropy_error, make_code, reject};
 pub use relay::{run_forced, run_forced_for_nonce};
 
 /// The `command=` prefixes for the lines pairing installs; the nonce or device tag is
@@ -312,6 +313,7 @@ impl PairingHost {
         now_ms: i64,
     ) -> Result<PairOutcome, PairingError> {
         let source = self.handover.lock_ok().clone();
+        let units_source = self.units.lock_ok().clone();
         let mut state = self.state.lock_ok();
         let offer = state.offers.get_mut(nonce).ok_or(PairError::Unknown)?;
         offer.mark_expired(now_ms);
@@ -323,11 +325,12 @@ impl PairingHost {
         };
         let command = self.commands.restricted_for(DeviceTag::from_key(key));
         let device = self.keys.add_device(key, device_name, &command)?;
+        let units = units_source.as_deref().and_then(UnitsSource::units);
         let mut reply = PairReply::Approved {
             device: device.to_string(),
             hosts: vec![offer.host.clone()],
             unavailable: Vec::new(),
-            units: None,
+            units,
         };
         let summary = if let Some(source) = source {
             let (key, name) = (key.clone(), device_name.clone());
@@ -427,133 +430,6 @@ fn add_handover(reply: &mut PairReply, handover: &Handover) -> bool {
         return true;
     }
     false
-}
-
-impl Offer {
-    fn start(&mut self, req: &PairStart, attempt: [u8; 16]) -> PairReply {
-        if let Some(accepted) = self.attempt {
-            return if attempt == accepted {
-                self.outcome(false).0
-            } else if matches!(self.phase, Phase::Pending { .. }) {
-                reject(PairError::Busy)
-            } else {
-                reject(PairError::Used)
-            };
-        }
-        let Phase::Offered { pairing_key } = &self.phase else {
-            return self.outcome(false).0;
-        };
-        let Ok(key) = validate_start(req) else {
-            return reject(PairError::Invalid);
-        };
-        if key == *pairing_key {
-            return reject(PairError::Invalid);
-        }
-        self.attempt = Some(attempt);
-        self.phase = Phase::Pending {
-            device_name: req.device_name.clone(),
-            model: req.model.clone(),
-            key,
-        };
-        PairReply::Waiting
-    }
-
-    fn deny_if_open(&mut self) -> bool {
-        if matches!(self.phase, Phase::Offered { .. } | Phase::Pending { .. }) {
-            self.phase = Phase::RemovingPairingLine((PairReply::Denied, None));
-            true
-        } else {
-            false
-        }
-    }
-
-    fn mark_expired(&mut self, now_ms: i64) {
-        if now_ms >= self.expires_ms
-            && matches!(self.phase, Phase::Offered { .. } | Phase::Pending { .. })
-        {
-            self.phase = Phase::RemovingPairingLine((PairReply::Expired, None));
-        }
-    }
-
-    fn finish(&mut self, keys: &dyn DeviceKeys, nonce: &str) -> Result<(), DeviceKeysError> {
-        if let Phase::RemovingPairingLine(outcome) = &self.phase {
-            keys.remove_pairing(nonce)?;
-            self.phase = Phase::Finished(outcome.clone());
-        }
-        Ok(())
-    }
-
-    fn refresh(&mut self, keys: &dyn DeviceKeys, nonce: &str, now_ms: i64) {
-        self.mark_expired(now_ms);
-        if let Err(error) = self.finish(keys, nonce) {
-            tracing::warn!(
-                error = &error as &dyn std::error::Error,
-                "removing the pairing line will be retried"
-            );
-        }
-    }
-
-    fn outcome(&self, approver: bool) -> PairOutcome {
-        match &self.phase {
-            Phase::Pending {
-                device_name, model, ..
-            } if approver => (
-                PairReply::Pending {
-                    device_name: device_name.clone(),
-                    model: model.clone(),
-                    code: self.code.clone(),
-                },
-                None,
-            ),
-            Phase::Finished(outcome) => outcome.clone(),
-            Phase::RemovingPairingLine((reply @ (PairReply::Denied | PairReply::Expired), _)) => {
-                (reply.clone(), None)
-            }
-            _ => (PairReply::Waiting, None),
-        }
-    }
-}
-
-fn entropy_error(error: p256::elliptic_curve::common::getrandom::Error) -> PairError {
-    tracing::error!(%error, "generating pairing credentials");
-    PairError::Unavailable
-}
-
-fn make_code() -> Result<String, PairError> {
-    let alphabet = CODE_ALPHABET.as_bytes();
-    let bound = 256 / alphabet.len() * alphabet.len();
-    let mut code = String::new();
-    while code.len() < 6 {
-        for byte in <[u8; 6]>::try_generate().map_err(entropy_error)? {
-            let n = usize::from(byte);
-            if n < bound {
-                code.push(char::from(alphabet[n % alphabet.len()]));
-                if code.len() == 6 {
-                    break;
-                }
-            }
-        }
-    }
-    Ok(code)
-}
-
-fn validate_start(start: &PairStart) -> Result<EcdsaP256Public, PairError> {
-    for label in [&start.device_name, &start.model] {
-        if label.is_empty() || label.len() > 256 || label.chars().any(char::is_control) {
-            return Err(PairError::Invalid);
-        }
-    }
-    let bytes: [u8; 65] = start
-        .device_key
-        .as_slice()
-        .try_into()
-        .map_err(|_| PairError::Invalid)?;
-    p256::PublicKey::from_sec1_bytes(&bytes).map_err(|_| PairError::Invalid)?;
-    Ok(EcdsaP256Public(bytes))
-}
-
-fn reject(error: PairError) -> PairReply {
-    PairReply::Error { error }
 }
 
 #[cfg(test)]
@@ -836,5 +712,65 @@ mod tests {
         assert_eq!(summary.handover.hosts, [oversized]);
         assert!(summary.handover.unavailable.is_empty());
         assert_eq!(keys.list_devices().unwrap().len(), 1);
+    }
+
+    struct DynamicUnits {
+        current: Mutex<Option<statglass_schema::SharedUnits>>,
+        calls: AtomicUsize,
+    }
+
+    impl UnitsSource for DynamicUnits {
+        fn units(&self) -> Option<statglass_schema::SharedUnits> {
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            *self.current.lock_ok()
+        }
+    }
+
+    #[test]
+    fn approval_reads_units_at_approval_time_not_offer_time() {
+        use statglass_schema::SharedUnits;
+        use statglass_schema::settings::{MemoryUnit, NetworkUnit};
+
+        let dir = tempfile::tempdir().unwrap();
+        let pairing = host(Arc::new(AuthorizedKeys::at(
+            dir.path().join("authorized_keys"),
+        )));
+        let decimal = SharedUnits {
+            network: NetworkUnit::BytesPerSec,
+            memory: MemoryUnit::Decimal,
+        };
+        let gib = SharedUnits {
+            network: NetworkUnit::BitsPerSec,
+            memory: MemoryUnit::Binary,
+        };
+        let units = Arc::new(DynamicUnits {
+            current: Mutex::new(Some(decimal)),
+            calls: AtomicUsize::new(0),
+        });
+        pairing.set_units(units.clone());
+
+        let mac = bundle(1, "Mac");
+        let nonce = pairing
+            .offer(mac.clone(), Duration::ZERO, NOW)
+            .unwrap()
+            .nonce;
+        request(&pairing, &nonce);
+        assert_eq!(units.calls.load(Ordering::Relaxed), 0);
+
+        *units.current.lock_ok() = Some(gib);
+        let expected = PairReply::Approved {
+            device: DeviceTag::from_key(&device_key()).to_string(),
+            hosts: vec![mac],
+            unavailable: Vec::new(),
+            units: Some(gib),
+        };
+        assert_eq!(pairing.approve(&nonce, NOW).unwrap(), expected);
+        assert_eq!(units.calls.load(Ordering::Relaxed), 1);
+
+        // Once approved, later polls and retries keep the units captured at approval.
+        *units.current.lock_ok() = Some(decimal);
+        assert_eq!(pairing.status(&nonce, NOW), expected);
+        assert_eq!(pairing.approve(&nonce, NOW).unwrap(), expected);
+        assert_eq!(units.calls.load(Ordering::Relaxed), 1);
     }
 }

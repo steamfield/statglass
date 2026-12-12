@@ -1,3 +1,7 @@
+/**
+ * State machine for pairing one host from QR scan or pasted code through
+ * preview, host approval and storing any units the host shared.
+ */
 import { commandError, commandErrorText } from "@core/command-error";
 import type {
   CommandError,
@@ -8,9 +12,11 @@ import { isNativeError, type NativeError } from "@core/native-errors";
 import type { CommandResult } from "@core/transport";
 import { deviceName, modelName } from "expo-device";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { usePhoneSettingsActions } from "@/data/phone-settings";
 import { isDemoPairingCode, usePhonePairing } from "@/session/pairing";
 
 type Method = "scan" | "paste";
+/** Camera permission and readiness state during QR scanning. */
 export type CameraStep = "priming" | "granted" | "denied" | "unavailable";
 type PairingError = CommandError | NativeError;
 
@@ -20,6 +26,7 @@ type Offer = {
   preview: PairingPreview;
 };
 
+/** Current stage of a single pairing attempt. */
 export type PairingStep =
   | { kind: "idle" }
   | { kind: "scanning"; camera: CameraStep }
@@ -44,6 +51,7 @@ function pairingError(error: unknown): PairingError {
 /** Local state for one offer. Leaving a step abandons its pending reply. */
 export function usePairingFlow() {
   const pairing = usePhonePairing();
+  const { set: setPhoneSettings } = usePhoneSettingsActions();
   const [step, setStep] = useState<PairingStep>(IDLE);
   const inFlight = useRef<AbortController | null>(null);
 
@@ -128,7 +136,13 @@ export function usePairingFlow() {
             ),
       { ...step, kind: "waiting" },
       { method, host: preview.name },
-      (result) => ({ kind: "paired", result, demo: isDemoPairingCode(text) })
+      (paired) => {
+        const demo = isDemoPairingCode(text);
+        if (!demo && paired.units) {
+          setPhoneSettings({ units: paired.units });
+        }
+        return { kind: "paired", result: paired, demo };
+      }
     );
   }
 
