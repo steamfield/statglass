@@ -168,7 +168,7 @@ Depends on: phase 1
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | apps/mobile/src/data/sparkline-model.ts, apps/mobile/src/data/host-sparkline.ts, apps/mobile/src/data/hosts.ts, apps/mobile/src/hosts/hosts-list.tsx, apps/mobile/src/app/(hosts)/index.tsx, packages/core/src/mock/host-history.ts, packages/core/src/mock/demo-hosts.test.ts, apps/mobile/test/hosts/hosts-list.test.tsx, apps/mobile/test/hosts/row-range.test.tsx | | | opus | running | deliver/ios-parity-3a | |
+| a | M | apps/mobile/src/hosts/row-model.ts, apps/mobile/src/data/sparkline-model.ts, apps/mobile/src/data/host-sparkline.ts, apps/mobile/src/data/hosts.ts, apps/mobile/src/hosts/hosts-list.tsx, apps/mobile/src/app/(hosts)/index.tsx, packages/core/src/mock/host-history.ts, packages/core/src/mock/demo-hosts.test.ts, apps/mobile/test/hosts/hosts-list.test.tsx, apps/mobile/test/hosts/row-range.test.tsx | | | opus | running | deliver/ios-parity-3a | |
 | b | M | apps/mobile/src/hosts/host-row.tsx, apps/mobile/src/hosts/row-context.tsx, apps/mobile/test/hosts/host-row-layout.test.tsx | | | codex gpt-6.3-astra | running | foreman/parity-3b | |
 | c | M | src/app/hooks/use-host-recent-history.ts, src/app/hooks/use-host-recent-history.test.tsx, src/app/routes/dashboard/hosts/_components/host-metric-lane.tsx, src/app/routes/dashboard/hosts/_components/host-metric-lane.test.tsx, src/app/routes/dashboard/hosts/_components/host-card.tsx, src/app/routes/dashboard/hosts/_components/host-cards.tsx, src/app/routes/dashboard/hosts/_components/host-memory-meter.tsx, src/app/routes/dashboard/hosts/_components/host-card-layout.test.tsx | | | codex gpt-6.3-astra | running | foreman/parity-3c | |
 
@@ -319,5 +319,6 @@ Depends on: phase 3, phase 6
 - 2026-12-12: phase 3 contract change. The Mac's host card has no network chart: it shows Network as a "↓ rx ↑ tx" reading beside Load, Mem pressure and Disk. Per D-164 the phone row drops its network sparkbars and memory sparkline for the same readings and an `InlineBar`, so `RowCharts` carries the CPU lane only and the readings move to `@core/host-readings` (second consumer).
 - 2026-12-12: phase 4 scaffold (06f22170) carries D-164 and D-165.
 - 2026-12-12: phases 2, 3 and 4 started together from 03ab3f30, eight lanes (owner's raised cap). Lane 3c may also update `src/app/routes/dashboard/hosts/_components/host-card-layout.test.tsx` (asserted the fixed "last 10 minutes").
+- 2026-12-12: row contract extended at lane 3b's question: `RowCharts` keeps today's `latest`, `pending`, `stale`, `paused`, `error`, `summaryError` beside `cpu`; lane 3a owns `apps/mobile/src/hosts/row-model.ts` and makes `useHostVitals` refetch every 10 s while enabled, because load, pressure and disk come only from vitals and Rust sends status on transitions only.
 
 ## Follow-ups
