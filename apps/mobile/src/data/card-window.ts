@@ -136,6 +136,9 @@ function useStableValues(edgeMs: number | null, values: DrawnValues["values"]) {
 /**
  * Prepare the host card's series in key order, with tEndMs at the newest bucket's start.
  * @param slots - Fixed compact slot count or the expanded Overview plot type.
+ * @param mirror - Whether the card draws mirror bars, which read history with Rust's
+ *   average beside a gap instead of breaking at it. Defaults to `slots === "mirror"`;
+ *   pass true for a compact mirror card, whose slots are a number.
  * @throws {RangeError} When the window or slot count is invalid.
  * @throws {Error} When no phone transport is available.
  */
@@ -143,7 +146,8 @@ export function useCardWindow(
   host: HostId,
   keys: readonly string[],
   windowMs: number,
-  slots: CardSlots
+  slots: CardSlots,
+  mirror: boolean = slots === "mirror"
 ) {
   const status = useHostLive(
     host,
@@ -162,7 +166,7 @@ export function useCardWindow(
     ring.needsHistory,
     // Mirror bars show Rust's average of measured time beside a gap, as the
     // desktop Overview's Network chart does; lines break at the gap instead.
-    slots !== "mirror"
+    !mirror
   );
   const { values, stored } = cardWindowValues(keys, ring, grid, {
     bucketMs,

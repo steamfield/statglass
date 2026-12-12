@@ -57,15 +57,23 @@ function StreamData({ card, data }: { card: "cpu" | "gpu"; data: ChartData }) {
   return null;
 }
 
-function NetworkData({ data }: { data: ChartData }) {
-  const bars = useNetworkBars(MOCK_HOST_ID);
+function NetworkData({ data, compact }: { data: ChartData; compact: boolean }) {
+  const bars = useNetworkBars(MOCK_HOST_ID, compact);
   useLayoutEffect(() => {
     data.network = bars;
   }, [data, bars]);
   return null;
 }
 
-function Cards({ onlyCpu, data }: { onlyCpu: boolean; data: ChartData }) {
+function Cards({
+  onlyCpu,
+  compactNetwork,
+  data,
+}: {
+  onlyCpu: boolean;
+  compactNetwork: boolean;
+  data: ChartData;
+}) {
   useHostLiveSubscription(MOCK_HOST_ID);
   const { set } = usePhoneSettingsActions();
   const chrome = {
@@ -86,7 +94,7 @@ function Cards({ onlyCpu, data }: { onlyCpu: boolean; data: ChartData }) {
       {!onlyCpu && <LiveCard {...chrome} card="gpu" />}
       {!onlyCpu && <StreamData card="gpu" data={data} />}
       {!onlyCpu && <LiveCard {...chrome} card="network" />}
-      {!onlyCpu && <NetworkData data={data} />}
+      {!onlyCpu && <NetworkData data={data} compact={compactNetwork} />}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Use a five-minute window"
@@ -148,6 +156,7 @@ async function renderCards(
   chartWindowMs: number,
   {
     onlyCpu = false,
+    compactNetwork = false,
     paused = false,
     backfill = true,
     interval = 1000,
@@ -155,6 +164,7 @@ async function renderCards(
     statusInterval = interval,
   }: {
     onlyCpu?: boolean;
+    compactNetwork?: boolean;
     paused?: boolean;
     backfill?: boolean;
     interval?: number;
@@ -165,7 +175,9 @@ async function renderCards(
   const rows = rowCount ?? shortWindow / interval + 1;
   const data: ChartData = {};
   const routes = getMockContext({
-    index: () => <Cards onlyCpu={onlyCpu} data={data} />,
+    index: () => (
+      <Cards onlyCpu={onlyCpu} compactNetwork={compactNetwork} data={data} />
+    ),
   });
   await renderWithProviders(<ExpoRoot context={routes} location="/" />, {
     transport,
@@ -521,26 +533,34 @@ test("Network requests both directions once and draws old and new mirrored bars 
   expect(data.network?.tEndMs).toBe(edge);
 });
 
-test("a stored Network bar half inside a gap keeps its measured average", async () => {
-  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
-  jest.spyOn(transport, "hostHistory").mockImplementation(async (request) => {
-    const page = historyReply(request);
-    const first = page.series[0]?.points[0]?.t ?? 0;
-    // Asleep from the middle of the oldest stored bucket to the middle of the next.
-    const gap = {
-      start_ms: first + page.bucket_ms / 2,
-      end_ms: first + page.bucket_ms * 1.5,
-      module: null,
-      reason: "sleep" as const,
-    };
-    return { status: "ok", data: { ...page, gaps: [gap] } };
-  });
-  const data = await renderCards(transport, longWindow);
-  await waitFor(() => {
-    expect(data.network?.up.slice(0, 3)).toEqual([40_000, null, 40_000]);
-    expect(data.network?.down.slice(0, 3)).toEqual([80_000, null, 80_000]);
-  });
-});
+test.each([
+  { density: "Overview", compactNetwork: false, up: [40_000, null, 40_000] },
+  { density: "compact", compactNetwork: true, up: [40_000, 40_000, null] },
+])(
+  "a stored Network bar half inside a gap keeps its measured average at $density density",
+  async ({ compactNetwork, up }) => {
+    const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+    jest.spyOn(transport, "hostHistory").mockImplementation(async (request) => {
+      const page = historyReply(request);
+      const first = page.series[0]?.points[0]?.t ?? 0;
+      // Asleep from the middle of the oldest stored bucket to the middle of the next.
+      const gap = {
+        start_ms: first + page.bucket_ms / 2,
+        end_ms: first + page.bucket_ms * 1.5,
+        module: null,
+        reason: "sleep" as const,
+      };
+      return { status: "ok", data: { ...page, gaps: [gap] } };
+    });
+    const data = await renderCards(transport, longWindow, { compactNetwork });
+    await waitFor(() => {
+      expect(data.network?.up.slice(0, 3)).toEqual(up);
+      expect(data.network?.down.slice(0, 3)).toEqual(
+        up.map((value) => (value === null ? null : value * 2))
+      );
+    });
+  }
+);
 
 function cpuFrame(
   transport: MockTransport,
