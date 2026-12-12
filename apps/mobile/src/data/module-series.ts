@@ -22,6 +22,11 @@ import {
 } from "./history";
 import { type PhoneLive, useHostLive } from "./live";
 import { useRingBuckets } from "./ring-buckets";
+import {
+  type OverlayBuckets,
+  overlayBuckets,
+  useSamplesOverlay,
+} from "./samples-overlay";
 
 /** Where a chart's points came from. */
 export type SeriesSource = "ring" | "history";
@@ -80,6 +85,7 @@ const HISTORY_POINTS: Record<BucketLadder, number> = {
 
 const selectGridInterval = (state: PhoneLive) => gridIntervalMs(state.status);
 const selectFirstRowMs = (state: PhoneLive) => state.columns.firstTsMs();
+const selectNoRow = (): number | null => null;
 
 /**
  * The fixed history budget once the plot has been measured, so the read still waits
@@ -119,67 +125,149 @@ function hasRawRows(
 ): boolean {
   return keys.some((key) => values[key]?.some((value) => value !== null));
 }
-
-/**
- * Ring buckets with the history grid's value at the midpoint of every bucket that
- * ends at or before the ring's first row. Buckets are `[start, start + bucketMs)`, so a
- * bucket ending on the first row holds no ring sample. Missing history stays null.
- */
-function stitchHistoryHead(
-  ring: SeriesGrid,
-  count: number,
+/** History's value for the bucket starting at `startMs`, read at its midpoint. */
+function historyAt(
   history: SeriesGrid | null,
-  firstRingMs: number | null
-): SeriesGrid {
-  if (history === null || firstRingMs === null) return ring;
-  const { bucketMs, endMs } = ring;
-  // Once the ring reaches back past the oldest bucket, no bucket needs history.
-  const oldestStartMs = endMs - (count - 1) * bucketMs;
-  if (oldestStartMs + bucketMs > firstRingMs) return ring;
-  const values: SeriesGrid["values"] = {};
-  for (const [key, buckets] of Object.entries(ring.values)) {
-    const stored = history.values[key];
-    const firstStoredMs =
-      history.endMs - ((stored?.length ?? 0) - 1) * history.bucketMs;
-    values[key] = buckets.map((value, index) => {
-      const startMs = endMs - (buckets.length - 1 - index) * bucketMs;
-      if (!stored || startMs + bucketMs > firstRingMs) return value;
-      const midpoint = startMs + bucketMs / 2;
-      return (
-        stored[Math.floor((midpoint - firstStoredMs) / history.bucketMs)] ??
-        null
-      );
-    });
-  }
-  return { values, endMs, bucketMs };
+  key: string,
+  startMs: number,
+  bucketMs: number
+): number | null {
+  const stored = history?.values[key];
+  if (!history || !stored) return null;
+  const firstStoredMs = history.endMs - (stored.length - 1) * history.bucketMs;
+  const midpoint = startMs + bucketMs / 2;
+  return (
+    stored[Math.floor((midpoint - firstStoredMs) / history.bucketMs)] ?? null
+  );
+}
+
+/** The ring's head: values per key for the `count` buckets ending with `lastIndex`. */
+interface RingHead {
+  values: Record<string, (number | null)[]>;
+  /** Bucket index (`startMs / bucketMs`) of the newest head bucket, the last one ending at or before the ring's first row. */
+  lastIndex: number;
+}
+
+/** What a head bucket reads: the 1 Hz overlay first, then history. */
+interface HeadSources {
+  overlay: OverlayBuckets | null;
+  history: SeriesGrid | null;
 }
 
 /**
- * The ring's grid with the history head stitched in, or null when the ring has no
- * raw rows for the keys and the chart draws history instead. Subscribes to every tick.
+ * Values for the `count` buckets ending with bucket `lastIndex`, as many as a window can
+ * show before the ring's first row: the overlay's average where it has a sample,
+ * otherwise the history grid's value at the bucket's midpoint, otherwise null.
+ */
+function ringHead(
+  keys: readonly string[],
+  { overlay, history }: HeadSources,
+  lastIndex: number,
+  bucketMs: number,
+  count: number
+): RingHead {
+  const firstIndex = lastIndex - count + 1;
+  const values: RingHead["values"] = {};
+  for (const key of keys) {
+    const measured = overlay?.[key];
+    values[key] = Array.from({ length: count }, (_, offset) => {
+      const index = firstIndex + offset;
+      return (
+        measured?.get(index) ??
+        historyAt(history, key, index * bucketMs, bucketMs)
+      );
+    });
+  }
+  return { values, lastIndex };
+}
+
+/**
+ * Ring buckets with the head in place of every bucket that ends at or before the ring's
+ * first row. Buckets are `[start, start + bucketMs)`, so a bucket ending on the first row
+ * holds no ring sample. Only the slice of the head the window shows is copied.
+ */
+function spliceHead(
+  ring: SeriesGrid,
+  count: number,
+  head: RingHead | null
+): SeriesGrid {
+  if (head === null) return ring;
+  const oldestIndex = ring.endMs / ring.bucketMs - count + 1;
+  const headBuckets = Math.min(count, head.lastIndex - oldestIndex + 1);
+  if (headBuckets <= 0) return ring;
+  const values: SeriesGrid["values"] = {};
+  for (const [key, buckets] of Object.entries(ring.values)) {
+    const stitched = head.values[key];
+    values[key] = stitched
+      ? stitched.slice(count - headBuckets).concat(buckets.slice(headBuckets))
+      : buckets;
+  }
+  return { ...ring, values };
+}
+
+/**
+ * The newest bucket that ends at or before the ring's first row, or null when no bucket
+ * of the window does, so the head is neither built nor rebuilt as a full ring's first
+ * row moves on every push.
+ */
+function lastHeadIndex(
+  firstRingMs: number | null,
+  ringEndMs: number | null,
+  bucketMs: number,
+  count: number
+): number | null {
+  if (firstRingMs === null || ringEndMs === null) return null;
+  const lastIndex = Math.floor(firstRingMs / bucketMs) - 1;
+  const oldestIndex = ringEndMs / bucketMs - count + 1;
+  return lastIndex >= oldestIndex ? lastIndex : null;
+}
+
+/**
+ * The ring's grid with its head stitched in, or null when the ring has no raw rows for
+ * the keys and the chart draws history instead. Asks the host for the overlay only
+ * while the ring is the source. Subscribes to every tick while enabled; the head is
+ * built only when its sources or the ring's first row move.
  */
 function useRingGrid(
-  host: HostId,
-  keys: readonly string[],
+  series: ModuleSeries,
   windowMs: number,
-  buckets: BucketLadder,
-  history: SeriesGrid | null,
   enabled: boolean
 ): SeriesGrid | null {
+  const { host, read, range, buckets, grid: history } = series;
+  const keys = read.gridKeys;
   // `gridIntervalMs` never returns 0, which the bucket math rejects.
   const intervalMs = useHostLive(host, selectGridInterval);
-  const firstRingMs = useHostLive(host, selectFirstRowMs);
+  const firstRingMs = useHostLive(
+    host,
+    enabled ? selectFirstRowMs : selectNoRow
+  );
   const { bucketMs, count } = ringGridShape(windowMs, intervalMs, buckets);
   const ring = useRingBuckets(host, keys, bucketMs, count, { enabled });
+  const ringDraws = ring.endMs !== null && hasRawRows(ring.values, keys);
+  const samples = useSamplesOverlay(host, keys, range, {
+    enabled: enabled && ringDraws,
+    module: read.module,
+  });
+  const overlay = useMemo(
+    () => (samples === null ? null : overlayBuckets(samples, bucketMs)),
+    [samples, bucketMs]
+  );
+  const lastIndex = lastHeadIndex(firstRingMs, ring.endMs, bucketMs, count);
+  const head = useMemo(
+    () =>
+      lastIndex === null || (overlay === null && history === null)
+        ? null
+        : ringHead(keys, { overlay, history }, lastIndex, bucketMs, count),
+    [keys, overlay, history, lastIndex, bucketMs, count]
+  );
   return useMemo(() => {
-    if (ring.endMs === null || !hasRawRows(ring.values, keys)) return null;
-    return stitchHistoryHead(
+    if (ring.endMs === null || !ringDraws) return null;
+    return spliceHead(
       { values: ring.values, endMs: ring.endMs, bucketMs },
       count,
-      history,
-      firstRingMs
+      head
     );
-  }, [ring, keys, bucketMs, count, history, firstRingMs]);
+  }, [ring, ringDraws, bucketMs, count, head]);
 }
 
 /** The rolling window ending at the newest ring bucket, so the plot follows the ring. */
@@ -232,7 +320,9 @@ export function useModuleSeries(
  * demand). Ring points use the desktop's ladder snapped with `brushBucketMs`:
  * `plainBucketMs(window, gridInterval, MAX_CHART_POINTS)` for areas, or
  * `mirrorBucketMs(window, gridInterval, MIRROR_MAX_BARS)` for mirror bars. Buckets wholly
- * before the ring's first row take the history head's values. History's loading and
+ * before the ring's first row take the host's raw samples (`useSamplesOverlay`, asked
+ * once per open, window, host and foreground) where it sent them, and the history
+ * head's values elsewhere. History's loading and
  * error belong to the chart only while history is the source.
  *
  * Subscribes to the ring, so call it in the chart's own component, not the page.
@@ -240,21 +330,14 @@ export function useModuleSeries(
  * @throws {RangeError} When `series.range` is empty or reversed.
  */
 export function useSeriesView(series: ModuleSeries): SeriesView {
-  const { host, read, range, connected, buckets } = series;
+  const { read, range, connected } = series;
   const windowMs = range.toMs - range.fromMs;
   const ringEligible =
     connected &&
     range.rolling &&
     windowMs <= RING_SPAN_MS &&
     read.gridKeys.length > 0;
-  const ringGrid = useRingGrid(
-    host,
-    read.gridKeys,
-    windowMs,
-    buckets,
-    series.grid,
-    ringEligible
-  );
+  const ringGrid = useRingGrid(series, windowMs, ringEligible);
   const ringRange = useRingRange(range, ringGrid);
   if (ringGrid === null || ringRange === null) {
     return {
