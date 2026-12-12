@@ -11,6 +11,13 @@
  * device numbers. Run with `bun apps/mobile/scripts/chart-bench.ts`; it takes
  * no arguments and exits non-zero if a scenario throws.
  */
+import { brushBucketMs } from "@core/brush";
+import {
+  bucketCount,
+  MAX_CHART_POINTS,
+  mirrorBucketMs,
+  plainBucketMs,
+} from "@core/chart-buckets";
 import type {
   HistoryPage,
   HostId,
@@ -51,6 +58,7 @@ const MEASURED_TICKS = 300;
 
 const CARD_WINDOW_MS = 15 * MINUTE_MS;
 const CARD_SLOTS = 60;
+const MIRROR_BARS = 40;
 const MODULE_WINDOW_MS = 15 * MINUTE_MS;
 const BUCKET_MS = 3 * SECOND_MS;
 const HISTORY_POINTS = 90;
@@ -143,14 +151,13 @@ function pushFrame(ring: Ring): void {
   });
 }
 
-/** The end of the fixed bucket holding `edgeMs`, as `card-window.ts` computes it. */
+/** The end of the fixed bucket holding `edgeMs`, for the original 60-slot baseline. */
 function bucketEnd(edgeMs: number, bucketMs: number): number {
   return Math.ceil(edgeMs / bucketMs) * bucketMs;
 }
 
 /**
- * Re-implementation of `ringBuckets` in `apps/mobile/src/data/card-window.ts`,
- * which is private to a React hook module: one key's window averaged into
+ * Original host card baseline: one key’s window averaged into
  * fixed buckets by `visitWindow`.
  */
 function ringBuckets(state: HostLive, key: string): (number | null)[] {
@@ -179,6 +186,53 @@ function ringBuckets(state: HostLive, key: string): (number | null)[] {
 function hostCardsRecompute(): Scenario {
   return (ring) => {
     for (const key of ring.keys) ringBuckets(ring.state, key);
+  };
+}
+
+/** Mirror useRingBuckets for a fixed grid and a single uninterrupted ring epoch. */
+function cachedCard(keys: string[], bucketMs: number): Scenario {
+  const count = bucketCount(CARD_WINDOW_MS, bucketMs);
+  let previousLast: number | undefined;
+  let previousLive: number | undefined;
+  let closed: ReturnType<typeof bucketAverages> = {};
+  return ({ state }) => {
+    const last = bucketIndex(state.lastTsMs ?? START_MS, bucketMs);
+    const live = Math.min(count, liveBucketCount(state, keys, bucketMs));
+    if (last !== previousLast || live !== previousLive) {
+      closed = bucketAverages(
+        state,
+        keys,
+        bucketMs,
+        last - count + 1,
+        last - live
+      );
+      previousLast = last;
+      previousLive = live;
+    }
+    const open = bucketAverages(state, keys, bucketMs, last - live + 1, last);
+    for (const key of keys) {
+      const values = [...(closed[key] ?? []), ...(open[key] ?? [])];
+      if (!values.some((value) => value !== null))
+        throw new Error(`No raw rows for ${key} on the full benchmark ring`);
+    }
+  };
+}
+
+/** Host page at 15 minutes: CPU and GPU areas plus both Network directions. */
+function hostCardsOverview(ring: Ring): Scenario {
+  const interval = gridIntervalMs(ring.state.status);
+  const area = brushBucketMs(
+    plainBucketMs(CARD_WINDOW_MS, interval, MAX_CHART_POINTS),
+    interval
+  );
+  const mirror = mirrorBucketMs(CARD_WINDOW_MS, interval, MIRROR_BARS);
+  const cpu = cachedCard(ring.keys.slice(0, 1), area);
+  const gpu = cachedCard(ring.keys.slice(1, 2), area);
+  const network = cachedCard(ring.keys.slice(2), mirror);
+  return (tick) => {
+    cpu(tick);
+    gpu(tick);
+    network(tick);
   };
 }
 
@@ -266,6 +320,7 @@ function main(): void {
     moduleRawWindow15m: measure(moduleRawWindow15m),
     bucketAveragesClosed1h: measure(bucketAveragesClosed1h),
     historyGrid90: measure(historyGrid90),
+    hostCardsOverview: measure(hostCardsOverview),
   };
   console.log(JSON.stringify(results, null, 2));
 }

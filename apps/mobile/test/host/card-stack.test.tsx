@@ -1,3 +1,4 @@
+/** Host card stack interaction, subscriptions and loading states. */
 import type { LiveMsg } from "@core/generated/types";
 import { MOCK_HOST_ID } from "@core/mock/fixtures";
 import { phoneCommandFailures } from "@core/mock/phone-errors";
@@ -390,7 +391,7 @@ test("one VoiceOver target per card can change density, open and reorder", async
   expect(await screen.findByText(`/${MOCK_HOST_ID}/cpu`)).toBeOnTheScreen();
 });
 
-test("a frame with only a changed CPU reading commits only the CPU card", async () => {
+test("a duplicate CPU frame updates the headline and only wakes live ring subscribers", async () => {
   mockCardCommit.mockClear();
   const transport = createMockTransport({ autoTick: false, historyRows: 2 });
   const subscribe = transport.subscribeLive;
@@ -433,7 +434,13 @@ test("a frame with only a changed CPU reading commits only the CPU card", async 
     })
   );
   expect(cpuButton().props.accessibilityLabel).not.toBe(before);
-  expect(mockCardCommit.mock.calls.map(([id]) => id)).toEqual(["cpu"]);
+  // The ring publishes a new row version even for a duplicate timestamp.
+  // Only the three chart containers subscribe to rows. Their plots can stay memoized.
+  expect(mockCardCommit.mock.calls.map(([id]) => id).sort()).toEqual([
+    "cpu",
+    "gpu",
+    "network",
+  ]);
 });
 
 test("before the first frame the cards keep their loaded shape", async () => {

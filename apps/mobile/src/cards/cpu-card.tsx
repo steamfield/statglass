@@ -1,3 +1,4 @@
+/** The host page’s CPU card. */
 import { cpuCard } from "@core/popover/cards";
 import { View } from "react-native";
 import { CardStream } from "@/cards/card-stream";
@@ -5,6 +6,7 @@ import { ModuleCard } from "@/cards/module-card";
 import type { CpuCardProps } from "@/cards/types";
 import { InlineBar } from "@/widgets/inline-bar";
 
+/** Render the CPU readings and chart at the selected density. */
 export function CpuCard({ cpu, stream, ...chrome }: CpuCardProps) {
   const card = cpuCard(cpu, {
     compact: chrome.compact,
@@ -18,7 +20,7 @@ export function CpuCard({ cpu, stream, ...chrome }: CpuCardProps) {
       accent="cpu"
       compactDetails={stream?.ariaLabel}
     >
-      <CardStream stream={stream} compact={chrome.compact} height={52} />
+      <CardStream stream={stream} compact={chrome.compact} />
       {card.bars.length > 0 && (
         <View className="gap-1">
           {card.bars.map((bar) => (

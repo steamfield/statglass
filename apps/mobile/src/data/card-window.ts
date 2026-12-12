@@ -1,13 +1,20 @@
-/** Live and stored samples on the host cards' compact chart grid. */
-import type { HostId } from "@core/generated/types";
-import { historyGrid } from "@core/history-grid";
+/** Select the live or stored grid for each host card and fill its history head. */
+import { brushBucketMs } from "@core/brush";
 import {
-  gridIntervalMs,
-  ringLoading,
-  visitWindow,
-  windowSlots,
-} from "@core/live-state";
-import { useMemo } from "react";
+  bucketCount,
+  MAX_CHART_POINTS,
+  mirrorBucketMs,
+  plainBucketMs,
+} from "@core/chart-buckets";
+import {
+  HISTORY_MAX_POINTS,
+  type HostId,
+  RING_SPAN_MS,
+} from "@core/generated/types";
+import { historyGrid } from "@core/history-grid";
+import { gridIntervalMs, ringLoading } from "@core/live-state";
+import { useMemo, useRef } from "react";
+import { shallow } from "zustand/shallow";
 import { type HistoryRange, useHistoryRange, useHostHistory } from "./history";
 import { useHostStatus } from "./hosts";
 import {
@@ -16,11 +23,15 @@ import {
   subscribing,
   useHostLive,
 } from "./live";
+import { useRingBuckets } from "./ring-buckets";
 
+const MIRROR_BARS = 40;
+type CardSlots = number | "area" | "mirror";
 type HistoryGrid = ReturnType<typeof historyGrid>;
 type Values = (number | null)[];
 type BucketBounds = {
   bucketMs: number;
+  /** Exclusive end of the newest bucket. */
   tEndMs: number;
   firstRingMs: number | null;
 };
@@ -37,7 +48,7 @@ export function stitchCardWindow(
   const firstStoredMs = history.endMs - (stored.length - 1) * history.bucketMs;
   return ring.map((value, index) => {
     const endMs = tEndMs - (ring.length - 1 - index) * bucketMs;
-    if (firstRingMs !== null && endMs >= firstRingMs) return value;
+    if (firstRingMs !== null && endMs > firstRingMs) return value;
     const midpoint = endMs - bucketMs / 2;
     return (
       stored[Math.floor((midpoint - firstStoredMs) / history.bucketMs)] ?? null
@@ -45,164 +56,83 @@ export function stitchCardWindow(
   });
 }
 
-/** The end of the fixed bucket holding `edgeMs`, so closed buckets keep their samples. */
-function bucketEnd(edgeMs: number, bucketMs: number) {
-  return Math.ceil(edgeMs / bucketMs) * bucketMs;
+function cardGrid(windowMs: number, intervalMs: number, slots: CardSlots) {
+  if (typeof slots === "number") {
+    const bucketMs = Math.max(intervalMs, windowMs / slots);
+    const count = Math.min(slots, Math.ceil(windowMs / bucketMs));
+    return { bucketMs, count, columns: count };
+  }
+  const bucketMs =
+    slots === "mirror"
+      ? mirrorBucketMs(windowMs, intervalMs, MIRROR_BARS)
+      : brushBucketMs(
+          plainBucketMs(windowMs, intervalMs, MAX_CHART_POINTS),
+          intervalMs
+        );
+  const cap = slots === "mirror" ? MIRROR_BARS : MAX_CHART_POINTS;
+  return {
+    bucketMs,
+    count: bucketCount(windowMs, bucketMs),
+    columns: Math.min(cap, HISTORY_MAX_POINTS),
+  };
 }
 
-function ringBuckets(
-  state: PhoneLive,
-  key: string,
-  { windowMs, slots, intervalMs, bucketMs, edgeMs, tEndMs }: RingGrid
-): Values {
-  const sums = new Float64Array(slots);
-  const counts = new Uint32Array(slots);
-  if (edgeMs === null) return Array.from(counts, () => null);
-  // The oldest fixed bucket can start before the window, so read one bucket more.
-  const spanMs = windowMs + bucketMs;
-  const sourceLast = windowSlots(spanMs, intervalMs) - 1;
-  // Bucket bounds are open on the left and closed on the right, like visitWindow.
-  visitWindow(state, key, spanMs, {
-    put(slot, value) {
-      const tMs = edgeMs - (sourceLast - slot) * intervalMs;
-      const bucket = slots - 1 - Math.floor((tEndMs - tMs) / bucketMs);
-      if (bucket < 0) return;
-      sums[bucket] = (sums[bucket] ?? 0) + value;
-      counts[bucket] = (counts[bucket] ?? 0) + 1;
-    },
+function cardStatus(state: PhoneLive, windowMs: number) {
+  const subscribed = subscribing(state);
+  const paused =
+    state.status?.paused === true || state.status?.display_idle === true;
+  return {
+    intervalMs: gridIntervalMs(state.status),
+    edgeMs: state.lastTsMs,
+    firstRingMs: state.columns.firstTsMs(),
+    paused,
+    connected:
+      subscribed &&
+      state.stream !== null &&
+      !state.stale &&
+      (state.connection === "live" || paused),
+    loading:
+      (subscribed && ringLoading(state, windowMs)) || awaitingFirstData(state),
+  };
+}
+
+function useCardRing(
+  host: HostId,
+  keys: readonly string[],
+  windowMs: number,
+  bucketMs: number,
+  count: number,
+  firstRingMs: number | null
+) {
+  const ring = useRingBuckets(host, keys, bucketMs, count, {
+    enabled: windowMs <= RING_SPAN_MS,
   });
-  return Array.from(counts, (count, index) =>
-    count ? (sums[index] ?? 0) / count : null
+  const hasRows = keys.some((key) =>
+    ring.values[key]?.some((value) => value !== null)
   );
-}
-
-type RingGrid = {
-  windowMs: number;
-  slots: number;
-  intervalMs: number;
-  bucketMs: number;
-  edgeMs: number | null;
-  tEndMs: number;
-};
-
-type RingWindow = {
-  edgeMs: number | null;
-  tEndMs: number | null;
-  firstRingMs: number | null;
-  bucketMs: number;
-  slots: number;
-  intervalMs: number;
-  loading: boolean;
-  connected: boolean;
-  paused: boolean;
-  values: Values[];
-};
-
-function sameRing(a: RingWindow, b: RingWindow) {
-  return (
-    a.edgeMs === b.edgeMs &&
-    a.tEndMs === b.tEndMs &&
-    a.firstRingMs === b.firstRingMs &&
-    a.bucketMs === b.bucketMs &&
-    a.intervalMs === b.intervalMs &&
-    a.loading === b.loading &&
-    a.connected === b.connected &&
-    a.paused === b.paused &&
-    a.values.length === b.values.length &&
-    a.values.every(
-      (values, key) =>
-        values.length === b.values[key]?.length &&
-        values.every((value, slot) => Object.is(value, b.values[key]?.[slot]))
-    )
-  );
-}
-
-function useRingWindow(
-  host: HostId,
-  keys: readonly string[],
-  windowMs: number,
-  slots: number
-) {
-  const select = useMemo(() => {
-    let cached: { state: PhoneLive; window: RingWindow } | undefined;
-    return (state: PhoneLive): RingWindow => {
-      const intervalMs = gridIntervalMs(state.status);
-      const bucketMs = Math.max(intervalMs, windowMs / slots);
-      const bucketCount = Math.min(slots, Math.ceil(windowMs / bucketMs));
-      const edgeMs = state.lastTsMs;
-      const tEndMs = edgeMs === null ? null : bucketEnd(edgeMs, bucketMs);
-      const subscribed = subscribing(state);
-      const paused =
-        state.status?.paused === true || state.status?.display_idle === true;
-      const connected =
-        subscribed &&
-        state.stream !== null &&
-        !state.stale &&
-        (state.connection === "live" || paused);
-      const loading =
-        (subscribed && ringLoading(state, windowMs)) ||
-        awaitingFirstData(state);
-      if (
-        cached?.state.rowsVersion === state.rowsVersion &&
-        cached.state.columns === state.columns &&
-        cached.state.layouts === state.layouts &&
-        cached.window.edgeMs === edgeMs &&
-        cached.window.intervalMs === intervalMs &&
-        cached.window.loading === loading &&
-        cached.window.connected === connected &&
-        cached.window.paused === paused
-      ) {
-        return cached.window;
-      }
-      const grid: RingGrid = {
-        windowMs,
-        slots: bucketCount,
-        intervalMs,
-        bucketMs,
-        edgeMs,
-        tEndMs: tEndMs ?? 0,
-      };
-      const window = {
-        edgeMs,
-        tEndMs,
-        firstRingMs: state.columns.firstTsMs(),
-        intervalMs,
-        bucketMs,
-        slots: bucketCount,
-        loading,
-        connected,
-        paused,
-        values: keys.map((key) => ringBuckets(state, key, grid)),
-      };
-      cached = { state, window };
-      return window;
-    };
-  }, [keys, windowMs, slots]);
-  return useHostLive(host, select, sameRing);
-}
-
-/** Stitch older history onto the live grid, in the order of the requested keys. */
-export function useCardWindow(
-  host: HostId,
-  keys: readonly string[],
-  windowMs: number,
-  slots: number
-) {
-  const ring = useRingWindow(host, keys, windowMs, slots);
-  const { edgeMs, firstRingMs, bucketMs, paused } = ring;
-  // The stitch reads history only for buckets that end before the ring starts.
+  const newestMs = ring.endMs ?? 0;
+  const firstStartMs = newestMs - (count - 1) * bucketMs;
   const needsHistory =
-    ring.tEndMs === null
-      ? paused
-      : firstRingMs === null ||
-        ring.tEndMs - (ring.slots - 1) * bucketMs < firstRingMs;
-  const ready = ring.connected && !ring.loading && needsHistory;
+    !hasRows ||
+    (firstRingMs !== null && firstStartMs + bucketMs <= firstRingMs);
+  return { values: ring.values, newestMs, hasRows, needsHistory };
+}
+
+function useCardHistory(
+  host: HostId,
+  keys: readonly string[],
+  windowMs: number,
+  columns: number,
+  status: ReturnType<typeof cardStatus>,
+  needed: boolean
+) {
+  const ready = needed && status.connected && !status.loading;
   const { data: remote, isLoading: readingStatus } = useHostStatus(host, ready);
   const rolling = useHistoryRange(
     windowMs,
     remote?.status.clock_offset_ms ?? 0
   );
-  // A paused plot with a live edge stays at its last sample.
+  const { paused, edgeMs } = status;
   const range: HistoryRange =
     paused && edgeMs !== null
       ? { fromMs: edgeMs - windowMs, toMs: edgeMs, rolling: false }
@@ -211,18 +141,17 @@ export function useCardWindow(
     () => keys.map((metric) => ({ metric, labels: [] })),
     [keys]
   );
-  const { data, isLoading } = useHostHistory(
+  const connected =
+    ready && (remote === null || remote?.status.state === "connected");
+  const query = useHostHistory(
     host,
     selection,
     range,
-    { columns: ring.slots },
-    {
-      connected:
-        ready && (remote === null || remote?.status.state === "connected"),
-    }
+    { columns },
+    { connected }
   );
   // A failed refresh keeps the last good reply; a failed first read has none.
-  const answer = needsHistory ? data : undefined;
+  const answer = needed ? query.data : undefined;
   const grid = useMemo(
     () =>
       answer
@@ -230,24 +159,74 @@ export function useCardWindow(
         : null,
     [answer, keys]
   );
-  const tEndMs = ring.tEndMs ?? answer?.range.toMs ?? 0;
-  const values = useMemo(
-    () =>
-      ring.values.map((values, index) =>
-        stitchCardWindow(keys[index] ?? "", values, grid, {
-          bucketMs,
-          tEndMs,
-          firstRingMs,
-        })
-      ),
-    [ring.values, keys, grid, bucketMs, tEndMs, firstRingMs]
+  return { grid, loading: ready && (readingStatus || query.isLoading) };
+}
+
+/** A duplicate frame can change a headline without moving any chart samples. */
+function useStableValues(edgeMs: number | null, values: Values[]) {
+  const previous = useRef({ edgeMs, values });
+  const cached = previous.current;
+  if (
+    edgeMs !== cached.edgeMs ||
+    values.length !== cached.values.length ||
+    values.some((series, i) => {
+      const last = cached.values[i];
+      return (
+        !last ||
+        series.length !== last.length ||
+        series.some((value, slot) => value !== last[slot])
+      );
+    })
+  ) {
+    previous.current = { edgeMs, values };
+  }
+  return previous.current.values;
+}
+
+/**
+ * Prepare the host card's series in key order, with tEndMs at the newest bucket's start.
+ * @param slots - Fixed compact slot count or the expanded Overview plot type.
+ * @throws {RangeError} When the window or slot count is invalid.
+ * @throws {Error} When no phone transport is available.
+ */
+export function useCardWindow(
+  host: HostId,
+  keys: readonly string[],
+  windowMs: number,
+  slots: CardSlots
+) {
+  const status = useHostLive(
+    host,
+    (state) => cardStatus(state, windowMs),
+    shallow
   );
+  const { intervalMs, edgeMs, firstRingMs } = status;
+  const { bucketMs, count, columns } = cardGrid(windowMs, intervalMs, slots);
+  const ring = useCardRing(host, keys, windowMs, bucketMs, count, firstRingMs);
+  const { grid, loading } = useCardHistory(
+    host,
+    keys,
+    windowMs,
+    columns,
+    status,
+    ring.needsHistory
+  );
+  const stored = ring.hasRows ? null : grid;
+  const values = keys.map((key) => {
+    if (stored) return stored.values[key] ?? [];
+    const buckets = ring.values[key] ?? Array<null>(count).fill(null);
+    return stitchCardWindow(key, buckets, grid, {
+      bucketMs,
+      tEndMs: ring.newestMs + bucketMs,
+      firstRingMs,
+    });
+  });
   return {
-    values,
-    bucketMs,
-    intervalMs: ring.intervalMs,
+    values: useStableValues(edgeMs, values),
+    bucketMs: stored?.bucketMs ?? bucketMs,
+    intervalMs,
     edgeMs,
-    tEndMs,
-    loading: ring.loading || (ready && (readingStatus || isLoading)),
+    tEndMs: stored?.endMs ?? ring.newestMs,
+    loading: status.loading || loading,
   };
 }
