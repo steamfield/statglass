@@ -51,16 +51,18 @@ afterEach(() => {
 });
 
 const SECOND = 1000;
-/** The mock ring's newest row: the host has sampled at 1 Hz for the 10 minutes before. */
+/** The mock ring's newest row: the host has sampled at 1 Hz for nearly 15 minutes before. */
 const EDGE = MODULE_TEST_NOW;
-const HOST_RING_ROWS = 600;
+const HOST_RING_ROWS = 880;
+/** The host ring's oldest row, 20 buckets into a 15-minute window, so a test reaches it in few steps. */
+const HOST_OLDEST_ROW = EDGE - (HOST_RING_ROWS - 1) * SECOND;
+/** Steps from the window's oldest bucket forward to the host ring's oldest row. */
+const OLDEST_TO_HOST_ROW = (HOST_OLDEST_ROW - (EDGE - 899 * SECOND)) / SECOND;
 /**
  * The phone's first ring row: its stream backfills the host's last two minutes, and the
  * older ones only after the first frame, which these tests never send unless they tick.
  */
 const FIRST_PHONE_ROW = EDGE - 2 * MINUTE_MS;
-/** Steps from the newest bucket back to the one just before the phone's first row. */
-const BACK_TO_HEAD = (EDGE - FIRST_PHONE_ROW) / SECOND + 1;
 /** Stored history values, distinct from anything the mock ring measures. */
 const STORED: Record<string, number> = {
   "cpu.total": 77,
@@ -99,7 +101,7 @@ function storedReply(request: HostHistoryRequest): HostHistoryPage {
   };
 }
 
-/** A host 10 minutes into its ring, its module reads answered from `STORED`. */
+/** A host nearly 15 minutes into its ring, its module reads answered from `STORED`. */
 function hostWithRing(scenarios: string[] = []) {
   const transport = createMockTransport({
     autoTick: false,
@@ -146,6 +148,12 @@ async function chartAction(name: string, actionName: string, times = 1) {
   }
 }
 
+/** Selects the window's oldest bucket, then steps `forward` buckets newer. */
+async function readFromOldest(name: string, forward: number) {
+  await chartAction(name, "increment");
+  await chartAction(name, "increment", forward);
+}
+
 /** Pins the newest bucket, then steps `back` buckets older. */
 async function readFromNewest(name: string, back: number) {
   await chartAction(name, "activate");
@@ -185,27 +193,30 @@ async function tick(transport: MockTransport) {
   await act(() => transport.tick());
 }
 
-test("a 15-minute CPU chart opened 10 minutes into the host's ring draws its 1 s samples before the phone's first row", async () => {
+test("a 15-minute CPU chart opened 15 minutes into the host's ring draws its 1 s samples before the phone's first row", async () => {
   setModuleClock();
   const transport = hostWithRing();
   const total = await hostRingValues(transport, "cpu.total");
   const system = await hostRingValues(transport, "cpu.system");
   await openPage(transport, "cpu");
 
-  // The bucket just before the phone's first ring row, and the host's oldest one.
-  for (const tMs of [FIRST_PHONE_ROW - SECOND, EDGE - 599 * SECOND]) {
+  const measuredText = (tMs: number) => {
     const measured = [total.get(tMs), system.get(tMs)];
     expect(measured).toEqual([expect.any(Number), expect.any(Number)]);
-    await readFromNewest("CPU history", (EDGE - tMs) / SECOND);
-    expect(chart("CPU history")).toHaveAccessibilityValue({
-      text: cpuText(tMs, measured[0] as number, measured[1] as number),
-    });
-    await chartAction("CPU history", "activate");
-  }
+    return cpuText(tMs, measured[0] as number, measured[1] as number);
+  };
+
+  // The bucket just before the phone's first row is checked without 121 chart steps
+  // in "the overlay draws on the chart but never enters the live ring".
   // Before the host's ring began, the head is still stored history.
-  await chartAction("CPU history", "increment");
+  await readFromOldest("CPU history", 0);
   expect(chart("CPU history")).toHaveAccessibilityValue({
     text: cpuText(EDGE - 899 * SECOND, 77, 7),
+  });
+  // The host's oldest row.
+  await chartAction("CPU history", "increment", OLDEST_TO_HOST_ROW);
+  expect(chart("CPU history")).toHaveAccessibilityValue({
+    text: measuredText(HOST_OLDEST_ROW),
   });
 });
 
@@ -216,9 +227,9 @@ test("a host too old to send recent samples keeps the history head, with no noti
   const warn = jest.spyOn(console, "warn");
   await openPage(transport, "cpu");
 
-  await readFromNewest("CPU history", BACK_TO_HEAD);
+  await readFromOldest("CPU history", OLDEST_TO_HOST_ROW);
   expect(chart("CPU history")).toHaveAccessibilityValue({
-    text: cpuText(FIRST_PHONE_ROW - SECOND, 77, 7),
+    text: cpuText(HOST_OLDEST_ROW, 77, 7),
   });
   expect(asked).toHaveBeenCalledTimes(1);
   expect(await asked.mock.results[0]?.value).toMatchObject({
@@ -242,9 +253,9 @@ test("a failed recent-samples read keeps the history head and is logged with hos
   const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
   await openPage(transport, "cpu");
 
-  await readFromNewest("CPU history", BACK_TO_HEAD);
+  await readFromOldest("CPU history", OLDEST_TO_HOST_ROW);
   expect(chart("CPU history")).toHaveAccessibilityValue({
-    text: cpuText(FIRST_PHONE_ROW - SECOND, 77, 7),
+    text: cpuText(HOST_OLDEST_ROW, 77, 7),
   });
   expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
   expect(warn).toHaveBeenCalledWith(
@@ -505,9 +516,9 @@ test("an empty answer leaves the history head", async () => {
     .mockResolvedValue({ status: "ok", data: { series: [] } });
   await openPage(transport, "cpu");
 
-  await readFromNewest("CPU history", BACK_TO_HEAD);
+  await readFromOldest("CPU history", OLDEST_TO_HOST_ROW);
   expect(chart("CPU history")).toHaveAccessibilityValue({
-    text: cpuText(FIRST_PHONE_ROW - SECOND, 77, 7),
+    text: cpuText(HOST_OLDEST_ROW, 77, 7),
   });
 });
 
