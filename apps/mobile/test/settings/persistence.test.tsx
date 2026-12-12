@@ -5,6 +5,7 @@ import { act, fireEvent, screen } from "@testing-library/react-native";
 import { Appearance, Text } from "react-native";
 import AppearanceSettings from "@/app/settings/appearance";
 import DataSettings from "@/app/settings/data";
+import { useDisplayUnits } from "@/data/display-units";
 import {
   PhoneSettingsProvider,
   type PhoneSettingsStorage,
@@ -181,3 +182,99 @@ test("shows a failed data policy push inline until a later push succeeds", async
   await fireEvent(liveSwitch(), "valueChange", true);
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+function UnitsProbe() {
+  const display = useDisplayUnits();
+  const stored = usePhoneSettings((settings) => settings.units);
+  const windowMs = usePhoneSettings((settings) => settings.chartWindowMs);
+  return (
+    <>
+      <Text testID="display-units">
+        {`${display.memory}:${display.network}`}
+      </Text>
+      <Text testID="stored-units">
+        {stored ? `${stored.memory}:${stored.network}` : "none"}
+      </Text>
+      <Text testID="chart-window">{windowMs}</Text>
+    </>
+  );
+}
+
+test("defaults display units on an upgraded phone with no stored units and restores valid units", async () => {
+  const upgraded = await renderWithProviders(
+    <PhoneSettingsProvider
+      storage={storageFixture(
+        JSON.stringify({ appearance: "dark", liveOnCellular: false })
+      )}
+    >
+      <AppearanceSettings />
+      <UnitsProbe />
+    </PhoneSettingsProvider>,
+    { settings: {} }
+  );
+  expect(screen.getByRole("button", { name: "Dark" })).toBeSelected();
+  expect(screen.getByTestId("stored-units")).toHaveTextContent("none");
+  expect(screen.getByTestId("display-units")).toHaveTextContent(
+    "decimal:bytes_per_sec"
+  );
+  await upgraded.unmount();
+
+  await renderWithProviders(
+    <PhoneSettingsProvider
+      storage={storageFixture(
+        JSON.stringify({
+          units: { memory: "binary", network: "bits_per_sec" },
+        })
+      )}
+    >
+      <UnitsProbe />
+    </PhoneSettingsProvider>,
+    { settings: {} }
+  );
+  expect(screen.getByTestId("stored-units")).toHaveTextContent(
+    "binary:bits_per_sec"
+  );
+  expect(screen.getByTestId("display-units")).toHaveTextContent(
+    "binary:bits_per_sec"
+  );
+});
+
+test.each([
+  { memory: "terabytes", network: "bytes_per_sec" },
+  { memory: "binary", network: "packets_per_sec" },
+  { memory: "binary" },
+  "binary",
+  42,
+  [],
+])(
+  "drops invalid stored units %j leniently without resetting other settings",
+  async (badUnits) => {
+    const warning = jest
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    const storage = storageFixture(
+      JSON.stringify({
+        appearance: "dark",
+        liveOnCellular: false,
+        chartWindowMs: 21_600_000,
+        units: badUnits,
+      })
+    );
+    await renderWithProviders(
+      <PhoneSettingsProvider storage={storage}>
+        <AppearanceSettings />
+        <DataSettings />
+        <UnitsProbe />
+      </PhoneSettingsProvider>,
+      { settings: {} }
+    );
+    expect(screen.getByRole("button", { name: "Dark" })).toBeSelected();
+    expect(liveSwitch()).not.toBeChecked();
+    expect(screen.getByTestId("chart-window")).toHaveTextContent("21600000");
+    expect(screen.getByTestId("stored-units")).toHaveTextContent("none");
+    expect(screen.getByTestId("display-units")).toHaveTextContent(
+      "decimal:bytes_per_sec"
+    );
+    expect(warning).not.toHaveBeenCalled();
+  }
+);

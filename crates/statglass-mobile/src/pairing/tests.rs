@@ -1054,3 +1054,41 @@ async fn repairing_the_same_endpoint_reopens_its_session() {
         .await;
     fixture.expect_roster(&[host]).await;
 }
+
+#[tokio::test]
+async fn approval_forwards_shared_units_with_and_without_handover() {
+    use statglass_schema::SharedUnits;
+    use statglass_schema::settings::{MemoryUnit, NetworkUnit};
+
+    let gib_bits = SharedUnits {
+        network: NetworkUnit::BitsPerSec,
+        memory: MemoryUnit::Binary,
+    };
+    for can_hand_over in [false, true] {
+        for expected_units in [Some(gib_bits), None] {
+            let fixture = Fixture::new();
+            let payload = PairingPayload {
+                can_hand_over,
+                ..offer()
+            };
+            let (mut reply, host) = approved(&payload, "approved.tailnet");
+            if let PairReply::Approved { units, .. } = &mut reply {
+                *units = expected_units;
+            }
+            let paired = fixture
+                .pair(&payload, "SHA256:offer", Some(reply))
+                .await
+                .unwrap();
+            assert_eq!(
+                paired,
+                PairedHost {
+                    id: host.id,
+                    name: host.name,
+                    offered: Vec::new(),
+                    unavailable: Vec::new(),
+                    units: expected_units,
+                }
+            );
+        }
+    }
+}

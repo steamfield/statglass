@@ -2,7 +2,12 @@
  * The phone's own settings: host order, names and removals, card density
  * and order, the chart window, appearance, cellular use and the app lock.
  */
-import type { HostId } from "@core/generated/types";
+import type {
+  HostId,
+  MemoryUnit,
+  NetworkUnit,
+  SharedUnits,
+} from "@core/generated/types";
 import type { PopoverCard } from "@core/popover/card-order";
 import { File, Paths } from "expo-file-system";
 import { writeAsStringAsync } from "expo-file-system/legacy";
@@ -34,6 +39,8 @@ export interface PhoneSettings {
   cardOrder: PopoverCard[] | null;
   /** The rolling window, in milliseconds, every chart follows until changed. */
   chartWindowMs: number;
+  /** Memory and network units shared by a paired Mac; null uses defaults. */
+  units: SharedUnits | null;
   appearance: "system" | "light" | "dark";
   liveOnCellular: boolean;
   appLock: boolean;
@@ -54,6 +61,7 @@ export const DEFAULT_PHONE_SETTINGS: PhoneSettings = {
   },
   cardOrder: null,
   chartWindowMs: DEFAULT_CHART_WINDOW_MS,
+  units: null,
   appearance: "system",
   liveOnCellular: true,
   appLock: false,
@@ -111,10 +119,34 @@ function isStringArray(value: unknown): value is string[] {
   );
 }
 
+const MEMORY_UNITS = new Set<string>(["decimal", "binary"]);
+const NETWORK_UNITS = new Set<string>(["bytes_per_sec", "bits_per_sec"]);
+
+function isMemoryUnit(value: unknown): value is MemoryUnit {
+  return typeof value === "string" && MEMORY_UNITS.has(value);
+}
+
+function isNetworkUnit(value: unknown): value is NetworkUnit {
+  return typeof value === "string" && NETWORK_UNITS.has(value);
+}
+
+function parseStoredUnits(value: unknown): SharedUnits | null {
+  if (!isRecord(value)) return null;
+  if (!isMemoryUnit(value.memory) || !isNetworkUnit(value.network)) {
+    return null;
+  }
+  return { memory: value.memory, network: value.network };
+}
+
 function readSettings(text: string): PhoneSettings {
   const parsed: unknown = JSON.parse(text);
   if (!isRecord(parsed)) throw new Error("Expected a settings object");
-  const settings = { ...DEFAULT_PHONE_SETTINGS, ...parsed };
+  const settings = {
+    ...DEFAULT_PHONE_SETTINGS,
+    ...parsed,
+    // Units decode leniently so a newer or corrupt value never resets other settings.
+    units: parseStoredUnits(parsed.units),
+  };
   if (
     !isStringArray(settings.hostOrder) ||
     !isStringArray(settings.removed) ||
