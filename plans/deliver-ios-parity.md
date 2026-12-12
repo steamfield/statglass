@@ -281,9 +281,56 @@ Depends on: phase 2
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | apps/mobile/src/module/pages/gpu/, apps/mobile/src/module/pages/memory/, apps/mobile/src/module/pages/power/index.tsx, apps/mobile/src/module/pages/battery/ | | | sonnet | pending | | |
-| b | M | apps/mobile/src/module/pages/network/ | | | opus | pending | | |
-| c | M | apps/mobile/src/data/live-stream.ts, apps/mobile/src/data/card-window.ts, apps/mobile/src/cards/, apps/mobile/src/host/live-card.tsx | | | opus | pending | | |
+| a | M | apps/mobile/src/module/pages/gpu/, apps/mobile/src/module/pages/memory/, apps/mobile/src/module/pages/power/index.tsx, apps/mobile/src/module/pages/battery/, apps/mobile/src/module/pages/cpu/index.tsx, apps/mobile/test/module/gpu/, apps/mobile/test/module/memory/, apps/mobile/test/module/power/, apps/mobile/test/module/battery/, apps/mobile/test/module/cpu/ | apps/mobile/src/data/module-series.ts | | sonnet | pending | | |
+| b | M | apps/mobile/src/module/pages/network/, apps/mobile/src/data/module-series.ts, apps/mobile/src/data/history.ts, apps/mobile/test/module/network/, apps/mobile/test/data/network-series.test.tsx | packages/core/src/chart-buckets.ts, src/app/components/live-mirror-chart.tsx | | opus | pending | | |
+| c | L | apps/mobile/src/data/live-stream.ts, apps/mobile/src/data/card-window.ts, apps/mobile/src/cards/, apps/mobile/src/host/live-card.tsx, apps/mobile/test/cards/, apps/mobile/test/host/card-stack.test.tsx, apps/mobile/scripts/chart-bench.ts, perf-budget.json | apps/mobile/src/data/ring-buckets.ts, src/app/routes/dashboard/overview/_components/overview-history-charts.tsx | | codex gpt-6.3-astra | pending | | |
+
+#### Lane a brief
+
+- Goal: the GPU, Memory, Power and Battery module pages draw from the series source like the CPU page, and the module charts take the desktop heights.
+- Interface: `useModuleSeries(host, read, range, width, connected)` from `apps/mobile/src/data/module-series.ts`, unchanged (lane b only adds an optional trailing argument). Each page swaps `useModuleHistory` for it and keeps passing `grid`, `displayedRange`, gaps, events and `HistoryNotice` as the CPU page does (`apps/mobile/src/module/pages/cpu/index.tsx`, from phase 2).
+- Behavior:
+  - Each main chart's `loading` is `series.source === "history" && series.isPending`, as on the CPU page; any helper typed `ReturnType<typeof useModuleHistory>` (memory `:136`, power `:242`, battery-day `:76`) takes `ModuleSeries` instead.
+  - Heights: CPU total 220, GPU utilization 200, System power 220 (RFC 4.3; today 160). The memory chart (160) and the secondary charts (memory 110, GPU frequency 140, battery day 140) already match the desktop and stay. Each height is a named constant in its page, not a shared literal.
+  - The embedded battery chart on Power & Sensors and the thermal history keep their own `useHostHistory` reads (phase 6 lane c owns their range); core-load keeps its heatmap read.
+- Entry points: each page opened at 15 m, 1 h and 7 d; compact demand (history source); a host with no GPU or battery (unavailable state unchanged).
+- Invalid inputs: a page whose read has no matching keys draws the empty chart, never zeros.
+- Mutations: a page left on `useModuleHistory` (draws 10 s points at 15 m); a height left at 160; `loading` true while the ring draws.
+- Tests (lane writes them in its test folders through the module-screen helpers and the mock transport): per page, a 15 m render draws 1 s ring points (point count from the chart's accessible value or plotted slots, as `module-series-regressions.test.tsx` does) and 7 d reads history; the plot height matches the constant. Update existing page tests that assert 160 or history-only points.
+- Out of scope: Network (lane b); host page cards (lane c); scrub markers and the overlay (phase 6).
+- Done when: `bun run --cwd apps/mobile test -- test/module` passes and the mobile typecheck is clean; simulator screenshots of each page at 15 m light and dark are in the hand-off.
+
+#### Lane b brief
+
+- Goal: the Network module page draws from the series source with the desktop's mirror buckets, and keeps partial buckets beside gaps.
+- Interface: `useModuleSeries` gains an optional last argument `{ buckets: "mirror" }`; absent means today's area ladder, so lane a's callers don't change. Mirror uses `mirrorBucketMs(windowMs, intervalMs, MIRROR_MAX_BARS)` and `bucketCount` from `@core/chart-buckets`, with the desktop's brush snap as `src/app/components/live-mirror-chart.tsx:31-40` composes it.
+- Behavior:
+  - Ring source for rolling windows up to `RING_SPAN_MS` with raw rows, history otherwise, as on CPU. History reads ask for `min(MIRROR_MAX_BARS, HISTORY_MAX_POINTS)` bars, replacing `mirrorBars(width)`.
+  - Network history is laid out with `historyGrid(page, keys, from, to, false)` (desktop `use-module-buckets.ts:12`) so a bucket touching a gap keeps its measured part; the gap band still draws. Add this as a `ModuleRead` option in `history.ts`, used only by Network.
+  - Chart height 193 (RFC 4.3; today `HEIGHT` 161) as a named constant.
+  - Scrub timestamps on the network chart use tabular digits (RFC 2.4, low).
+- Entry points: Network page at 5 m, 15 m, 1 h, 7 d; compact demand; a gap inside the window; a host with one interface and with several.
+- Invalid inputs: an interval of 0 from status never reaches `mirrorBucketMs` (the `RangeError` would throw): use `gridIntervalMs` as CPU does.
+- Mutations: area ladder used for Network (draws up to 1,200 bars); `breakAtGaps` left true (partial bucket dropped); history asked for width-based bars.
+- Tests (lane writes `apps/mobile/test/data/network-series.test.tsx` and updates `test/module/network/`): 15 m draws the same bar width and count the desktop composition gives for that window and interval (compute the expected value from `@core/chart-buckets` plus the brush snap in the test, not a literal), at most 120; 7 d reads history at 120; a bucket half inside a gap shows its value; height 193.
+- Out of scope: other pages (lane a); host cards (lane c).
+- Done when: `bun run --cwd apps/mobile test -- test/data test/module/network` passes and the mobile typecheck is clean; a simulator screenshot of Network at 15 m is in the hand-off beside the desktop's Network page from the browser dev server.
+
+#### Lane c brief
+
+- Goal: host page cards use the desktop Overview's point caps and geometry, and their per-tick work is cached like the module charts.
+- Interface: `useCardWindow(host, keys, windowMs, slots)` keeps its return shape for `live-stream.ts`; its ring part moves onto `useRingBuckets(host, keys, bucketMs, count, { enabled })` from `apps/mobile/src/data/ring-buckets.ts` (phase 2), so closed buckets are computed once per bucket close, not every tick (RFC 4.1 Cost; today `ringBuckets` at `card-window.ts:53-77` revisits the window for every key each tick).
+- Behavior:
+  - Expanded area cards: bucket width from the desktop ladder (`brushBucketMs(plainBucketMs(windowMs, interval, MAX_CHART_POINTS), interval)`), not `STREAM_SLOTS` 60, plot height 88 (Overview `AREA_HEIGHT`). Expanded Network: mirror buckets with Overview's 40-bar cap (`MIRROR_BARS`), up and down plots 44 + 44. Compact cards keep the popover's 14 to 15 pt and their current slot counts.
+  - The history head stitch keeps `stitchCardWindow` but fixes its boundary: with `[start, start + bucketMs)` buckets, a bucket reads history only when `start + bucketMs <= firstRingMs`; today's `end >= firstRingMs` test leaves a one-bucket gap where history meets the ring (found in phase 2).
+  - Under compact demand the ring has no raw rows; the card draws the history grid then, as the module charts do, instead of preferring null ring slots (RFC 2.4, High).
+  - Bench: add a "host page, every card at Overview caps" scenario to `apps/mobile/scripts/chart-bench.ts` and record its per-tick milliseconds under `mobile.chartTickMs` in `perf-budget.json` at three significant figures. Don't raise any existing number.
+- Entry points: host page open at 15 m and 1 h, compact and expanded density, compact demand, a host reconnecting, range change.
+- Invalid inputs: an interval of 0 never reaches the bucket math (use `gridIntervalMs`).
+- Mutations: per-tick recomputation of closed buckets (bench scenario regresses); boundary bucket left empty; compact demand drawing an empty card.
+- Tests (update `apps/mobile/test/cards/card-window.test.tsx` and `live-stream.test.tsx`, add cases there): 15 m expanded CPU card draws 900 points; expanded Network 40 bars of 44 + 44; the bucket ending on the first ring row holds the history value; compact demand draws history; compact density keeps today's slots.
+- Out of scope: read-failure notices and history notices on cards (phase 6 lane b); units (phase 7).
+- Done when: `bun run --cwd apps/mobile test -- test/cards test/host` passes, the mobile typecheck is clean, and the bench script prints the new scenario (run it as its header documents).
 
 ### Phase 6: states, and the overlay on the chart
 
