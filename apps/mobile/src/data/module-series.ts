@@ -1,12 +1,5 @@
 /** The series a phone module chart draws: the live ring or stored history, as the desktop picks. */
-import { brushBucketMs } from "@core/brush";
-import {
-  bucketCount,
-  MAX_CHART_POINTS,
-  MIRROR_MAX_BARS,
-  mirrorBucketMs,
-  plainBucketMs,
-} from "@core/chart-buckets";
+import { MAX_CHART_POINTS, MIRROR_MAX_BARS } from "@core/chart-buckets";
 import {
   HISTORY_MAX_POINTS,
   type HostId,
@@ -28,6 +21,7 @@ import {
 } from "./history";
 import { type PhoneLive, useHostLive } from "./live";
 import { useRingBuckets } from "./ring-buckets";
+import { ringGridShape } from "./ring-grid-shape";
 import { overlayBuckets, useSamplesOverlay } from "./samples-overlay";
 
 export type { SeriesGrid };
@@ -80,6 +74,12 @@ const HISTORY_POINTS: Record<BucketLadder, number> = {
   mirror: Math.min(MIRROR_MAX_BARS, HISTORY_MAX_POINTS),
 };
 
+/** Points per series the ring draws for a ladder: the desktop's chart caps. */
+const LADDER_CAP: Record<BucketLadder, number> = {
+  area: MAX_CHART_POINTS,
+  mirror: MIRROR_MAX_BARS,
+};
+
 const selectGridInterval = (state: PhoneLive) => gridIntervalMs(state.status);
 const selectFirstRowMs = (state: PhoneLive) => state.columns.firstTsMs();
 const selectNoRow = (): number | null => null;
@@ -93,26 +93,6 @@ function moduleHistoryWidth(width: PlotWidth, points: number): PlotWidth {
   return Number.isFinite(measured) && measured >= 1
     ? { columns: points }
     : null;
-}
-
-/**
- * The desktop's ring buckets for a ladder: the narrowest bucket that keeps the window
- * within the ladder's cap (`plainBucketMs` for areas, `mirrorBucketMs` for bars),
- * snapped to the brush widths as `live-mirror-chart.tsx` and `use-window-series.ts` do.
- *
- * @throws {RangeError} When `windowMs` or `intervalMs` is not a positive finite number.
- */
-function ringGridShape(
-  windowMs: number,
-  intervalMs: number,
-  buckets: BucketLadder
-) {
-  const plainMs =
-    buckets === "mirror"
-      ? mirrorBucketMs(windowMs, intervalMs, MIRROR_MAX_BARS)
-      : plainBucketMs(windowMs, intervalMs, MAX_CHART_POINTS);
-  const bucketMs = brushBucketMs(plainMs, intervalMs);
-  return { bucketMs, count: bucketCount(windowMs, bucketMs) };
 }
 
 /** Whether any key has a measured bucket; compact frames leave every one empty. */
@@ -142,7 +122,12 @@ function useRingGrid(
     host,
     enabled ? selectFirstRowMs : selectNoRow
   );
-  const { bucketMs, count } = ringGridShape(windowMs, intervalMs, buckets);
+  const { bucketMs, count } = ringGridShape(
+    windowMs,
+    intervalMs,
+    buckets,
+    LADDER_CAP[buckets]
+  );
   const ring = useRingBuckets(host, keys, bucketMs, count, { enabled });
   const ringDraws = ring.endMs !== null && hasRawRows(ring.values, keys);
   const samples = useSamplesOverlay(host, keys, range, {

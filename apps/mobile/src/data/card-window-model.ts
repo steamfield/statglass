@@ -3,18 +3,19 @@
  * the stitch onto stored history and the unchanged-values check. Free of React and
  * React Native so the chart benchmark (`scripts/chart-bench.ts`) runs this code.
  */
-import { brushBucketMs } from "@core/brush";
-import {
-  bucketCount,
-  MAX_CHART_POINTS,
-  mirrorBucketMs,
-  plainBucketMs,
-} from "@core/chart-buckets";
+import { MAX_CHART_POINTS } from "@core/chart-buckets";
 import { HISTORY_MAX_POINTS } from "@core/generated/types";
 import type { historyGrid } from "@core/history-grid";
+import { historyAt } from "./head-stitch";
 import { createRingBucketReader, type RingView } from "./ring-bucket-reader";
+import { ringGridShape } from "./ring-grid-shape";
 
-const MIRROR_BARS = 40;
+/**
+ * Bars in an Overview card's mirrored chart; the desktop's `MIRROR_BARS` in
+ * `src/app/routes/dashboard/overview/_lib/chart-layout.ts`, kept equal so a card
+ * draws the same bars on both.
+ */
+const OVERVIEW_CARD_MIRROR_BARS = 40;
 /** Fixed compact slot count, or the expanded Overview plot type. */
 export type CardSlots = number | "area" | "mirror";
 type HistoryGrid = ReturnType<typeof historyGrid>;
@@ -33,16 +34,11 @@ export function stitchCardWindow(
   history: HistoryGrid | null,
   { bucketMs, tEndMs, firstRingMs }: BucketBounds
 ): Values {
-  const stored = history?.values[key];
-  if (!history || !stored) return ring;
-  const firstStoredMs = history.endMs - (stored.length - 1) * history.bucketMs;
+  if (!history?.values[key]) return ring;
   return ring.map((value, index) => {
     const endMs = tEndMs - (ring.length - 1 - index) * bucketMs;
     if (firstRingMs !== null && endMs > firstRingMs) return value;
-    const midpoint = endMs - bucketMs / 2;
-    return (
-      stored[Math.floor((midpoint - firstStoredMs) / history.bucketMs)] ?? null
-    );
+    return historyAt(history, key, endMs - bucketMs, bucketMs);
   });
 }
 
@@ -57,19 +53,16 @@ export function cardGrid(
     const count = Math.min(slots, Math.ceil(windowMs / bucketMs));
     return { bucketMs, count, columns: count };
   }
-  const bucketMs =
-    slots === "mirror"
-      ? mirrorBucketMs(windowMs, intervalMs, MIRROR_BARS)
-      : brushBucketMs(
-          plainBucketMs(windowMs, intervalMs, MAX_CHART_POINTS),
-          intervalMs
-        );
-  const cap = slots === "mirror" ? MIRROR_BARS : MAX_CHART_POINTS;
-  return {
-    bucketMs,
-    count: bucketCount(windowMs, bucketMs),
-    columns: Math.min(cap, HISTORY_MAX_POINTS),
-  };
+  const mirror = slots === "mirror";
+  const cap = mirror ? OVERVIEW_CARD_MIRROR_BARS : MAX_CHART_POINTS;
+  const { bucketMs, count } = ringGridShape(
+    windowMs,
+    intervalMs,
+    mirror ? "mirror" : "area",
+    cap,
+    !mirror
+  );
+  return { bucketMs, count, columns: Math.min(cap, HISTORY_MAX_POINTS) };
 }
 
 /** The card's ring buckets and whether stored history must fill them. */

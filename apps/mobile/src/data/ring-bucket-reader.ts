@@ -69,9 +69,12 @@ function sameClosedKey(a: ClosedKey, b: ClosedKey): boolean {
  * `count` wall-clock-aligned buckets of `bucketMs` ending with the one that holds the
  * newest ring row. Closed buckets are recomputed when a bucket closes (or the ring's
  * identity or epoch changes); the open ones, and those a held sample can still fill
- * (`liveBucketCount`), on every call.
+ * (`liveBucketCount`), on every call. `computeClosed` is the closed buckets' averaging,
+ * a seam so a test can count how often they are recomputed.
  */
-export function createRingBucketReader(): RingBucketReader {
+export function createRingBucketReader(
+  computeClosed: typeof bucketAverages = bucketAverages
+): RingBucketReader {
   let cached: { key: ClosedKey; closed: RingBuckets["values"] } | null = null;
   return (ring, keys, bucketMs, count) => {
     requireBucketGrid(bucketMs, count);
@@ -89,7 +92,7 @@ export function createRingBucketReader(): RingBucketReader {
       live,
     };
     if (cached === null || !sameClosedKey(cached.key, key)) {
-      const closed = bucketAverages(
+      const closed = computeClosed(
         ring,
         keys,
         bucketMs,
