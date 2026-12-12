@@ -1,5 +1,6 @@
 import "react-native-gesture-handler/jestSetup";
 
+import { wattsParts } from "@core/format";
 import type { Event, LiveMsg } from "@core/generated/types";
 import { PAUSE_EXPLANATION } from "@core/history-state";
 import { PROCESSES } from "@core/mock/fixtures";
@@ -9,12 +10,15 @@ import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 import {
   layoutChart,
   openModule,
+  reading,
   selectMoreRange,
   setModuleClock,
   waitForLiveSubscriber,
+  watchHeld,
 } from "@test/helpers/module-screen";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import * as Localization from "expo-localization";
+import * as moduleChart from "@/module/module-chart";
 
 beforeEach(setModuleClock);
 
@@ -309,3 +313,29 @@ test.each([
     ).toHaveAccessibilityValue({ text: figure });
   }
 );
+
+test("a live tick on a stored range redraws the readings, not the charge chart", async () => {
+  const transport = createMockTransport({ autoTick: false, historyRows: 3 });
+  const charts = jest.spyOn(moduleChart, "ModuleChart");
+  const nextTick = watchHeld(transport);
+  await openModule(transport, "battery");
+  await nextTick();
+  await selectMoreRange("Last 7 days");
+  await layoutCharge();
+  const drawn = () =>
+    charts.mock.calls
+      .map(([{ label }]) => label)
+      .filter((label) => label === "Battery charge history");
+  await waitFor(() => expect(drawn().length).toBeGreaterThan(0));
+  await nextTick();
+  charts.mockClear();
+
+  const held = await nextTick();
+
+  expect(
+    screen.getByRole("image", { name: "Battery power (W)" })
+  ).toHaveAccessibilityValue({
+    text: wattsParts(Math.abs(reading(held, "battery.power"))).value,
+  });
+  expect(drawn()).toEqual([]);
+});

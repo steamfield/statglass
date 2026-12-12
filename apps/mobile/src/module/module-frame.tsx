@@ -72,7 +72,8 @@ export function ModuleFrame({
   showDate,
 }: {
   title: string;
-  subtitle: string | null;
+  /** Text, or a component that reads its own live values so a tick re-renders only it. */
+  subtitle: ReactNode;
   range: number;
   onRange(ms: number): void;
   children: ReactNode;
