@@ -241,13 +241,12 @@ test("shows Mac power figures, isolated chart history and energy-ranked live pro
       request.series.map(({ metric }) => metric)
     )
   ).toContainEqual(Array.from({ length: 10 }, () => "thermal.zone"));
-  // The 300 pt card, less padding and the zone and reading columns at the test
-  // renderer's font scale of 2, fits this many 10 pt square cells.
+  // Thermal heatmaps always request the desktop's 60 columns.
   expect(
     history.mock.calls.find(
       ([request]) => request.series[0]?.metric === "thermal.zone"
     )?.[0].max_points
-  ).toBe(5);
+  ).toBe(60);
   expect(
     history.mock.calls.some(
       ([request]) =>
