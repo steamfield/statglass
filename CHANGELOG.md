@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.17.0](https://github.com/steamfield/statglass/compare/v0.16.2...v0.17.0) - 2026-12-12
+
+### Added
+
+- Processes → Ports shows current-user TCP listeners on This Mac, verified loopback
+  actions, working directories, available Git context and matching Docker publications.
+- Disk space → Developer files groups build output and dependencies by checkout or
+  project. Comparable scans show changes within the dashboard session.
+
+### Changed
+
+- Rescanning a local volume restores the selected folder when possible. Largest files
+  links to the retained folder view and back. Copy feedback stays beside the item.
+- Updated seven iPhone dependencies to the versions recommended for Expo SDK 58.
+
 ## [0.16.2](https://github.com/steamfield/statglass/compare/v0.16.1...v0.16.2) - 2026-12-09
 
 ### Changed

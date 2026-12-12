@@ -1,26 +1,30 @@
-# StatGlass 0.16.2
+# StatGlass 0.17.0
 
 StatGlass is a free, open-source system monitor for Apple Silicon Macs running macOS
 26 or later.
 
-This release fixes Linux hosts that kept dropping out of history and reporting sleep
-they never did, and puts CPU first on the Hosts page.
+## Find the server using a port
 
-## Fixes
+On This Mac, open Processes and type a number such as 3000. Choose **Show port 3000**
+to see the exact TCP listener. Expand it to check the process, working directory and
+Git branch when available. Use **Show in All processes** to follow that process into
+the live table. If Containers is enabled, a matching Docker publication links to its
+container.
 
-- The Linux agent no longer stalls for seconds to minutes at a time on busy servers.
-  Its systemd unit held it to 128 MB, and with swap off the kernel throttled it rather
-  than reclaiming memory, so sampling stopped and the agent was eventually killed. The
-  unit now allows 256 MB before throttling and 512 MB in all. Existing Linux hosts get
-  the new unit on their next agent update.
-- A gap where the agent stopped sampling while the host stayed awake is labeled
-  "Sampling stalled" (`stalled` in the CLI and history answers) instead of "Asleep".
-  Linux has no sleep notifications, so every stall there was reported as sleep.
-- Processes that rewrite their title, such as Chrome renderers, are named by their
-  program instead of their whole command line. Those names ran to kilobytes and made
-  per-app usage history fail to save for the time they were running.
+For verified loopback listeners you can copy the address or open it as HTTP or HTTPS.
+StatGlass checks the owner again before acting. It never probes a service to guess
+which protocol it uses.
 
-## Changes
+## Find build output across checkouts
 
-- Host cards show CPU as a full-width chart, memory as a meter on its own row, and
-  the host's LAN and Tailscale addresses, which copy when clicked.
+After scanning a local volume, choose **Developer files** in Disk space. Compare build
+output and dependencies across projects and worktrees, expand a location to see its
+folders, and reveal them in Finder. The report recognizes Cargo targets, Next.js builds
+and node_modules beside the relevant manifests.
+
+## Keep your place in Disk space
+
+**Scan again** returns to the folder you were inspecting or its nearest visible parent.
+Where both measurements are complete, you can see how much changed. From Largest files,
+jump to a file’s containing folder and back to your place in the list. Copy feedback
+stays with the row you used.
