@@ -1,20 +1,37 @@
+/** Host card history requests, gaps and refreshes on the host clock. */
+import type {
+  ChartWindow,
+  HistoryPage,
+  HistoryRequest,
+} from "@core/generated/types";
 import { createMockTransport } from "@core/mock-transport";
 import { historyKeys } from "@core/query-keys";
-import { act, cleanup, screen, waitFor } from "@testing-library/react";
+import { DAY_MS, HOUR_MS, MINUTE_MS } from "@core/time-grid";
+import { unwrap } from "@core/transport";
+import { act, cleanup, screen } from "@testing-library/react";
 import { renderWithProviders } from "@tests/test-utils";
 import { useState } from "react";
+import { onTestFinished } from "vitest";
 import { HostSelectionContext } from "~/lib/host-selection";
 import { useHostRecentHistory } from "./use-host-recent-history";
 
-function Probe({
-  host = "remote-studio",
-  offset = 0,
-}: {
-  host?: string;
-  offset?: number;
-}) {
-  const { history } = useHostRecentHistory(host, offset);
-  return <pre>{JSON.stringify(history)}</pre>;
+const NOW = 1791000000000;
+const HOST = "remote-studio";
+const DEFAULT_MS = 15 * MINUTE_MS;
+
+function Probe() {
+  const [offset, setOffset] = useState(0);
+  const { history } = useHostRecentHistory(HOST, offset);
+  return (
+    <>
+      {[5, 2000, 2005, 2010].map((ms) => (
+        <button key={ms} type="button" onClick={() => setOffset(ms)}>
+          Offset {ms}
+        </button>
+      ))}
+      <pre>{JSON.stringify(history)}</pre>
+    </>
+  );
 }
 
 afterEach(() => {
@@ -23,315 +40,250 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("queries the requested host's last ten minutes and keeps explicit gaps", async () => {
-  const now = 1791000000000;
-  vi.spyOn(Date, "now").mockReturnValue(now);
-  vi.spyOn(performance, "now").mockReturnValue(0);
+function mount(chartWindow: ChartWindow = "15m", selected = "") {
+  vi.useFakeTimers({ now: NOW });
   const transport = createMockTransport({
     scenarios: ["multi-host"],
+    chartWindow,
     autoTick: false,
-    now: () => now,
+    historyRows: 1,
   });
-  const query = transport.queryHistory;
-  const requests = vi.fn(query);
-  transport.queryHistory = async (request) => {
-    const result = await requests(request);
-    if (result.status === "error") return result;
-    return {
-      ...result,
-      data: {
-        ...result.data,
-        gaps: [
-          {
-            start_ms: now - 120000,
-            end_ms: now - 60000,
-            reason: "source_offline",
-            module: null,
-          },
-        ],
-      },
-    };
+  // Keep the provider's local stream live while the remote clock advances.
+  setInterval(() => transport.tick(), 1000);
+  onTestFinished(() => transport.dispose());
+  const original = transport.queryHistory;
+  const read = vi.spyOn(transport, "queryHistory");
+  const view = renderWithProviders(
+    <HostSelectionContext value={{ hosts: [], selected, select: () => {} }}>
+      <Probe />
+    </HostSelectionContext>,
+    { transport }
+  );
+  return {
+    queryClient: view.queryClient,
+    transport,
+    read,
+    pauseNextRead() {
+      let resume: () => void;
+      const gate = new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+      read.mockImplementationOnce(async (next) => {
+        await gate;
+        return original(next);
+      });
+      return () => resume();
+    },
+    requests: () => read.mock.calls.map(([request]) => request),
+    change: (window: ChartWindow) =>
+      act(async () => {
+        await unwrap(
+          transport.updateSettings({ general: { chart_window: window } })
+        );
+      }),
   };
-  const subscribe = vi.spyOn(transport, "subscribeLive");
-  const view = renderWithProviders(<Probe />, { transport });
-  try {
-    await waitFor(() =>
-      expect(screen.getByText(/cpuGaps/)).toHaveTextContent("Host offline")
-    );
-    expect(requests).toHaveBeenCalledWith({
-      host: "remote-studio",
-      selectors: [
-        { metric: "cpu.total", labels: [] },
-        { metric: "mem.used", labels: [] },
-      ],
-      from_ms: now - 600000,
-      to_ms: now,
-      tier: "s10",
-      max_points: 61,
-    });
-    expect(screen.getByText(/cpuGaps/)).toHaveTextContent(
-      '"fromMs":1790999880000'
-    );
-    expect(screen.getByText(/cpuGaps/)).toHaveTextContent(
-      '"toMs":1790999940000'
-    );
-    const cached = view.queryClient.getQueryData<{
-      page: import("@core/generated/types").HistoryPage;
-      fromMs: number;
-      toMs: number;
-    }>(historyKeys.recent("remote-studio", 600000));
-    expect(cached?.page.gaps).toHaveLength(1);
-    const historyText = screen.getByText(/cpuGaps/).textContent ?? "";
-    const parsed: {
-      values: Record<string, (number | null)[]>;
-      endMs: number;
-      bucketMs: number;
-    } = JSON.parse(historyText);
-    const middle = parsed.values["cpu.total"]?.length
-      ? Math.round(
-          (now -
-            90000 -
-            (parsed.endMs -
-              ((parsed.values["cpu.total"]?.length ?? 1) - 1) *
-                parsed.bucketMs)) /
-            parsed.bucketMs
-        )
-      : -1;
-    expect(parsed.values["cpu.total"]?.[middle]).toBeNull();
-    expect(parsed.values["mem.used"]?.[middle]).toBeNull();
-    expect(screen.getByText(/cpuGaps/)).toHaveTextContent(
-      '"showCaption":false'
-    );
-    expect(
-      subscribe.mock.calls.every(([host]) => host !== "remote-studio")
-    ).toBe(true);
-  } finally {
-    view.unmount();
-    transport.dispose();
-  }
+}
+
+function request(
+  to_ms: number,
+  duration = DEFAULT_MS,
+  max_points = 60
+): HistoryRequest {
+  return {
+    host: HOST,
+    selectors: [
+      { metric: "cpu.total", labels: [] },
+      { metric: "mem.used", labels: [] },
+    ],
+    from_ms: to_ms - duration,
+    to_ms,
+    tier: "auto",
+    max_points,
+  };
+}
+
+const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+const offset = (ms: number) =>
+  act(() => screen.getByRole("button", { name: `Offset ${ms}` }).click());
+const chart = () => screen.getByText(/cpuGaps/).textContent ?? "";
+
+it("follows dashboard changes from five minutes to seven days without a detail subscription", async () => {
+  const { requests, change, transport } = mount("5m");
+  await advance(0);
+  await change({ relative: 7 * DAY_MS });
+  await advance(10_000);
+  expect(requests()).toEqual([
+    request(NOW, 5 * MINUTE_MS, 30),
+    request(NOW, 7 * DAY_MS),
+  ]);
+  expect(
+    transport.calls.filter(
+      (call) => call.command === "subscribe_live" && call.args[0] === HOST
+    )
+  ).toEqual([]);
 });
 
-it("refetches every ten seconds without a live detail subscription", async () => {
-  vi.useFakeTimers();
-  const transport = createMockTransport({
-    scenarios: ["multi-host"],
-    autoTick: false,
-  });
-  const requests = vi.spyOn(transport, "queryHistory");
-  const view = renderWithProviders(<Probe />, { transport });
-  try {
-    await act(() => vi.advanceTimersByTimeAsync(100));
-    const before = requests.mock.calls.length;
-    expect(before).toBeGreaterThan(0);
-    await act(() => vi.advanceTimersByTimeAsync(10000));
-    expect(requests.mock.calls.length).toBeGreaterThan(before);
-    expect(
-      transport.calls.filter(
-        (call) =>
-          call.command === "subscribe_live" && call.args[0] === "remote-studio"
-      )
-    ).toEqual([]);
-  } finally {
-    view.unmount();
-    transport.dispose();
-  }
+it("refetches at host bucket boundaries, including a partial first bucket", async () => {
+  const { requests } = mount();
+  await advance(0);
+  offset(2000);
+  await advance(12999);
+  expect(requests()).toEqual([request(NOW), request(NOW + 2000)]);
+  await advance(1);
+  await advance(15000);
+  expect(requests()).toEqual([
+    request(NOW),
+    request(NOW + 2000),
+    request(NOW + 15000),
+    request(NOW + 30000),
+  ]);
 });
+
+it("reads each fixed range once even across clock corrections and bucket closes", async () => {
+  const fixed = (to_ms: number) => ({
+    absolute: { from_ms: to_ms - DEFAULT_MS, to_ms },
+  });
+  const { requests, change, queryClient } = mount();
+  await advance(0);
+  await change(fixed(NOW - DAY_MS));
+  offset(2000);
+  await advance(30000);
+  await act(() =>
+    queryClient.invalidateQueries({ queryKey: historyKeys.host(HOST) })
+  );
+  await change(fixed(NOW - 2 * DAY_MS));
+  await advance(30000);
+  expect(requests()).toEqual([
+    request(NOW),
+    request(NOW - DAY_MS),
+    request(NOW - 2 * DAY_MS),
+  ]);
+});
+
+function partialPage(width: number, end_ms: number | null): HistoryPage {
+  const point = (t: number) => ({ t, avg: 18, min: 16, max: 20 });
+  return {
+    tier: "m15",
+    bucket_ms: width,
+    gaps: [
+      {
+        start_ms: NOW - width,
+        end_ms,
+        reason: "source_offline",
+        module: null,
+      },
+    ],
+    series: request(NOW).selectors.map((key) => ({
+      key,
+      hold_ms: width,
+      points: [point(NOW - 2 * width), point(NOW - width)],
+    })),
+  };
+}
+
+it.each([null, NOW - HOUR_MS])(
+  "leaves unretained buckets empty at 90 days and clips an offline gap ending at %s",
+  async (endMs) => {
+    const duration = 90 * DAY_MS;
+    const width = 36 * HOUR_MS;
+    const { read, requests, queryClient } = mount({ relative: duration });
+    const page = partialPage(width, endMs);
+    read.mockResolvedValueOnce({ status: "ok", data: page });
+    await advance(0);
+    await advance(1);
+    expect(requests()).toEqual([request(NOW, duration)]);
+    expect(
+      queryClient.getQueryData(historyKeys.recent(HOST, duration))
+    ).toEqual({
+      page,
+      fromMs: NOW - duration,
+      toMs: NOW,
+    });
+    const values = [...Array<null>(58).fill(null), 18, null];
+    const bands = [
+      {
+        fromMs: NOW - width,
+        toMs: endMs ?? NOW,
+        label: "Host offline",
+        module: null,
+        reason: "source_offline",
+        closedDurationMs: endMs === null ? null : 35 * HOUR_MS,
+        showCaption: false,
+      },
+    ];
+    expect(JSON.parse(chart())).toEqual({
+      bucketMs: width,
+      endMs: NOW - width,
+      toMs: NOW,
+      values: { "cpu.total": values, "mem.used": values },
+      cpuGaps: bands,
+      memoryGaps: bands,
+    });
+  }
+);
 
 it("retains this host's chart while a corrected clock range is pending", async () => {
-  const now = 1791000000000;
-  vi.spyOn(Date, "now").mockReturnValue(now);
-  vi.spyOn(performance, "now").mockReturnValue(0);
-  const transport = createMockTransport({
-    scenarios: ["multi-host"],
-    autoTick: false,
-    now: () => now,
-  });
-  const read = transport.queryHistory;
-  let release: (() => void) | undefined;
-  transport.queryHistory = async (request) => {
-    if (request.to_ms === now + 2000)
-      await new Promise<void>((resolve) => {
-        release = resolve;
-      });
-    return read(request);
-  };
-  function ClockCorrection() {
-    const [offset, setOffset] = useState(0);
-    return (
-      <>
-        <button type="button" onClick={() => setOffset(2000)}>
-          Correct clock
-        </button>
-        <Probe offset={offset} />
-      </>
-    );
-  }
-  const view = renderWithProviders(<ClockCorrection />, { transport });
-  try {
-    await waitFor(() =>
-      expect(screen.getByText(/cpuGaps/)).toBeInTheDocument()
-    );
-    const before = screen.getByText(/cpuGaps/).textContent;
-    await view.user.click(
-      screen.getByRole("button", { name: "Correct clock" })
-    );
-    await waitFor(() => expect(release).toBeDefined());
-    expect(screen.getByText(/cpuGaps/).textContent).toBe(before);
-    await act(async () => release?.());
-    await waitFor(() =>
-      expect(screen.getByText(/cpuGaps/).textContent).not.toBe(before)
-    );
-  } finally {
-    await act(async () => release?.());
-    view.unmount();
-    transport.dispose();
-  }
+  const { pauseNextRead, requests } = mount();
+  await advance(0);
+  await advance(1);
+  const before = chart();
+  const release = pauseNextRead();
+  offset(2000);
+  expect(requests()).toEqual([request(NOW), request(NOW + 2001)]);
+  expect(chart()).toBe(before);
+  release();
+  await advance(1);
+  expect(chart()).not.toBe(before);
 });
 
-it("ignores millisecond clock jitter but refreshes after a two-second correction", async () => {
-  vi.useFakeTimers();
-  vi.spyOn(performance, "now").mockReturnValue(0);
-  const transport = createMockTransport({
-    scenarios: ["multi-host"],
-    autoTick: false,
-  });
-  const read = vi.spyOn(transport, "queryHistory");
-  function ClockChanges() {
-    const [offset, setOffset] = useState(0);
-    return (
-      <>
-        <button type="button" onClick={() => setOffset(5)}>
-          Jitter
-        </button>
-        <button type="button" onClick={() => setOffset(2005)}>
-          Step
-        </button>
-        <button type="button" onClick={() => setOffset(2010)}>
-          Small adjustment
-        </button>
-        <Probe offset={offset} />
-      </>
-    );
-  }
-  const view = renderWithProviders(<ClockChanges />, { transport });
-  try {
-    await act(() => vi.advanceTimersByTimeAsync(10));
-    const before = read.mock.calls.length;
-    expect(before).toBe(1);
-    await act(async () =>
-      screen.getByRole("button", { name: "Jitter" }).click()
-    );
-    await act(() => vi.advanceTimersByTimeAsync(10));
-    expect(read).toHaveBeenCalledTimes(before);
-    await act(async () => screen.getByRole("button", { name: "Step" }).click());
-    await act(() => vi.advanceTimersByTimeAsync(10));
-    expect(read).toHaveBeenCalledTimes(before + 1);
-    // A small subsequent change must reach the next scheduled read.
-    const beforeSmall = read.mock.calls.length;
-    const expectedEnd = Date.now() + 2010;
-    await act(async () =>
-      screen.getByRole("button", { name: "Small adjustment" }).click()
-    );
-    await act(() => vi.advanceTimersByTimeAsync(10));
-    expect(read).toHaveBeenCalledTimes(beforeSmall);
-    await act(() => vi.advanceTimersByTimeAsync(10000));
-    expect(read).toHaveBeenCalledTimes(beforeSmall + 1);
-    expect(read.mock.calls.at(-1)?.[0].to_ms).toBe(expectedEnd);
-  } finally {
-    view.unmount();
-    transport.dispose();
-  }
+it("ignores jitter but applies the latest offset to the next scheduled read", async () => {
+  const { requests } = mount();
+  await advance(0);
+  offset(5);
+  await advance(10);
+  expect(requests()).toEqual([request(NOW)]);
+  offset(2005);
+  await advance(10);
+  offset(2010);
+  await advance(12969);
+  expect(requests()).toEqual([request(NOW), request(NOW + 2015)]);
+  await advance(1);
+  expect(requests()).toEqual([
+    request(NOW),
+    request(NOW + 2015),
+    request(NOW + 15000),
+  ]);
 });
 
 it("leaves a selected host's clock refresh to LocalHost and uses the corrected range", async () => {
-  vi.useFakeTimers();
-  vi.spyOn(performance, "now").mockReturnValue(0);
-  const transport = createMockTransport({
-    scenarios: ["multi-host"],
-    autoTick: false,
-  });
-  const read = vi.spyOn(transport, "queryHistory");
-  const selection = { hosts: [], selected: "remote-studio", select: () => {} };
-  function SelectedProbe() {
-    const [offset, setOffset] = useState(0);
-    return (
-      <HostSelectionContext value={selection}>
-        <button type="button" onClick={() => setOffset(2000)}>
-          Step selected clock
-        </button>
-        <Probe offset={offset} />
-      </HostSelectionContext>
-    );
-  }
-  const view = renderWithProviders(<SelectedProbe />, { transport });
-  try {
-    await act(() => vi.advanceTimersByTimeAsync(10));
-    expect(read).toHaveBeenCalledTimes(1);
-    const correctedEnd = Date.now() + 2000;
-    act(() =>
-      screen.getByRole("button", { name: "Step selected clock" }).click()
-    );
-    await act(() => vi.advanceTimersByTimeAsync(10));
-    expect(read).toHaveBeenCalledTimes(1);
-    // The owner may invalidate after or before passive child effects; the range is ready.
-    await act(async () => {
-      await view.queryClient.invalidateQueries(
-        { queryKey: historyKeys.host(selection.selected) },
-        { cancelRefetch: false }
-      );
-    });
-    expect(read).toHaveBeenCalledTimes(2);
-    expect(read.mock.calls.at(-1)?.[0].to_ms).toBe(correctedEnd);
-  } finally {
-    view.unmount();
-    transport.dispose();
-  }
+  const { requests, queryClient } = mount("15m", HOST);
+  await advance(0);
+  offset(2000);
+  await advance(10);
+  expect(requests()).toEqual([request(NOW)]);
+  await act(() =>
+    queryClient.invalidateQueries(
+      { queryKey: historyKeys.host(HOST) },
+      { cancelRefetch: false }
+    )
+  );
+  expect(requests()).toEqual([request(NOW), request(NOW + 2010)]);
 });
 
 it("does not cancel an in-flight card refresh when an unselected host's clock steps", async () => {
-  vi.useFakeTimers();
-  const transport = createMockTransport({
-    scenarios: ["multi-host"],
-    autoTick: false,
+  const { pauseNextRead, queryClient, requests } = mount();
+  await advance(0);
+  await advance(10);
+  const settle = pauseNextRead();
+  act(() => {
+    void queryClient.invalidateQueries({
+      queryKey: historyKeys.recent(HOST, DEFAULT_MS),
+    });
   });
-  const original = transport.queryHistory;
-  let settle: (() => void) | undefined;
-  const read = vi.spyOn(transport, "queryHistory");
-  function UnselectedProbe() {
-    const [offset, setOffset] = useState(0);
-    return (
-      <>
-        <button type="button" onClick={() => setOffset(2000)}>
-          Step card clock
-        </button>
-        <Probe offset={offset} />
-      </>
-    );
-  }
-  const view = renderWithProviders(<UnselectedProbe />, { transport });
-  try {
-    await act(() => vi.advanceTimersByTimeAsync(10));
-    read.mockImplementationOnce(async (request) => {
-      await new Promise<void>((resolve) => {
-        settle = resolve;
-      });
-      return original(request);
-    });
-    act(() => {
-      void view.queryClient.invalidateQueries({
-        queryKey: historyKeys.recent("remote-studio", 600000),
-      });
-    });
-    expect(read).toHaveBeenCalledTimes(2);
-    act(() => screen.getByRole("button", { name: "Step card clock" }).click());
-    await act(() => vi.advanceTimersByTimeAsync(10));
-    expect(read).toHaveBeenCalledTimes(2);
-    await act(async () => {
-      settle?.();
-    });
-  } finally {
-    settle?.();
-    view.unmount();
-    transport.dispose();
-  }
+  expect(requests()).toEqual([request(NOW), request(NOW + 10)]);
+  offset(2000);
+  await advance(10);
+  expect(requests()).toEqual([request(NOW), request(NOW + 10)]);
+  settle();
+  await advance(1);
 });
