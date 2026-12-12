@@ -35,6 +35,7 @@ async function openCpuChart() {
   await openModule(transport, "cpu");
   await layoutChart();
   await layoutChart("history-chart-plot");
+  await waitFor(() => expect(history.replies.length).toBeGreaterThanOrEqual(1));
   await waitFor(() =>
     expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen()
   );
@@ -68,9 +69,9 @@ async function refetchNewerHistory({
 
 test("a pinned reading keeps its time and values when newer history arrives", async () => {
   const chart = await openCpuChart();
-  await pinAt(0);
+  await pinAt(300);
   const pinned = chartReading();
-  expect(pinned).toMatch(/Total: /);
+  expect(pinned).toMatch(/Total: \d+/);
   expect(screen.getByRole("button", CLEAR_PIN)).toBeOnTheScreen();
 
   await refetchNewerHistory(chart);

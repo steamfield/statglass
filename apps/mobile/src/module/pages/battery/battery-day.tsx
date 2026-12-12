@@ -1,3 +1,4 @@
+/** Battery charge card and embedded charge-history chart shared by Battery and Power & Sensors. */
 import {
   formatPercent,
   formatTemperature,
@@ -11,12 +12,16 @@ import { historyGrid } from "@core/history-grid";
 import { held, selectBattery, selectPowerSource } from "@core/live-selectors";
 import type { HostLive } from "@core/live-state";
 import { BATTERY_HERO } from "@core/module-hero";
-import { DAY_MS } from "@core/time-grid";
 import { useRouter } from "expo-router";
 import { memo, type ReactNode, useMemo, useState } from "react";
 import { shallow } from "zustand/shallow";
-import { useHistoryRange, useHostHistory } from "@/data/history";
+import {
+  useHistoryRange,
+  useHostHistory,
+  useRefreshOnRangeChange,
+} from "@/data/history";
 import { useHostLive } from "@/data/live";
+import { usePhoneSettings } from "@/data/phone-settings";
 
 import { HistoryNotice } from "@/module/history-notice";
 import { ModuleChart } from "@/module/module-chart";
@@ -143,7 +148,7 @@ export function BatteryDayCard({
       onLayout={({ nativeEvent }) => onWidth(nativeEvent.layout.width)}
     >
       <Text variant="cardTitle" accessibilityRole="header">
-        {onOpenBattery ? "Battery charge, last 24 hours" : BATTERY_HERO.subject}
+        {BATTERY_HERO.subject}
       </Text>
       <StatList
         items={[
@@ -183,6 +188,7 @@ function hasChargeSamples(grid: SeriesView["grid"]) {
   );
 }
 
+/** Embedded battery card on Power & Sensors; follows the global chart range. */
 export const EmbeddedBatteryDay = memo(function EmbeddedBatteryDay({
   host,
   hostName,
@@ -198,8 +204,10 @@ export const EmbeddedBatteryDay = memo(function EmbeddedBatteryDay({
 }) {
   const router = useRouter();
   const [width, setWidth] = useState<number | null>(null);
-  const range = useHistoryRange(DAY_MS, clockOffset);
+  const windowMs = usePhoneSettings((settings) => settings.chartWindowMs);
+  const range = useHistoryRange(windowMs, clockOffset);
   const query = useHostHistory(host, SELECTION, range, width);
+  useRefreshOnRangeChange(windowMs, query);
   const displayedRange = query.data?.range ?? range;
   const data = query.data?.page;
   const grid = useMemo(

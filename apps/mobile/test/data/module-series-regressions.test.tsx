@@ -166,12 +166,20 @@ async function chartAction(actionName: string, times = 1) {
 function expectReading(
   tMs: number,
   total: number | null,
-  system: number | null
+  system: number | null,
+  resolution = "1 s avg"
 ) {
+  const time = formatHistoryTime(tMs, false);
+  if (total === null && system === null) {
+    expect(cpuChart()).toHaveAccessibilityValue({
+      text: `${time}, ${resolution}, No samples`,
+    });
+    return;
+  }
   const figure = (value: number | null) =>
     value === null ? "No samples" : formatPercent(value);
   expect(cpuChart()).toHaveAccessibilityValue({
-    text: `${formatHistoryTime(tMs, false)}, Total: ${figure(total)}, System: ${figure(system)}`,
+    text: `${time}, ${resolution}, Total: ${figure(total)}, System: ${figure(system)}`,
   });
 }
 
@@ -319,12 +327,12 @@ test("a one-hour CPU chart averages the ring into 720 five-second buckets", asyn
 
   // The bucket [EDGE, EDGE + 5 s) holds the 20 at EDGE and four 40s.
   await readFromNewest();
-  expectReading(EDGE, 36, 5);
+  expectReading(EDGE, 36, 5, "5 s avg");
   await chartAction("decrement");
-  expectReading(EDGE - 5 * SECOND, 20, 5);
+  expectReading(EDGE - 5 * SECOND, 20, 5, "5 s avg");
   await clearPin();
   await chartAction("increment");
-  expectReading(EDGE - 719 * 5 * SECOND, 77, 7);
+  expectReading(EDGE - 719 * 5 * SECOND, 77, 7, "5 s avg");
 });
 
 test("a 7-day CPU chart draws stored history even with a full ring", async () => {
