@@ -172,6 +172,11 @@ test("shows local and remote hosts in phone order with OS, statuses and headline
       name: "offline, Linux, Offline since 14:02",
     })
   ).toBeOnTheScreen();
+  // The Mac's Hosts card words for a host with automatic connections off.
+  expect(screen.getByText("Connection off")).toBeOnTheScreen();
+  expect(
+    screen.getByRole("button", { name: /^studio, macOS, Connection off/ })
+  ).toBeOnTheScreen();
   expect(
     screen.getByRole("button", {
       name: /legacy, Linux, Needs attention · Incompatible StatGlass connection/,

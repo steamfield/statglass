@@ -175,6 +175,9 @@ function rowConnection(
   if (stale) return { label: "Stale", tone: "muted" };
   if (local) return { label: "Live", tone: "live" };
   if (pendingRemote) return { label: "Loading status…", tone: "muted" };
+  // The Mac's Hosts card words for automatic connections being off.
+  if (remote?.state === "disabled")
+    return { label: "Connection off", tone: "muted" };
   return hostStatusSummary(remote, { nowMs: Date.now() });
 }
 
