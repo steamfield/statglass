@@ -2,7 +2,8 @@
 
 Skill: sprint. Profile: sprint. On resume, re-read shared/lane-dag.md before anything else.
 plan_graph: /Users/riley/.claude/plugins/marketplaces/claude-essentials/plugins/ce/shared/scripts/plan_graph.py
-Started: 1795325373. Timebox: none. Landing branch: sprint/github-star-and-feedback.
+Status: done (2026-11-22).
+Started: 2026-11-21. Timebox: none. Landing branch: sprint/github-star-and-feedback.
 Gate: `bun run check && make rust-check && make architecture-check && cargo test -p statglass-store -p statglass && make bindings-check` (~90s). Filtered tests: `bun run test -- <path>` (frontend), `cargo test -p <crate> <filter>` (Rust). Typecheck: `bun run typecheck` (frontend), `cargo check --workspace --all-targets` (Rust).
 Runner: plain commands.
 Worktree setup: `ln -sfn /Users/riley/Projects/statglass/node_modules node_modules && mkdir -p dist`.

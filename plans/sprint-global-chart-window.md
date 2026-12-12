@@ -2,7 +2,8 @@
 
 Skill: sprint. Profile: sprint. On resume, re-read shared/lane-dag.md before anything else.
 plan_graph: /Users/riley/.claude/plugins/cache/claude-essentials/ce/6.0.6/shared/scripts/plan_graph.py
-Status: done. Started: 1795812959. Timebox: none. Landing branch: sprint/global-chart-window.
+Status: done (2026-11-27).
+Started: 2026-11-27. Timebox: none. Landing branch: sprint/global-chart-window.
 Gate: `make mobile-check` plus `bun run lint`. Filtered tests: `bun run --cwd apps/mobile test -- <path>` (full mobile suite is ~10 s, lanes may run it). Typecheck: `bun run --cwd apps/mobile typecheck`.
 Runner: plain commands.
 Worktree setup: `bun install --frozen-lockfile`.

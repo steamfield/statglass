@@ -2,7 +2,8 @@
 
 Skill: deliver. Profile: deliver. On resume, re-read shared/lane-dag.md before anything else.
 plan_graph: /Users/riley/.claude/plugins/cache/claude-essentials/ce/6.0.0/shared/scripts/plan_graph.py
-Status: done (2026-11-23). Started: 2026-11-23. Timebox: none. Landing branch: deliver/alerts (worktree /Users/riley/Projects/statglass/.claude/worktrees/deliver-alerts, cut from origin/main 6f2924fb).
+Status: done (2026-11-23).
+Started: 2026-11-23. Timebox: none. Landing branch: deliver/alerts (worktree /Users/riley/Projects/statglass/.claude/worktrees/deliver-alerts, cut from origin/main 6f2924fb).
 Gate: `make rust-check && make architecture-check && cargo test -p statglass-schema -p statglass-notify -p statglass && cargo test -p statglass-engine --lib --test events && make bindings-check && bun run check` (about 4 min cold, frontend part 62 s). Filtered tests: `bun run test -- <path>` and `cargo test -p <crate> <name filter>`. Typecheck: `bun run typecheck` and `cargo check --workspace --all-targets`.
 Runner: plain commands. Every cargo and make command, in this checkout and in lane worktrees, is prefixed with `CARGO_TARGET_DIR=/Users/riley/Projects/statglass/.claude/worktrees/deliver-alerts/target` so lanes share one build cache.
 Worktree setup: `bun install --frozen-lockfile && make stub-dist`.

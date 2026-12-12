@@ -1,8 +1,9 @@
 # Plan: connection and engine error states
 
-Status: done. Skill: sprint. Profile: sprint. On resume, re-read shared/lane-dag.md before anything else.
+Skill: sprint. Profile: sprint. On resume, re-read shared/lane-dag.md before anything else.
 plan_graph: /Users/riley/.claude/plugins/marketplaces/claude-essentials/plugins/ce/shared/scripts/plan_graph.py
-Started: 1795352757. Timebox: none. Landing branch: sprint/connection-states.
+Status: done (2026-11-22).
+Started: 2026-11-22. Timebox: none. Landing branch: sprint/connection-states.
 Gate: `make rust-check && cargo test -p statglass-schema -p statglass-collect -p statglass-engine -p statglass-remote && cargo test -p statglass && bun run check`. Filtered tests: `cargo test -p <crate> <name filter>` and `bun run test -- <path>`. Typecheck: `bun run typecheck` and `cargo check --workspace --all-targets`.
 Runner: plain commands. Rust commands in lane worktrees are prefixed with `CARGO_TARGET_DIR=/Users/riley/.t3/worktrees/statglass/connection-states/target` so lanes share one build cache.
 Worktree setup: `bun install --frozen-lockfile && make stub-dist`.
@@ -168,7 +169,7 @@ Test cases: crates/statglass-collect/src/docker_runtimes/tests.rs, crates/statgl
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | crates/statglass-collect/src/docker_runtimes.rs, crates/statglass-engine/src/docker/availability.rs, crates/statglass-engine/src/docker/worker.rs, crates/statglass-engine/src/docker/mod.rs, src-tauri/src/docker/launch.rs | contracts | crates/statglass-collect/src/docker_runtimes/tests.rs, crates/statglass-engine/src/docker/availability/tests.rs, src-tauri/src/docker/launch/tests.rs | opus | running | sprint/connection-states-3a | rust tests pass, clippy clean |
+| a | M | crates/statglass-collect/src/docker_runtimes.rs, crates/statglass-engine/src/docker/availability.rs, crates/statglass-engine/src/docker/worker.rs, crates/statglass-engine/src/docker/mod.rs, src-tauri/src/docker/launch.rs | contracts | crates/statglass-collect/src/docker_runtimes/tests.rs, crates/statglass-engine/src/docker/availability/tests.rs, src-tauri/src/docker/launch/tests.rs | opus | merged | sprint/connection-states-3a | rust tests pass, clippy clean |
 | b | M | src/app/routes/dashboard/containers/_components/docker-engine-state.tsx, src/app/routes/dashboard/containers/_lib/engine-state.ts, src/app/routes/dashboard/containers/route.tsx, src/core/mock/docker-scenarios.ts, src/core/mock/docker.ts | contracts, src/app/routes/dashboard/_components/host-connection-notice.tsx | src/app/routes/dashboard/containers/_lib/engine-state.test.ts | opus | merged | sprint/connection-states-3b | bun tests pass, typecheck clean, screenshot compared |
 
 #### Lane 3/a brief

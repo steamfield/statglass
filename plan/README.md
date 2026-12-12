@@ -1,6 +1,9 @@
 # StatGlass plan
 
-This folder is the plan for StatGlass, from the first installable build through remote host monitoring. Start here, then read the doc for the version you are working on. StatGlass releases are available through GitHub Releases; [CHANGELOG.md](../CHANGELOG.md) records the public versions; use [PROGRESS.md](PROGRESS.md) to distinguish implemented work, QA follow-ups and future plans.
+Start with the [delivery index](../plans/README.md) for completed work and outstanding checks.
+[PROGRESS.md](PROGRESS.md) records verification and follow-ups by date.
+The version documents and RFCs preserve the original proposals, including work delivered out of order.
+See [CHANGELOG.md](../CHANGELOG.md) for public releases.
 
 | Doc | What it covers |
 |---|---|
@@ -9,22 +12,22 @@ This folder is the plan for StatGlass, from the first installable build through 
 | [v1-local-monitor.md](v1-local-monitor.md) | v1.x: tray, popover, dashboard, Timeline, history |
 | [v2-customization-widgets.md](v2-customization-widgets.md) | v2.x: widget manifest, composer, floating desktop widgets, WidgetKit dev build |
 | [v3-native-distribution.md](v3-native-distribution.md) | v3.x: Developer ID, notarization, public WidgetKit, App Store evaluation |
-| [v4-remote-hosts.md](v4-remote-hosts.md) | Broader v4 roadmap; first Mac milestone and SSH setup/recovery merged, real-device acceptance open |
+| [v4-remote-hosts.md](v4-remote-hosts.md) | Mac and Linux hosts, SSH setup and recovery, mirrored history, the Hosts grid and Linux alert rules are implemented. See the verification log for device checks. |
 | [remote-macs-execution.md](remote-macs-execution.md) | Implemented Mac-to-Mac behavior, SSH setup/recovery, verification evidence and remaining device checks |
 | [history-remote-landing.md](history-remote-landing.md) | Module time ranges, remote feed replacement, Linux agent memory acceptance and landing evidence |
 | [agent-ops-post-mortem-2026-10-25.md](agent-ops-post-mortem-2026-10-25.md) | Landing review: browser verification lanes, observable push hooks, durable handoff and cleanup |
 | [product-ux-polish.md](product-ux-polish.md) | Landed through PR #3: issue #1 defaults, Timeline investigation and durable attribution, compact popover cards |
 | [docker-container-monitoring.md](docker-container-monitoring.md) | Local Docker tab implemented and merged: aggregate/runtime and per-container stats, history, logs; real-world release acceptance remains open |
 | [docker-monitoring-ux-rfc.md](docker-monitoring-ux-rfc.md) | Implemented and verified Containers UX revision: per-container comparison, repaired history, bounded tables and automatic engine inventory |
-| [docker-storage-cleanup.md](docker-storage-cleanup.md) | In progress: on-demand Docker storage inventory, cleanup review, confirmed local actions and resource review |
-| [rfc-agent-cli.md](rfc-agent-cli.md) | Draft: read-only `statglass` CLI for agents over an owner-only query socket, local and mirrored hosts; MCP deferred |
-| [rfc-alerts.md](rfc-alerts.md) | Implemented (D-138): custom threshold rules on an Alerts page, delivery to ntfy and webhooks, a host-offline rule; remote-metric rules and agent-side evaluation remain future work |
-| [rfc-ios-app.md](rfc-ios-app.md) | Accepted (D-140 to D-151), in progress: read-only iPhone viewer for remote hosts (Expo + reused Rust session/mirror core), Secure Enclave keys, QR pairing, Tailscale routes, monorepo and App Store release |
+| [docker-storage-cleanup.md](docker-storage-cleanup.md) | Implemented local storage inventory, resource review and confirmed cleanup. Runtime checks beyond OrbStack and idle CPU measurement remain open. |
+| [rfc-agent-cli.md](rfc-agent-cli.md) | Implemented the read-only `statglass` CLI for local and mirrored hosts (D-126). MCP was deferred. |
+| [rfc-alerts.md](rfc-alerts.md) | Implemented local threshold rules, ntfy and webhook delivery, and host-offline alerts (D-138). Linux rules followed in D-152. |
+| [rfc-ios-app.md](rfc-ios-app.md) | Implemented the read-only iPhone viewer, pairing and host handover. See [chart parity](../plans/deliver-ios-parity.md) and the [App Store handoff](handoff-ios-app-store.md). |
 | [rfc-remote-alerts.md](rfc-remote-alerts.md) | Implemented (D-152): threshold rules on Linux agent hosts, evaluated by the agent and delivered from this Mac as alert events sync in |
-| [io-performance-ux.md](io-performance-ux.md) | Draft: storage response-time history and process attribution in Disk; counter validation is the next step |
-| [disk-space-report.md](disk-space-report.md) | v1 implemented (D-114): on-demand Space view in Disk with a progressive, drillable treemap of what uses a volume; real-hardware privacy and lateness checks remain |
-| [utilities.md](utilities.md) | Accepted (D-153), not started: a Utilities sidebar group for on-demand tools no page owns; the disk space report moves there from Disk |
-| [rfc-shared-layers.md](rfc-shared-layers.md) | Accepted: consolidate charts, queries, UI states and Rust collectors onto shared owners, phased like the 0.6.2 table layer |
+| [io-performance-ux.md](io-performance-ux.md) | Implemented disk response-time history and process attribution. Counter validation passed. A matched whole-app CPU measurement remains open. |
+| [disk-space-report.md](disk-space-report.md) | Implemented the on-demand volume scan, treemap and ranked folders under Utilities. Folder selection and subtree rescans were deferred. |
+| [utilities.md](utilities.md) | Implemented the Utilities sidebar group and moved Disk space there (D-153). Disk still shows capacity. |
+| [rfc-shared-layers.md](rfc-shared-layers.md) | Completed the shared chart, query, UI state and Rust collector work on 2026-11-07. |
 | [decisions.md](decisions.md) | ADR log: every decision with its reasoning and when to revisit it |
 | [PROGRESS.md](PROGRESS.md) | Implementation progress tracker |
 
@@ -86,7 +89,7 @@ Nothing to install. StatGlass runs on macOS APIs and what is compiled or bundled
 
 ## 7. Roadmap
 
-Each row is a major version. Minor versions inside each are listed in the version docs, and every minor version is installable. WidgetKit was moved from v3 to v2.2 after research showed a personal-use dev build is possible without paid membership (see D-025 in [decisions.md](decisions.md)).
+These are the original milestones. The delivery index above tracks what landed. Minor versions inside each are listed in the version docs, and every minor version is installable. WidgetKit was moved from v3 to v2.2 after research showed a personal-use dev build is possible without paid membership (see D-025 in [decisions.md](decisions.md)).
 
 | Version | Theme | Headline features | Infra it lays | Exit criteria |
 |---|---|---|---|---|
@@ -95,12 +98,12 @@ Each row is a major version. Minor versions inside each are listed in the versio
 | v3.x | Native distribution | Developer ID signing and notarization in CI, hardened runtime, official Homebrew cask, signed updates, public WidgetKit via Team-ID-prefixed App Group, App Store evaluation | `AppGroupWidgetFeed`, signing pipeline, `appstore` edition build | Notarized builds from CI; WidgetKit installs for users with no prompts; go/no-go on the App Store recorded in D-015 |
 | v4.x | Remote hosts | `statglass-agent` for macOS and Linux, Add-host flow over SSH, live stream and cursor sync, Linux collectors (cgroups, containers), fleet view and host switcher, remote alerts | `RemoteSource`, per-host mirrors with disk budgets, `HostSummary` in use | Agent under 0.3% CPU and 30 MB; sync survives drops, reinstalls and pruning without interpolating; fleet view works for offline hosts |
 
-The [Docker container monitoring plan](docker-container-monitoring.md) is an independently staged local feature. It adds one selected local engine, a Containers tab and historical investigation; release placement is not assigned. The v4 remote Linux container work remains separate.
+The [local Docker monitor](docker-container-monitoring.md) includes history, logs and
+[storage cleanup](docker-storage-cleanup.md). Linux hosts report services and containers through cgroups.
 
-The [first Mac-to-Mac milestone](remote-macs-execution.md) brings Hosts, selection,
-SSH setup and mirrored history forward from v4. It reuses the full Mac app and bundled
-helper (D-104). The headless Linux agent and its install/update flow are also implemented
-(D-116). Remote alerts and remote menu-bar features in the table above remain future work.
+[Mac hosts](remote-macs-execution.md) use the full app and bundled helper (D-104).
+Linux hosts use the headless agent (D-116), which also evaluates
+[remote alert rules](rfc-remote-alerts.md) (D-152). Remote Mac threshold rules were deferred.
 
 ## 8. Architecture at a glance
 
@@ -214,7 +217,7 @@ The repo is a Cargo workspace plus a Bun app. Rust crates under `crates/` hold e
 
 | Layer | Choice |
 |---|---|
-| App shell | Tauri 2, `tauri-nspanel`, `tauri-plugin-store`, `smappservice-rs` (updater deferred to release work) |
+| App shell | Tauri 2, `tauri-nspanel`, `tauri-plugin-store`, `smappservice-rs` |
 | Engine | Rust, sysinfo, vendored macmon IOReport and SMC/HID code, GCD timer |
 | Storage | SQLite (WAL, incremental vacuum), tiered |
 | Wire protocol | CBOR via `ciborium`, length-prefixed frames, handshake |
