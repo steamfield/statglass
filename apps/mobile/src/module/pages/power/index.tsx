@@ -146,6 +146,7 @@ export function PowerPage({ host, remote }: ModulePageProps) {
               <EmbeddedBatteryDay
                 host={host}
                 hostName={hostRecord?.display_name}
+                range={range}
                 clockOffset={range.offsetMs}
                 live={live}
                 units={units}

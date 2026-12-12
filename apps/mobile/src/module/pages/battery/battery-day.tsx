@@ -16,12 +16,11 @@ import { useRouter } from "expo-router";
 import { memo, type ReactNode, useMemo, useState } from "react";
 import { shallow } from "zustand/shallow";
 import {
-  useHistoryRange,
+  type HistoryRange,
   useHostHistory,
   useRefreshOnRangeChange,
 } from "@/data/history";
 import { useHostLive } from "@/data/live";
-import { usePhoneSettings } from "@/data/phone-settings";
 
 import { HistoryNotice } from "@/module/history-notice";
 import { ModuleChart } from "@/module/module-chart";
@@ -195,24 +194,25 @@ function hasChargeSamples(grid: SeriesView["grid"]) {
   );
 }
 
-/** Embedded battery card on Power & Sensors; follows the global chart range. */
+/** Embedded battery card on Power & Sensors; draws the page's chart range. */
 export const EmbeddedBatteryDay = memo(function EmbeddedBatteryDay({
   host,
   hostName,
+  range,
   clockOffset,
   live,
   units,
 }: {
   host: HostId;
   hostName: string | undefined;
+  range: HistoryRange;
   clockOffset: number;
   live: boolean;
   units: TemperatureUnits;
 }) {
   const router = useRouter();
   const [width, setWidth] = useState<number | null>(null);
-  const windowMs = usePhoneSettings((settings) => settings.chartWindowMs);
-  const range = useHistoryRange(windowMs, clockOffset);
+  const windowMs = range.toMs - range.fromMs;
   const query = useHostHistory(host, SELECTION, range, width);
   useRefreshOnRangeChange(windowMs, query);
   const displayedRange = query.data?.range ?? range;
