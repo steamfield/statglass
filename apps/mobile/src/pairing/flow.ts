@@ -121,6 +121,15 @@ export function usePairingFlow() {
   function confirm() {
     if (step.kind !== "previewing") return;
     const { method, text, preview } = step;
+    const demo = isDemoPairingCode(text);
+    // Rust persists the host once the native call starts, even if the user cancelled
+    // while waiting, so the Mac's units are kept wherever an ok reply lands.
+    const storeMacUnits = (result: CommandResult<PairedHost>) => {
+      if (result.status === "ok" && !demo && result.data.units) {
+        setPhoneSettings({ units: result.data.units });
+      }
+      return result;
+    };
     void run<PairedHost>(
       (signal) =>
         preview.expires_ms <= Date.now()
@@ -128,21 +137,12 @@ export function usePairingFlow() {
               status: "error",
               error: { kind: "pairing", reason: "expired", message: "" },
             })
-          : pairing.pair(
-              text,
-              deviceName ?? "iPhone",
-              modelName ?? "iPhone",
-              signal
-            ),
+          : pairing
+              .pair(text, deviceName ?? "iPhone", modelName ?? "iPhone", signal)
+              .then(storeMacUnits),
       { ...step, kind: "waiting" },
       { method, host: preview.name },
-      (paired) => {
-        const demo = isDemoPairingCode(text);
-        if (!demo && paired.units) {
-          setPhoneSettings({ units: paired.units });
-        }
-        return { kind: "paired", result: paired, demo };
-      }
+      (paired) => ({ kind: "paired", result: paired, demo })
     );
   }
 

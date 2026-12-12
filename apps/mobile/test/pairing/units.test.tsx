@@ -160,7 +160,7 @@ test("stores units from a Mac pairing reply and keeps them when a Linux agent se
   );
 });
 
-test("leaves stored units alone when pairing is cancelled before approval", async () => {
+async function cancelWhileWaiting() {
   const pending = Promise.withResolvers<CommandResult<PairedHost>>();
   const pairing: PhonePairing = {
     previewPairing: jest.fn<PhonePairing["previewPairing"]>(async () => ({
@@ -173,6 +173,11 @@ test("leaves stored units alone when pairing is cancelled before approval", asyn
   await pairThroughFlow(pairing);
   await pastePreviewAndConfirm("SGP1:mac");
   await press("Cancel");
+  return pending;
+}
+
+test("stores the Mac's units when pairing is cancelled but the host still approves", async () => {
+  const pending = await cancelWhileWaiting();
   await act(() =>
     pending.resolve({
       status: "ok",
@@ -183,6 +188,23 @@ test("leaves stored units alone when pairing is cancelled before approval", asyn
         unavailable: [],
         units: GIB_BITS,
       },
+    })
+  );
+
+  expect(screen.getByTestId("stored-units")).toHaveTextContent(
+    "binary:bits_per_sec"
+  );
+  expect(screen.getByTestId("display-units")).toHaveTextContent(
+    "binary:bits_per_sec"
+  );
+});
+
+test("stores nothing when pairing is cancelled and the host then refuses", async () => {
+  const pending = await cancelWhileWaiting();
+  await act(() =>
+    pending.resolve({
+      status: "error",
+      error: { kind: "pairing", reason: "denied", message: "" },
     })
   );
 
