@@ -1,17 +1,11 @@
-import {
-  fixed,
-  formatBytes,
-  formatDateTime,
-  formatPercent,
-  formatRate,
-  MISSING,
-} from "@core/format";
+import { formatDateTime, formatPercent, MISSING } from "@core/format";
 import type {
   HostRecord,
   HostVitals,
   RemoteHostRecord,
   RrJob,
 } from "@core/generated/types";
+import { hostReadings } from "@core/host-readings";
 import { remoteConnectionView } from "@core/remote-connection";
 import {
   agentVersionState,
@@ -292,53 +286,6 @@ function errorMessage(remote: RemoteHostRecord): string {
   return remoteConnectionView(remote).shortReason;
 }
 
-function pressure(vitals: HostVitals | null): string {
-  const pressure = vitals?.memory_pressure;
-  if (!pressure) return MISSING;
-  if (pressure.kind === "stall")
-    return `Some ${formatPercent(pressure.some_pct, { significantDigits: 3 })}`;
-  return pressure.kind === "level"
-    ? (["Normal", "Warn", "Critical"][pressure.level] ?? MISSING)
-    : MISSING;
-}
-
-/** Formatting of Rust facts only; the low-disk decision is never inferred here. */
-function readings(vitals: HostVitals | null, live: boolean) {
-  const v = live ? vitals : null;
-  const disk =
-    v?.disk_used_bytes != null &&
-    v.disk_total_bytes != null &&
-    v.disk_total_bytes > 0
-      ? formatPercent((v.disk_used_bytes / v.disk_total_bytes) * 100)
-      : MISSING;
-  return {
-    diskWarning: v?.disk_low ? `Disk ${disk}` : null,
-    vitals: [
-      {
-        label: "Load",
-        value: v?.load_1m == null ? MISSING : fixed(v.load_1m, 2),
-        ...(v?.cores == null ? {} : { secondary: `of ${v.cores} cores` }),
-      },
-      { label: "Mem pressure", value: pressure(v) },
-      {
-        label: "Disk",
-        value: disk,
-        ...(v?.disk_free_bytes == null
-          ? {}
-          : { secondary: `${formatBytes(v.disk_free_bytes)} free` }),
-      },
-      {
-        label: "Network",
-        value:
-          v?.net_rx_bps == null ? MISSING : `↓ ${formatRate(v.net_rx_bps)}`,
-        ...(v?.net_tx_bps == null
-          ? {}
-          : { secondary: `↑ ${formatRate(v.net_tx_bps)}` }),
-      },
-    ],
-  };
-}
-
 function rrBand(
   job: RrJob | null,
   live: boolean,
@@ -388,7 +335,7 @@ export function remoteHostCardModel(
     memoryFraction: percentFraction(
       state.isLive ? remote.status.vitals.memory_pct : null
     ),
-    ...readings(remote.status.vitals, state.isLive),
+    ...hostReadings(remote.status.vitals, state.isLive),
   };
 }
 
@@ -417,6 +364,6 @@ export function localHostCardModel(
     cpu: MISSING,
     memory: formatPercent(vitals?.memory_pct),
     memoryFraction: percentFraction(vitals?.memory_pct),
-    ...readings(vitals, true),
+    ...hostReadings(vitals, true),
   };
 }
