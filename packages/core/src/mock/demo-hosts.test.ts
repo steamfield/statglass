@@ -14,11 +14,11 @@ const phoneOptions = phoneDemoOptions({
   historyRows: 2,
 });
 
-function request(host: string, to = now) {
+function request(host: string, to = now, windowMs = 30 * MINUTE_MS) {
   return {
     host,
     series: metrics.map((metric) => ({ metric, labels: [] })),
-    from_ms: to - 30 * MINUTE_MS,
+    from_ms: to - windowMs,
     to_ms: to,
     max_points: 42,
     events_for: null,
@@ -92,6 +92,34 @@ test("compact demo history reaches the host clock and only the sleep fixture has
   ];
   expect(cpu).toContain(null);
   expect(cpu?.at(-1)).toEqual(expect.any(Number));
+});
+
+test.each([
+  ["5 minutes", 5 * MINUTE_MS],
+  ["15 minutes", 15 * MINUTE_MS],
+  ["7 days", 7 * 24 * 60 * MINUTE_MS],
+])(
+  "compact demo history over %s reaches the host clock",
+  async (_, windowMs) => {
+    const transport = createMockTransport(phoneOptions);
+    const input = request("remote-build", now + 120_000, windowMs);
+    const history = await unwrap(transport.hostHistory(input));
+    expect(history.complete_to_ms).toBe(input.to_ms);
+    const cpu = history.series.find(({ key }) => key.metric === "cpu.total");
+    expect(cpu?.points.at(-1)?.avg).toEqual(expect.any(Number));
+    transport.dispose();
+  }
+);
+
+test("a demo module read still ends at the last closed bucket", async () => {
+  const transport = createMockTransport(phoneOptions);
+  const input = {
+    ...request(MOCK_HOST_ID, now, 15 * MINUTE_MS),
+    events_for: "cpu" as const,
+  };
+  const history = await unwrap(transport.hostHistory(input));
+  expect(history.complete_to_ms).toBe(now - 1_000 - ((now - 1_000) % 10_000));
+  transport.dispose();
 });
 
 test("full and compact phone streams use the same seeded readings", async () => {
