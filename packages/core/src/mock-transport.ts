@@ -187,7 +187,7 @@ export function createMockTransport(
       ? phoneSparklineFixture
       : createMockHostHistory(queries.methods, now, remote.remotes),
     ...mockAddressesAndPhoneCommands(commands, remote, now, power, flags.linux),
-    recentSamples: createMockRecentSamples(),
+    recentSamples: createMockRecentSamples(ring, scenarios),
     windowLabel: () => options.windowLabel ?? "dashboard",
     push: channels.push,
     subscriberCount: () => channels.live.size,
