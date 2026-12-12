@@ -1,3 +1,4 @@
+/** Reviews the Mac's proposed changes and offers removal of hosts it dropped. */
 import { commandErrorText } from "@core/command-error";
 import type {
   BundleReconcile,
@@ -7,6 +8,7 @@ import type {
 import { useState } from "react";
 import { View } from "react-native";
 import { usePhoneSettings } from "@/data/phone-settings";
+import { confirmHostRemoval } from "@/settings/host-removal";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
 import { Text } from "@/ui/text";
@@ -17,6 +19,10 @@ import {
 } from "./apply";
 import { HostChoices, UnavailableHosts, useHostSelection } from "./choices";
 
+/**
+ * Lets the user apply host changes before deciding which marked hosts to remove.
+ * @throws {Error} When the query or settings provider is missing.
+ */
 export function UpdateSelection({
   core,
   diff,
@@ -44,6 +50,15 @@ export function UpdateSelection({
   const error = apply.error ?? remove.error;
   const hostName = (id: HostId) =>
     names[id] ?? roster.find((host) => host.id === id)?.display_name ?? id;
+
+  function requestRemoval(id: HostId) {
+    confirmHostRemoval(hostName(id), () => {
+      remove.mutate(id, {
+        onSuccess: () =>
+          setRemoved((hosts) => hosts.filter((host) => host !== id)),
+      });
+    });
+  }
 
   return (
     <>
@@ -87,12 +102,7 @@ export function UpdateSelection({
               }
               variant="secondary"
               disabled={busy}
-              onPress={() =>
-                remove.mutate(id, {
-                  onSuccess: () =>
-                    setRemoved((hosts) => hosts.filter((host) => host !== id)),
-                })
-              }
+              onPress={() => requestRemoval(id)}
             />
           )}
         </Card>

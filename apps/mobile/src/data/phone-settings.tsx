@@ -9,6 +9,7 @@ import type {
   SharedUnits,
 } from "@core/generated/types";
 import type { PopoverCard } from "@core/popover/card-order";
+import { settingsErrorText } from "@core/settings-patch";
 import { File, Paths } from "expo-file-system";
 import { writeAsStringAsync } from "expo-file-system/legacy";
 import {
@@ -20,7 +21,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Appearance } from "react-native";
+import { Alert, Appearance } from "react-native";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { DEFAULT_CHART_WINDOW_MS, isPhoneRange } from "./chart-window";
@@ -90,6 +91,7 @@ export function createPhoneSettingsStore(
 
 const StoreContext = createContext<PhoneSettingsStore | null>(null);
 
+/** Reads and replaces the phone's entire settings document. */
 export interface PhoneSettingsStorage {
   read(): string | null | Promise<string | null>;
   write(text: string): void | Promise<void>;
@@ -173,7 +175,16 @@ function readSettings(text: string): PhoneSettings {
   return settings;
 }
 
-let warnedWrite = false;
+const SAVE_DELAY_MS = 500;
+
+function reportSaveFailure(error: unknown) {
+  Alert.alert(
+    settingsErrorText({
+      kind: "settings_not_saved",
+      message: error instanceof Error ? error.message : String(error),
+    })
+  );
+}
 
 function persistChanges(
   store: PhoneSettingsStore,
@@ -181,24 +192,40 @@ function persistChanges(
 ) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let pending = Promise.resolve();
+  let saved = store.getState();
+  let failures = 0;
+
+  async function save(snapshot: PhoneSettings, priorFailures: number) {
+    // Queued snapshots include the edits a failed write rolled back.
+    if (priorFailures !== failures) return;
+    try {
+      await storage.write(JSON.stringify(snapshot));
+      saved = snapshot;
+    } catch (error) {
+      failures++;
+      clearTimeout(timer);
+      timer = undefined;
+      store.setState(saved, true);
+      if (failures === 1) {
+        console.warn("[phone settings] Could not save settings", error);
+      }
+      reportSaveFailure(error);
+    }
+  }
 
   function flush() {
     if (timer === undefined) return;
     clearTimeout(timer);
     timer = undefined;
-    const text = JSON.stringify(store.getState());
-    pending = pending
-      .then(() => storage.write(text))
-      .catch((error: unknown) => {
-        if (warnedWrite) return;
-        warnedWrite = true;
-        console.warn("[phone settings] Could not save settings", error);
-      });
+    const snapshot = store.getState();
+    const priorFailures = failures;
+    pending = pending.then(() => save(snapshot, priorFailures));
   }
 
-  const stop = store.subscribe(() => {
+  const stop = store.subscribe((settings) => {
+    if (settings === saved) return;
     clearTimeout(timer);
-    timer = setTimeout(flush, 500);
+    timer = setTimeout(flush, SAVE_DELAY_MS);
   });
   return () => {
     stop();
