@@ -52,7 +52,7 @@ Phase 2 scaffold (written while phase 1 runs):
     apps/mobile/src/data/ring-buckets.ts   useRingBuckets twin: closed buckets cached on bucket close, open ones per tick
     apps/mobile/src/data/module-series.ts  useModuleSeries(host, keys, windowMs, opts): source rule, fallback, head stitch, ladder
 
-Phase 3 scaffold: `apps/mobile/src/hosts/row-model.ts`, the row view model lane a produces and lane b renders (CPU series, memory fraction and label, network up and down series and figures, context lines from `HostVitals`).
+Phase 3 scaffold: `apps/mobile/src/hosts/row-model.ts` (`RowCharts { cpu }`, `ROW_CPU_HEIGHT` 72), what lane a's `useHostSparkline` returns and lane b renders; `packages/core/src/host-readings.ts` (`hostReadings(vitals, live)`, moved from the desktop card model) for the readings both apps show. The row's memory is an `InlineBar` and its network a reading, as on the Mac card.
 
 Phase 4 scaffold: every struct literal of `PairReply::Approved` gains `units: None` (`statglass-session/src/pairing.rs`, `statglass-remote/tests/pairing.rs`, `statglass-proto/tests/handover_skew.rs`, `statglass-mobile/src/pairing/tests.rs`); a `units` seam on the pairing host read at approval time (like `set_handover`, `statglass-remote/src/pairing.rs:134`), None for the headless agent; `sessions/tests/mod.rs` registers the new test module; proto `Query::RecentSamples` / `Answer::RecentSamples`, feature constant, IPC request and reply types, `MobileCall` variant, `PairReply::Approved.units` and `PairedHost.units`, `make bindings`, `PhoneQueries.recentSamples` and the mock stub, the decision entries.
 
@@ -61,6 +61,7 @@ Phase 4 scaffold: every struct literal of `PairReply::Approved` gains `units: No
 ### Phase 1: shared bucket widths, chart fixes and the baseline (MVP)
 
 Scaffold: 68b57603
+Tag: ios-parity-phase-1
 
 Demo: `bun run test -- packages/core/src/chart-buckets` passes; the desktop draws the same buckets as before; the phone CPU cores and thermal heatmaps show 60 columns at every text size; a pinned scrub reading on a module chart stays put while the chart updates; `bun apps/mobile/scripts/chart-bench.ts` prints per-tick baselines.
 Test cases:
@@ -129,6 +130,8 @@ Test cases:
 
 ### Phase 2: the phone series source
 
+Scaffold: 800b8924
+
 Demo: a 15 m CPU module page in the simulator draws 1 Hz after open with a history head before; compact demand shows the history grid.
 Depends on: phase 1
 
@@ -136,7 +139,29 @@ Depends on: phase 1
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | a | L | apps/mobile/src/data/ring-buckets.ts, apps/mobile/src/data/module-series.ts, apps/mobile/src/data/history.ts, apps/mobile/src/module/pages/cpu/index.tsx, apps/mobile/test/data/module-series-regressions.test.tsx | | | opus | pending | | |
 
+#### Lane a brief
+
+- Goal: phone module charts plot the host's live ring at the desktop's point counts for rolling windows up to `RING_SPAN_MS`, with stored history before the ring's first row and stored history for everything else; the CPU page is the first caller.
+- Interface: `useRingBuckets(host, keys, bucketMs, count, { enabled })` in `apps/mobile/src/data/ring-buckets.ts` and `useModuleSeries(host, read, range, width, connected): ModuleSeries` in `apps/mobile/src/data/module-series.ts`, as stubbed in the phase 2 scaffold. `ModuleSeries` is the `useModuleHistory` result with `grid` replaced by the points to draw (`{ values, endMs, bucketMs }`, `endMs` the newest bucket's start, like `historyGrid`) plus `source: "ring" | "history"`.
+- Behavior:
+  - `useRingBuckets` is the desktop's `useRingBuckets` (`src/app/hooks/use-ring.ts:60-103`) over the phone store: re-render once per tick through `useHostLive(host, s => s.rowsVersion)`, closed buckets from `bucketAverages` memoized on the newest bucket index, `rowsEpoch`, the key list, `bucketMs` and `count`; open buckets (`liveBucketCount`) every tick. `enabled: false` reads nothing but keeps hook order.
+  - Source rule (desktop `useHistorySeries` + `useModuleSeries`): ring when `range.rolling`, `windowMs <= RING_SPAN_MS`, and the ring holds raw rows for the grid keys in the window (compact demand fills `held`, not `values`, so `visitWindow` finds nothing); history otherwise. Switching source does not remount the chart.
+  - Ring bucket width: `brushBucketMs(plainBucketMs(windowMs, gridIntervalMs(status), MAX_CHART_POINTS), interval)` (the desktop's ladder: 15 m at 1 s draws 900 points of 1 s, 1 h at 1 s draws 720 of 5 s), count `bucketCount(windowMs, bucketMs)`.
+  - History head: buckets that end before the ring's first row take the history grid's value at the bucket midpoint, as `stitchCardWindow` does (`card-window.ts:29-48`); buckets at or after the first ring row never read history. No interpolation, gaps stay null.
+  - History is always read (stats, gaps, events, notices) at `min(MAX_CHART_POINTS, HISTORY_MAX_POINTS)` points for ring windows and for history windows; replace `historyPointBudget(width)` for module reads only (the host cards keep their own budget until phase 5).
+  - History failing while the source is ring is not the chart's error: `ModuleSeries` keeps the query's `error` for `HistoryNotice`, which the CPU page already renders; the chart still draws ring points.
+  - `apps/mobile/src/module/pages/cpu/index.tsx` uses `useModuleSeries` in place of `useModuleHistory` and passes `grid`, `displayedRange`, gaps and events as today. Chart height stays 160 here (phase 5 sets heights).
+- Entry points: CPU module page open; range change (15 m ↔ 1 h ↔ 7 d, rolling); demand moving between full and compact while the page is open (cellular with live off); ring epoch change (backfill prepended, ring restart); host change (different store); app background and foreground.
+- Invalid inputs: an empty key list returns an empty grid and `source: "history"`; a window over `RING_SPAN_MS` never reads the ring; `bucketMs`/`count` invalid → the `RangeError` from core propagates (callers never pass them).
+- Mutations: source rule ignoring compact demand (cellular draws an empty chart); closed buckets recomputed every tick (bench `bucketAveragesClosed1h` path regresses); history head drawn into buckets after the first ring row; ring source chosen for a 7 d window; history error shown as a chart error while the ring covers the window.
+- Tests (lane writes `apps/mobile/test/data/module-series-regressions.test.tsx` through the module-screen helpers and the mock transport, never `jest.mock` of hooks or core): 15 m CPU page draws 1 s points after ticks (900-slot grid); 1 h draws 5 s buckets; 7 d reads history only; compact demand selects history; buckets before the first ring row show history values and later ones ring values; a failed history read with a live ring still draws the ring and shows the notice; a render-count check that closed buckets are not recomputed on a tick (count `bucketAverages` calls through a wrapper only if the module exposes one; otherwise assert through the bench-equivalent timing is out of scope and say so).
+- Decisions already made: RFC 4.1 and decision 10 (averages, no envelopes); brush snapping stays per app; the 1 Hz overlay is phase 6, not this lane.
+- Out of scope: other module pages and host cards (phase 5); the overlay (phases 4 and 6); chart heights.
+- Done when: `bun run --cwd apps/mobile test -- test/data test/module` passes and `bun run --cwd apps/mobile typecheck` is clean.
+
 ### Phase 3: hosts list follows the range, on both apps
+
+Scaffold: 800b8924
 
 Demo: the phone hosts list has a range control; 5 m and 7 d rows draw; the Mac's Hosts cards follow the dashboard range.
 Depends on: phase 1
@@ -147,7 +172,52 @@ Depends on: phase 1
 | b | M | apps/mobile/src/hosts/host-row.tsx, apps/mobile/src/hosts/row-context.tsx, apps/mobile/test/hosts/host-row-layout.test.tsx | | | codex gpt-6.3-astra | pending | | |
 | c | M | src/app/hooks/use-host-recent-history.ts, src/app/hooks/use-host-recent-history.test.tsx, src/app/routes/dashboard/hosts/_components/host-metric-lane.tsx, src/app/routes/dashboard/hosts/_components/host-metric-lane.test.tsx, src/app/routes/dashboard/hosts/_components/host-card.tsx, src/app/routes/dashboard/hosts/_components/host-cards.tsx, src/app/routes/dashboard/hosts/_components/host-memory-meter.tsx | | | codex gpt-6.3-astra | pending | | |
 
+#### Lane a brief
+
+- Goal: the phone hosts list follows the global chart range, with a range control in its header, and each row's CPU history is drawn on the RFC 4.4 bucket model.
+- Interface: `useHostSparkline(id: HostId, allowed?: boolean): RowCharts` from `apps/mobile/src/data/host-sparkline.ts`, with `RowCharts` and `ROW_CPU_HEIGHT` (72) from the phase 3 scaffold `apps/mobile/src/hosts/row-model.ts`. Lane b renders it; the `memoryBytes` parameter and the memory and network charts go (memory is an `InlineBar` from vitals and network a reading, as on the Mac card). The header uses `RangeControl` (`apps/mobile/src/module/range-control.tsx`) bound to `PhoneSettings.chartWindowMs` through the existing settings hook.
+- Behavior:
+  - Every `SPARKLINE_MS` use moves to the setting: query key and bounds (`hosts.ts` `sparklineKey`), gap bands, the accessible text (`windowLabel(windowMs)`, "CPU history over the last 15 minutes"), and the mock's special case in `packages/core/src/mock/host-history.ts:222-238` (it must answer any window the way it answers 30 minutes now).
+  - Bucket width `max(windowMs / 60, 10 s, summary period)`, aligned to wall-clock multiples like `bucketIndex`; 5 m is 30 buckets of 10 s, 15 m is 60 of 15 s, 7 d is 60 of 2.8 h. History is read at that many columns (`{ columns }`).
+  - Summaries (`held` instants, at least 5 s apart) fold into the open bucket as a running average merged with the open bucket's stored partial value; only the open bucket's summaries are retained (`appendSummary`'s window retention goes).
+  - When a bucket closes, the row refetches its history (a cheap read thanks to the cache), so the closed bucket shows the stored average.
+  - Over 1 h, the row's history read uses `cacheMs: HOUR_MS` (phase 1's `useHostHistory` option) so a row scrolled out and back reuses its reply instead of re-reading a week over SSH; at 1 h and under the default stays.
+  - The CPU plot is `ROW_CPU_HEIGHT` tall with the existing `niceCeiling` y-axis rule.
+- Entry points: first launch (no settings yet: the default window), range change from the hosts header, from a module page and from the host pager (all three write the one setting, and the list must follow without a remount), scroll out and back at 7 d, a host with a slow summary period (period over 10 s), offline host, demo hosts.
+- Invalid inputs: a stored `chartWindowMs` the range control doesn't list still draws (bucket math from the number); a window under 60 × 10 s gives fewer than 60 buckets, never sub-10 s buckets.
+- Mutations: bucket width without the 10 s floor (5 m draws 60 slots of 5 s with holes); summaries retained for the whole window (7 d holds 120,960 entries); history refetch on every summary instead of on bucket close; the hosts list keeping 30 minutes after a module page changes the range; cache over 1 h still dropped on scroll-out.
+- Tests (lane writes `apps/mobile/test/hosts/row-range.test.tsx` and updates `hosts-list.test.tsx` and `packages/core/src/mock/demo-hosts.test.ts`; mock transport and real providers): the header control changes the rows' history request window; a module page range change shows in the list; 5 m requests 30 columns and 7 d 60; summaries average into the open bucket; a bucket close triggers one history read; at 7 d a row unmounted and remounted inside an hour makes no second read.
+- Decisions already made: RFC 4.4; compact demand stays on the list; network is a reading, not a chart, on both apps (D-164: the Mac card is the spec).
+- Out of scope: row layout and the readings grid (lane b); the desktop (lane c); units (phase 7).
+- Done when: `bun run --cwd apps/mobile test -- test/hosts test/data` and `bun run test -- packages/core/src/mock` pass, and both typechecks are clean (the app typecheck may fail only on `host-row.tsx` calling the old `useHostSparkline` signature until lane b lands; say so if it does).
+
+#### Lane b brief
+
+- Goal: the phone host row matches the Mac's host card body: a 72 pt CPU lane, a memory `InlineBar` row, and the card's four readings (Load, Mem pressure, Disk, Network ↓/↑).
+- Interface: renders `RowCharts` from `useHostSparkline(host.id, allowed)` (lane a; scaffold types in `apps/mobile/src/hosts/row-model.ts`) and `hostReadings(vitals, live)` from `@core/host-readings` (scaffold; the desktop card already uses it). Memory comes from `HostVitals.memory_pct` through the phone `InlineBar` (`apps/mobile/src/widgets/inline-bar.tsx`) in the layout the Mac's `HostMemoryMeter` uses (label, value, meter on one row). `row-context.tsx` is the new home for the readings grid component, using the phone `StatList` widget.
+- Behavior: the row keeps one VoiceOver stop (its accessibility label gains the readings, in the order shown); `diskWarning` shows as the Mac card shows it; stale rows dim as today; readings blank (MISSING) when the host isn't live, as `readings(vitals, live)` does; the CPU lane shows the loading plot while `RowCharts.cpu` is loading and keeps its height when data lands; Dynamic Type at accessibility sizes wraps readings into two columns, never truncates a value.
+- Entry points: live host, offline host, host needing pairing, local host (vitals from the local path), demo mode, Dynamic Type sizes, VoiceOver.
+- Invalid inputs: vitals null; `disk_total_bytes` 0; memory pressure of each kind (`level`, `stall`, null).
+- Mutations: readings shown while the host is offline; memory bar fed from the CPU value; VoiceOver label missing the readings; CPU lane height still 36.
+- Tests (lane writes `apps/mobile/test/hosts/host-row-layout.test.tsx` with the mock transport): a live host row shows CPU, memory percent, load "of N cores", pressure, disk free and ↓/↑ rates; an offline row shows MISSING readings; the row's accessibility label reads them; no network chart renders.
+- Out of scope: the bucket model and range (lane a); desktop; units.
+- Done when: `bun run --cwd apps/mobile test -- test/hosts` passes and `bun run --cwd apps/mobile typecheck` is clean once lane a's `useHostSparkline` signature is in (develop against the scaffold types).
+
+#### Lane c brief
+
+- Goal: the Mac's Hosts cards follow the dashboard's chart window instead of a fixed 10 minutes.
+- Interface: `useHostRecentHistory` (`src/app/hooks/use-host-recent-history.ts`) takes the window from `useChartWindow()` (`use-chart-window.ts`); `HostMetricLane` takes `windowMs` (or the `ChartWindow`) as a prop for its ticks and label.
+- Behavior: the query uses `tier: "auto"` and `max_points` from the card's bucket count (60 buckets, as the phone row: `max(window / 60, 10 s)`), refetches when a bucket closes instead of every 10 s, and handles a fixed (`endMs` set) range by not refetching. `HostMetricLane`'s `-10m` tick and "last 10 minutes" text come from the window (`windowLabel`; "Custom" range text for fixed ranges as `chart-range.ts:80` does). Gap bands span the window. `HostMemoryMeter` and `host-cards.tsx` change only as far as the new props need.
+- Entry points: dashboard range change while on Hosts, fixed range, 90 d window, remote and local host cards, a host that goes offline.
+- Invalid inputs: a window over the stored retention returns what the store has; an empty reply draws the empty lane.
+- Mutations: tier still `s10` at 7 d (a 60,480-row read); refetch still every 10 s; label still "last 10 minutes".
+- Tests: update `use-host-recent-history.test.tsx` and `host-metric-lane.test.tsx`: the request follows a changed window (bounds, tier auto, points), a fixed range doesn't refetch, the lane's label and ticks follow the window.
+- Out of scope: any phone file; the card's readings (already shared through `@core/host-readings` in the scaffold).
+- Done when: `bun run test -- src/app/hooks/use-host-recent-history src/app/routes/dashboard/hosts` passes and `bun run typecheck` is clean.
+
 ### Phase 4: 1 Hz overlay on the wire, and units in the pairing reply
+
+Scaffold: 06f22170
 
 Demo: `cargo test -p statglass-proto --test recent_samples_skew` and the facade test return raw ring rows for a requested series; a phone paired with a Mac set to GiB stores GiB.
 Depends on: phase 1
@@ -158,6 +228,51 @@ Depends on: phase 1
 | b | M | crates/statglass-session/src/calls.rs, crates/statglass-session/src/source/queries.rs, crates/statglass-mobile/src/sessions/samples.rs, crates/statglass-mobile/src/sessions/commands.rs, crates/statglass-mobile/src/sessions/tests/samples.rs | | | opus | pending | | |
 | c | S | apps/mobile/src/transport/native-transport.ts, apps/mobile/src/transport/envelope.ts, packages/core/src/mock/recent-samples.ts, packages/core/src/mock/recent-samples.test.ts, packages/core/src/query-keys.ts | | | sonnet | pending | | |
 | d | M | crates/statglass-remote/src/pairing.rs, crates/statglass-mobile/src/pairing.rs, crates/statglass-proto/tests/pairing_units_skew.rs, src-tauri/src/pairing.rs, apps/mobile/src/data/display-units.ts, apps/mobile/src/data/phone-settings.tsx, apps/mobile/src/pairing/flow.ts | | | agy gemini-4-neon | pending | | |
+
+#### Lane a brief
+
+- Goal: a host answers `Query::RecentSamples` from its live ring.
+- Interface: proto types and the feature constant are in the phase 4 scaffold (`crates/statglass-proto/src/query.rs`, `RECENT_SAMPLES_FEATURE`); replace the stub arm in `crates/statglass-remote/src/host_queries.rs`.
+- Behavior: read `self.host().hub().backfill(clamped_since)` (`statglass-engine/src/live.rs:207`, segments of raw rows, `NaN` where a series wasn't sampled); clamp `since_ms` to the ring span (now − `RING_SPAN_MS`); for each requested `SeriesSelector`, find its column in each segment's `layout` and emit runs of `{ start_ms, interval_ms, values }` with `NaN` → `None`, splitting a run where a segment ends; a selector with no column anywhere is absent from the answer. Advertise `RECENT_SAMPLES_FEATURE` in `HostServer::hello` next to the other query features (`host_server.rs:131`). `scope.rs` already allows the query for phone keys (scaffold); check nothing else in scope needs it. Bound the answer under `MAX_WIRE_BYTES` (series count × rows × 5 bytes is small for one module, but cap the selectors at a sane number, 64, answering `Answer::Error { code: Invalid }` above it).
+- Entry points: full-scope and phone-scope sessions; a host without the engine running (empty ring → empty answer, not an error).
+- Invalid inputs: `since_ms` in the future → empty runs; negative or 0 → clamped; unknown selector → absent; too many selectors → `Invalid`.
+- Mutations: `NaN` sent as a value; selector matched by metric only, ignoring labels; feature not advertised.
+- Tests: `crates/statglass-proto/tests/recent_samples_skew.rs` (CBOR round trip of query and answer, an older peer decoding the unknown query as `Query::Unknown`) and a host-queries unit test in `host_queries.rs`'s test module with a ring holding a 1 s and a 2 s segment.
+- Out of scope: the session and facade (lane b), TypeScript.
+- Done when: `cargo test -p statglass-proto -p statglass-remote` passes and `cargo clippy -p statglass-remote -p statglass-proto --all-targets -- -D warnings` is clean. Review: lane.
+
+#### Lane b brief
+
+- Goal: the phone facade's `MobileCall::RecentSamples` asks the connected host and returns `HostSamples`.
+- Interface: scaffold stub `Registry::recent_samples` in `crates/statglass-mobile/src/sessions/samples.rs`; add `recent_samples(&self, query: RecentSamplesQuery) -> Result<RecentSamplesAnswer, RemoteError>` to the session source (`crates/statglass-session/src/source/queries.rs`, next to `network_addresses`), gated in `calls.rs` (already in the scaffold).
+- Behavior: entry running → call → map `WireSampleSeries` to `SampleSeries` one to one; `RemoteError::Unsupported` → `CommandError::RemoteUnsupported { message: "This host does not send recent samples" }`, mirroring `addresses.rs`; other errors map as `network_addresses` does. No retries.
+- Entry points: host not running (the existing `running()?` error), host without the feature, a session that drops mid-call.
+- Mutations: Unsupported mapped to Internal; series reordered or dropped in mapping.
+- Tests: `crates/statglass-mobile/src/sessions/tests/samples.rs` with the existing test host harness (see `tests/history.rs`): feature on returns rows; feature off returns `remote_unsupported`.
+- Out of scope: the host's answer (lane a; use a fake host answer in tests), TypeScript.
+- Done when: `cargo test -p statglass-mobile -p statglass-session` and `make mobile-rust-check` pass. Review: lane.
+
+#### Lane c brief
+
+- Goal: the phone transport and the mock answer `recentSamples`.
+- Interface: `PhoneQueries.recentSamples(request: HostSamplesRequest): Promise<CommandResult<HostSamples>>` (scaffold); `native-transport.ts` and `envelope.ts` already route it (scaffold) — check and keep; implement `createMockRecentSamples` in `packages/core/src/mock/recent-samples.ts` from the mock ring; add a `historyKeys.recentSamples(host, series, sinceMs)` key in `packages/core/src/query-keys.ts` for phase 6.
+- Behavior: the mock answers with the mock ring's rows for the requested series since `since_ms`, in runs per interval change, `null` where the ring has no value, absent for series the ring doesn't hold; a host in the `phone-old-host` scenario (add it) answers `remote_unsupported`.
+- Mutations: mock fills gaps with zeros; mock ignores `since_ms`.
+- Tests: `packages/core/src/mock/recent-samples.test.ts`.
+- Out of scope: Rust; the hook that uses it (phase 6).
+- Done when: `bun run test -- packages/core/src/mock` passes and both typechecks are clean.
+
+#### Lane d brief
+
+- Goal: the Mac sends its network and memory units when it approves a phone, and the phone stores and keeps them.
+- Interface: `UnitsSource` and `PairingHost::set_units` (scaffold, `crates/statglass-remote/src/pairing.rs`); `PairReply::Approved.units` (scaffold, lenient); `PairedHost.units` (scaffold); new `apps/mobile/src/data/display-units.ts` exporting `DisplayUnits` (`SharedUnits`) and `DEFAULT_DISPLAY_UNITS` (decimal bytes, bytes/s) and a `useDisplayUnits()` hook over phone settings.
+- Behavior: `approve` (about `pairing.rs:300-330`) fills `units` from the source at approval time; src-tauri implements `UnitsSource` from the settings owner's `UnitSettings` and calls `set_units` where it calls `set_handover` (`src-tauri/src/pairing.rs:62-64`); the headless agent sets none. The phone facade passes the reply's `units` into `add_paired_host` (replace the scaffold's `None` in `crates/statglass-mobile/src/pairing.rs`). `pairing/flow.ts` writes `result.units` to phone settings when present and leaves stored units when absent. Phone settings gain `units: SharedUnits | null`, read leniently: an invalid stored value is dropped, never thrown (see the plan's error model on `readSettings`).
+- Entry points: pairing a Mac set to GiB; pairing a Linux agent after that (units unchanged); an older Mac (no field); a phone upgraded with no stored units.
+- Invalid inputs: an unknown unit string in the reply (decodes as absent, pairing succeeds); garbage stored units.
+- Mutations: strict decode (pairing fails on an unknown unit); absent units overwrite stored units with defaults; units read at offer time instead of approval.
+- Tests: `crates/statglass-proto/tests/pairing_units_skew.rs` (round trip with units, without, and with an unknown unit value decoding as `None`); a remote pairing test that a GiB source shows up in the reply; a phone test that the flow stores units and keeps them on an absent field.
+- Out of scope: formatting with the units (phase 7).
+- Done when: `cargo test -p statglass-proto -p statglass-remote -p statglass-mobile`, `cargo clippy --workspace --all-targets -- -D warnings`, `bun run --cwd apps/mobile test -- test/pairing` and both typechecks pass. Review: lane.
 
 ### Phase 5: every chart on the series source, desktop geometry
 
@@ -199,5 +314,9 @@ Depends on: phase 3, phase 6
 - 2026-12-12: the gate drops `expo install --check` and `expo-doctor`; both fail on main today because Expo published newer patch versions.
 
 - 2026-12-12 lane 1/c asked to update three existing tests that assert square cells (cpu-page, power-page, heat-ring); added them to its Owns, since the brief changes that behavior.
+
+- 2026-12-12: phase 1 gate green (3,283 Vitest, 708 jest). Phase review: no blockers, three follow-ups, all applied in e6ea52fa: `useHostHistory` trailing arguments became an options object (phase 3 needs `cacheMs`) with a remount test; the minute refresh respects `cacheMs`; `perf-budget.json` mobile baselines keep three significant figures with `regressionPct` 50 (the 0.05 rounding hid up to 20x regressions); the unreachable empty-times guard in `pin()` went. Gate green again (709 jest); tagged ios-parity-phase-1.
+- 2026-12-12: phase 3 contract change. The Mac's host card has no network chart: it shows Network as a "↓ rx ↑ tx" reading beside Load, Mem pressure and Disk. Per D-164 the phone row drops its network sparkbars and memory sparkline for the same readings and an `InlineBar`, so `RowCharts` carries the CPU lane only and the readings move to `@core/host-readings` (second consumer).
+- 2026-12-12: phase 4 scaffold (06f22170) carries D-164 and D-165.
 
 ## Follow-ups
