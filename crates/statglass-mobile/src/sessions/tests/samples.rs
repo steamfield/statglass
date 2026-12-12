@@ -28,12 +28,33 @@ fn request(host: HostId) -> HostSamplesRequest {
     }
 }
 
+/// Introduces the host, offering recent samples when `samples` is set, and checks the
+/// phone agreed to the feature exactly then, so the gate is the host's offer.
 async fn handshake(peer: &mut Dial, host: &MobileHost, samples: bool) {
     let mut features = statglass_proto::local_features();
     if samples {
         features.insert(RECENT_SAMPLES_FEATURE.into());
     }
-    peer.handshake_with_features(host, features).await;
+    let identity = endpoint::record(host).identity();
+    codec::write(
+        &mut peer.peer,
+        &Message::Hello(Box::new(Hello {
+            proto_version: statglass_proto::PROTO_VERSION,
+            min_compatible: statglass_proto::MIN_COMPATIBLE,
+            app_version: "fixture".into(),
+            host: identity,
+            db_instance_uuid: host.id.0,
+            capabilities: Capabilities::default(),
+            features,
+        })),
+    )
+    .await
+    .unwrap();
+    let Message::HelloAck(ack) = peer.read().await else {
+        panic!("expected HelloAck");
+    };
+    assert_eq!(ack.features.contains(RECENT_SAMPLES_FEATURE), samples);
+    assert!(matches!(peer.read().await, Message::Interest(_)));
     assert!(matches!(peer.read().await, Message::Ping { .. }));
 }
 
@@ -177,7 +198,18 @@ async fn a_busy_host_returns_its_typed_error_without_a_retry() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_host_that_is_not_connected_fails_at_once_and_is_never_asked() {
+async fn an_unknown_host_is_refused_by_id() {
+    let known = host(1);
+    let absent = host(2);
+    let fixture = Fixture::start(vec![known]);
+    assert_eq!(
+        fixture.sessions.call(call(&request(absent.id))).await,
+        Err(CommandError::UnknownHost { host: absent.id })
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_disconnected_session_fails_at_once_and_the_host_is_never_asked() {
     let host = host(1);
     let mut fixture = Fixture::start(vec![host.clone()]);
     let mut peer = fixture.next_dial().await;
