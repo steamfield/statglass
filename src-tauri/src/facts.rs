@@ -366,6 +366,8 @@ pub fn register(builder: tauri_specta::Builder<tauri::Wry>) -> tauri_specta::Bui
         .constant("HISTORY_MAX_CORE_SERIES", HISTORY_MAX_CORE_SERIES)
         .constant("HISTORY_MAX_EVENTS", HISTORY_MAX_EVENTS)
         .constant("HISTORY_MAX_ANSWER_BYTES", HISTORY_MAX_ANSWER_BYTES)
+        // Most selectors one recent-samples query may carry (the mock enforces it too).
+        .constant("MAX_SAMPLE_SELECTORS", statglass_proto::MAX_SAMPLE_SELECTORS)
         .constant("HISTORY_PROJECTION", history_projection())
         .constant("SAMPLING_PLANS", sampling_plans())
         // The metrics a custom alert rule may watch, with defaults and ranges.

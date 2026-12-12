@@ -31,8 +31,9 @@ pub use codec::{
     read_frame, write_frame,
 };
 pub use handshake::{
-    ADDRESSES_QUERY_FEATURE, HISTORY_QUERY_FEATURE, HandshakeError, Negotiated, Offer,
-    QUERY_FEATURE, RECENT_SAMPLES_FEATURE, USAGE_HISTORY_FEATURE, local_features, negotiate,
+    ADDRESSES_QUERY_FEATURE, HISTORY_QUERY_FEATURE, HandshakeError, MAX_SAMPLE_SELECTORS,
+    Negotiated, Offer, QUERY_FEATURE, RECENT_SAMPLES_FEATURE, USAGE_HISTORY_FEATURE,
+    local_features, negotiate,
 };
 pub use message::{
     ErrorCode, Hello, HelloAck, HostSummary, LayoutMismatch, LiveFrame, LiveProcesses, LiveTier,
