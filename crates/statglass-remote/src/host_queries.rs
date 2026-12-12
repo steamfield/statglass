@@ -1,15 +1,22 @@
-//! Answers to remote queries (D-117) from the host this process samples: per-app use from
-//! its usage ring and its space report service. A scan belongs to the session that
-//! started it: only that session cancels or clears it, and it is cancelled and its report
-//! dropped when that session ends. A remote scan never enters privacy-protected
+//! Answers remote queries from the sampled host's live ring, history and services.
+//! Only the session that started a space scan can cancel or clear it. Ending the session
+//! stops the scan and drops its report. A remote scan never enters privacy-protected
 //! locations, so a remote user cannot read through this app's macOS privacy grants.
 use crate::host_server::{HostServer, ServedHost};
 use statglass_engine::disk_space::{SpaceError, SpaceService};
-use statglass_proto::{Answer, ErrorCode, Query};
-use statglass_schema::JS_SAFE_INT_MAX;
+use statglass_engine::{BackfillSegment, LiveHub, RING_SPAN_MS, wall_ms};
+use statglass_proto::{
+    Answer, ErrorCode, Query, RecentSamplesAnswer, RecentSamplesQuery, WireSampleRun,
+    WireSampleSeries,
+};
 use statglass_schema::disk_space::SpaceVolume;
 use statglass_schema::lock::LockExt;
+use statglass_schema::{JS_SAFE_INT_MAX, SeriesSelector};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+
+// The answering task checks the encoded reply against MAX_WIRE_BYTES after selectors expand.
+const MAX_SAMPLE_SELECTORS: usize = 64;
 
 /// The host's space report service, and which session started its scan.
 pub struct SpaceAccess {
@@ -103,11 +110,7 @@ impl<H: ServedHost> HostServer<H> {
                 crate::history_query::answer(self, query)
             }),
             Query::NetworkAddresses => Answer::NetworkAddresses(self.host().network_addresses()),
-            // Phase 4 lane a answers this from the host's live ring.
-            Query::RecentSamples(_) => Answer::Error {
-                code: ErrorCode::Unsupported,
-                message: "This host does not send recent samples".into(),
-            },
+            Query::RecentSamples(query) => recent_samples(self.host().hub(), query, wall_ms()),
             Query::UsageByApp {
                 from_ms,
                 to_ms,
@@ -176,6 +179,58 @@ impl<H: ServedHost> HostServer<H> {
     }
 }
 
+fn recent_samples(hub: &LiveHub, query: RecentSamplesQuery, now: i64) -> Answer {
+    let count = query.series.len();
+    if count > MAX_SAMPLE_SELECTORS {
+        return invalid(&format!(
+            "Requested {count} recent sample selectors. Select at most {MAX_SAMPLE_SELECTORS}."
+        ));
+    }
+    if query.since_ms > now || query.series.is_empty() {
+        return Answer::RecentSamples(RecentSamplesAnswer { series: vec![] });
+    }
+    let since_ms = query.since_ms.max(now - RING_SPAN_MS);
+    let segments = hub.backfill(since_ms);
+    let series = sample_series(&segments, &query.series);
+    Answer::RecentSamples(RecentSamplesAnswer { series })
+}
+
+fn sample_series(
+    segments: &[BackfillSegment],
+    selectors: &[SeriesSelector],
+) -> Vec<WireSampleSeries> {
+    // A selector can match several keys. Keep each key once, under its first selector.
+    let mut by_key = BTreeMap::new();
+    for segment in segments {
+        for (column, key) in segment.layout.series.iter().enumerate() {
+            let Some(order) = selectors.iter().position(|selector| selector.matches(key)) else {
+                continue;
+            };
+            let runs = by_key.entry((order, key)).or_insert_with(Vec::new);
+            runs.push(sample_run(segment, column));
+        }
+    }
+    by_key
+        .into_iter()
+        .map(|((_, key), runs)| WireSampleSeries {
+            key: key.clone(),
+            runs,
+        })
+        .collect()
+}
+
+fn sample_run(segment: &BackfillSegment, column: usize) -> WireSampleRun {
+    WireSampleRun {
+        start_ms: segment.start_ms,
+        interval_ms: i64::from(segment.interval_ms),
+        values: segment
+            .rows
+            .iter()
+            .map(|row| row.get(column).copied().filter(|value| value.is_finite()))
+            .collect(),
+    }
+}
+
 fn invalid(message: &str) -> Answer {
     Answer::Error {
         code: ErrorCode::InvalidArgument,
@@ -217,14 +272,14 @@ fn usage_error(error: statglass_engine::HistoryStoreError) -> Answer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ServerProvider;
-    use statglass_engine::{HistoryStore, HistoryStoreError, LiveHub};
-    use statglass_proto::{HostAlertRules, RuleEntry};
+    use crate::{DeviceTag, ServerProvider, SessionScope, codec, encode_preface, serve_connection};
+    use statglass_engine::{BusMsg, FrameLayout, HistoryStore, HistoryStoreError, LiveFrame};
+    use statglass_proto::{HelloAck, HostAlertRules, Message, RECENT_SAMPLES_FEATURE, RuleEntry};
     use statglass_schema::{
-        AlertRule, Capabilities, Cmp, Condition, HostRecord, Labels, MetricId, OsKind,
-        SeriesSelector,
+        AlertRule, Capabilities, Cmp, Condition, HostRecord, Labels, MetricId, OsKind, SeriesKey,
     };
     use statglass_store::{StoreError, rusqlite};
+    use tokio::io::AsyncWriteExt;
     use uuid::Uuid;
 
     #[derive(Default)]
@@ -244,6 +299,229 @@ mod tests {
         }
 
         fn set_remote_interest(&self, _: u64, _: statglass_proto::RemoteInterest) {}
+    }
+
+    fn sample_host() -> HostServer<DefaultHost> {
+        HostServer::new(
+            Arc::new(DefaultHost::default()),
+            Arc::new(HistoryStore::unavailable()),
+        )
+    }
+
+    fn samples(since_ms: i64, keys: &[&str]) -> Query {
+        let series = keys
+            .iter()
+            .map(|name| {
+                let SeriesKey { metric, labels } = SeriesKey::parse(name).unwrap();
+                SeriesSelector { metric, labels }
+            })
+            .collect();
+        Query::RecentSamples(RecentSamplesQuery { series, since_ms })
+    }
+
+    fn publish(
+        hub: &LiveHub,
+        layout: &Arc<FrameLayout>,
+        ts_ms: i64,
+        interval_ms: u32,
+        values: &[f32],
+    ) {
+        hub.publish(BusMsg::Frame(Arc::new(LiveFrame {
+            ts_ms,
+            interval_ms,
+            layout: layout.clone(),
+            timeline: 0,
+            values: values.into(),
+            held: values.into(),
+            holds: vec![2_500; values.len()].into(),
+        })));
+    }
+
+    fn run(start_ms: i64, interval_ms: i64, values: &[Option<f32>]) -> WireSampleRun {
+        WireSampleRun {
+            start_ms,
+            interval_ms,
+            values: values.to_vec(),
+        }
+    }
+
+    #[test]
+    fn recent_samples_follow_labels_across_layouts_and_preserve_gaps_and_ticks() {
+        let server = sample_host();
+        let hub = server.live();
+        let start = wall_ms() - 20_000;
+        let first = SeriesKey::parse("cpu.load{core=P1}").unwrap();
+        let second = SeriesKey::parse("cpu.load{core=P2}").unwrap();
+        let fast = Arc::new(FrameLayout {
+            layout_no: 1,
+            series: [first.clone(), second.clone()].into(),
+        });
+        let slow = Arc::new(FrameLayout {
+            layout_no: 2,
+            series: [second.clone(), first].into(),
+        });
+        publish(&hub, &fast, start - 1_000, 1_000, &[90.0, 10.0]);
+        publish(&hub, &fast, start, 1_000, &[91.0, 0.0]);
+        publish(&hub, &fast, start + 1_000, 1_000, &[92.0, f32::NAN]);
+        publish(&hub, &slow, start + 3_000, 2_000, &[13.0, 93.0]);
+        publish(&hub, &slow, start + 5_000, 2_000, &[14.0, 94.0]);
+        publish(&hub, &slow, start + 15_000, 2_000, &[15.0, 95.0]);
+
+        let query = samples(
+            start,
+            &["cpu.load{core=P2}", "cpu.load{core=P3}", "unknown.metric"],
+        );
+        let runs = vec![
+            run(start, 1_000, &[Some(0.0), None]),
+            run(start + 3_000, 2_000, &[Some(13.0), Some(14.0)]),
+            run(start + 15_000, 2_000, &[Some(15.0)]),
+        ];
+        assert_eq!(
+            server.answer(1, query),
+            Answer::RecentSamples(RecentSamplesAnswer {
+                series: vec![WireSampleSeries { key: second, runs }],
+            })
+        );
+    }
+
+    #[test]
+    fn recent_samples_clamp_stale_rows_and_accept_empty_and_future_windows() {
+        let server = sample_host();
+        let empty = Answer::RecentSamples(RecentSamplesAnswer { series: vec![] });
+        let query = |since| samples(since, &["cpu.total"]);
+        assert_eq!(server.answer(1, query(0)), empty);
+
+        let key = SeriesKey::parse("cpu.total").unwrap();
+        let layout = Arc::new(FrameLayout {
+            layout_no: 1,
+            series: [key.clone()].into(),
+        });
+        let now = wall_ms();
+        let cutoff = now - RING_SPAN_MS;
+        let start_ms = now - 10_000;
+        let hub = server.live();
+        publish(&hub, &layout, cutoff - 1_000, 1_000, &[1.0]);
+        publish(&hub, &layout, start_ms, 1_000, &[2.0]);
+        let expected = Answer::RecentSamples(RecentSamplesAnswer {
+            series: vec![WireSampleSeries {
+                key,
+                runs: vec![run(start_ms, 1_000, &[Some(2.0)])],
+            }],
+        });
+        for since in [i64::MIN, 0] {
+            assert_eq!(server.answer(1, query(since)), expected);
+        }
+        assert_eq!(server.answer(1, samples(0, &[])), empty);
+        // A clock step can leave a frame ahead of the host's current wall time.
+        let future = now + 600_000;
+        publish(&hub, &layout, future, 1_000, &[3.0]);
+        assert_eq!(server.answer(1, query(future)), empty);
+    }
+
+    #[test]
+    fn recent_samples_accept_64_selectors_and_refuse_65_even_on_an_empty_ring() {
+        let server = sample_host();
+        assert_eq!(
+            server.answer(1, samples(0, &["cpu.total"; 64])),
+            Answer::RecentSamples(RecentSamplesAnswer { series: vec![] })
+        );
+        assert_eq!(
+            server.answer(1, samples(0, &["cpu.total"; 65])),
+            Answer::Error {
+                code: ErrorCode::InvalidArgument,
+                message: "Requested 65 recent sample selectors. Select at most 64.".into(),
+            }
+        );
+    }
+
+    async fn sample_reply(
+        server: Arc<HostServer<DefaultHost>>,
+        scope: SessionScope,
+        query: Query,
+    ) -> Answer {
+        let (mut client, peer) = tokio::io::duplex(4096);
+        let serving = tokio::spawn(serve_connection(peer, server));
+        let Message::Hello(hello) = codec::read(&mut client).await.unwrap() else {
+            panic!("expected a host hello");
+        };
+        assert!(hello.features.contains(RECENT_SAMPLES_FEATURE));
+        client.write_all(&encode_preface(&scope)).await.unwrap();
+        let ack = HelloAck {
+            proto_version: hello.proto_version,
+            features: hello.features,
+        };
+        codec::write(&mut client, &Message::HelloAck(ack))
+            .await
+            .unwrap();
+        codec::write(&mut client, &Message::Request { id: 7, query })
+            .await
+            .unwrap();
+        let answer = tokio::time::timeout(crate::test_support::WAIT, async {
+            loop {
+                match codec::read(&mut client).await.unwrap() {
+                    Message::SourceStatus(_) | Message::HostSummary(_) => {}
+                    Message::Reply { id: 7, answer } => break answer,
+                    other => panic!("unexpected message: {other:?}"),
+                }
+            }
+        })
+        .await
+        .unwrap();
+        drop(client);
+        assert!(serving.await.unwrap().is_err());
+        answer
+    }
+
+    #[tokio::test]
+    async fn recent_samples_are_advertised_and_served_to_full_and_phone_sessions() {
+        let server = Arc::new(sample_host());
+        let start_ms = wall_ms() - 1_000;
+        let first = SeriesKey::parse("cpu.load{core=P1}").unwrap();
+        let second = SeriesKey::parse("cpu.load{core=P2}").unwrap();
+        let layout = Arc::new(FrameLayout {
+            layout_no: 1,
+            series: [first.clone(), second.clone()].into(),
+        });
+        publish(&server.live(), &layout, start_ms, 1_000, &[7.0, 8.0]);
+        let series = |key, value| WireSampleSeries {
+            key,
+            runs: vec![run(start_ms, 1_000, &[Some(value)])],
+        };
+        let expected = Answer::RecentSamples(RecentSamplesAnswer {
+            series: vec![series(second, 8.0), series(first, 7.0)],
+        });
+        let phone = SessionScope::Restricted {
+            device: DeviceTag::parse("7F3A2C").unwrap(),
+        };
+        for scope in [SessionScope::Full, phone] {
+            let query = samples(0, &["cpu.load{core=P2}", "cpu.load"]);
+            assert_eq!(sample_reply(server.clone(), scope, query).await, expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn oversized_recent_samples_return_a_bounded_error_instead_of_partial_runs() {
+        let server = Arc::new(sample_host());
+        let hub = server.live();
+        let layout = Arc::new(FrameLayout {
+            layout_no: 1,
+            series: (0..64)
+                .map(|i| SeriesKey::parse(&format!("cpu.load{{core={i}}}")).unwrap())
+                .collect(),
+        });
+        // A CBOR float that needs all five bytes puts 64 full-rate series over 1 MiB.
+        let start = wall_ms() - 3_500_000;
+        for i in 0..3_500 {
+            publish(&hub, &layout, start + i * 1_000, 1_000, &[42.123; 64]);
+        }
+        let query = samples(0, &["cpu.load"]);
+        assert_eq!(
+            sample_reply(server, SessionScope::Full, query).await,
+            Answer::Error {
+                code: ErrorCode::Internal,
+                message: "The answer exceeds the transport limit".into(),
+            }
+        );
     }
 
     #[derive(Default)]
