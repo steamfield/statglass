@@ -3,7 +3,7 @@ import { clamp01 } from "@core/chart-math";
 import { chartRange, chartRangeLabel } from "@core/chart-range";
 import { cssPercent, formatPercent, MISSING } from "@core/format";
 import type { ChartWindow } from "@core/generated/types";
-import { windowLabel, windowWords } from "@core/live-window";
+import { liveWindowTicks, windowWords } from "@core/live-window";
 import { floorTo } from "@core/time-grid";
 import { memo, useEffect, useId, useMemo, useState } from "react";
 import { useHost } from "~/stores/host-store";
@@ -30,7 +30,7 @@ function axis(window: ChartWindow) {
   }
   return {
     span: `last ${windowWords(windowMs)}`,
-    ticks: [`−${label}`, `−${windowLabel(windowMs / 2)}`, "now"],
+    ticks: liveWindowTicks(windowMs),
     windowMs,
   };
 }
