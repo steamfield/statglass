@@ -225,7 +225,7 @@ Depends on: phase 1
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | a | M | crates/statglass-remote/src/host_queries.rs, crates/statglass-remote/src/scope.rs, crates/statglass-remote/src/host_server.rs, crates/statglass-proto/tests/recent_samples_skew.rs | | | codex gpt-6.3-astra | merged | foreman/parity-4a | |
-| b | M | crates/statglass-session/src/calls.rs, crates/statglass-session/src/source/queries.rs, crates/statglass-mobile/src/sessions/samples.rs, crates/statglass-mobile/src/sessions/commands.rs, crates/statglass-mobile/src/sessions/tests/samples.rs | | | opus | running | deliver/ios-parity-4b | |
+| b | M | crates/statglass-session/src/calls.rs, crates/statglass-session/src/source/queries.rs, crates/statglass-mobile/src/sessions/samples.rs, crates/statglass-mobile/src/sessions/commands.rs, crates/statglass-mobile/src/sessions/tests/samples.rs | | | opus | merged | deliver/ios-parity-4b | |
 | c | S | apps/mobile/src/transport/native-transport.ts, apps/mobile/src/transport/envelope.ts, packages/core/src/mock/recent-samples.ts, packages/core/src/mock/recent-samples.test.ts, packages/core/src/query-keys.ts | | | sonnet | merged | deliver/ios-parity-4c | |
 | d | M | crates/statglass-remote/src/pairing.rs, crates/statglass-mobile/src/pairing.rs, crates/statglass-proto/tests/pairing_units_skew.rs, src-tauri/src/pairing.rs, apps/mobile/src/data/display-units.ts, apps/mobile/src/data/phone-settings.tsx, apps/mobile/src/pairing/flow.ts | | | agy gemini-4-neon | running | foreman/parity-4d | |
 
