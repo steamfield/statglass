@@ -99,8 +99,9 @@ test("a live demo row shows the disk warning, meter and readings in VoiceOver or
   expect(screen.getByTestId("meter-fill", hidden)).toHaveStyle({
     width: "42%",
   });
+  // The memory label and value sit above a bar that spans the row.
   expect(screen.getByTestId("inline-bar-layout")).toHaveStyle({
-    flexDirection: "row",
+    flexDirection: "column",
   });
   expect(chart).toHaveStyle({ height: 72 });
   expect(

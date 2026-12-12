@@ -94,7 +94,6 @@ export function RowContext({
         label="Memory"
         value={readings.memory}
         fraction={readings.fraction}
-        layout="row"
         accent="mem"
       />
       <ReadingsGrid items={readings.vitals} />
