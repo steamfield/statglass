@@ -1,7 +1,11 @@
 /** Combines the row's compact summary and vitals for the visible and spoken readings. */
 import { formatPercent } from "@core/format";
 import type { HostVitals } from "@core/generated/types";
-import { type HostReading, hostReadings } from "@core/host-readings";
+import {
+  type HostReading,
+  type HostReadingUnits,
+  hostReadings,
+} from "@core/host-readings";
 import { useWindowDimensions, View } from "react-native";
 import { Text } from "@/ui/text";
 import { InlineBar } from "@/widgets/inline-bar";
@@ -41,12 +45,16 @@ function currentVitals(
   };
 }
 
-/** Formats both lanes and the grid from the same live observations. */
+/**
+ * Formats both lanes and the grid from the same live observations, with disk and
+ * network in the paired Mac's units.
+ */
 export function rowReadings(
   vitals: HostVitals | null,
   latest: Summary | undefined,
   memoryKnown: boolean,
-  live: boolean
+  live: boolean,
+  units: HostReadingUnits
 ) {
   const current = currentVitals(vitals, latest, memoryKnown);
   const memory = live ? current?.memory_pct : null;
@@ -54,7 +62,7 @@ export function rowReadings(
     cpu: formatPercent(live ? current?.cpu_pct : null),
     memory: formatPercent(memory),
     fraction: memory == null ? null : memory / 100,
-    ...hostReadings(current, live),
+    ...hostReadings(current, live, units),
   };
 }
 

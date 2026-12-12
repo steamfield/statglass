@@ -12,6 +12,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { StatusWarning } from "@/connection/status-warning";
+import { useDisplayUnits } from "@/data/display-units";
 import { useHostSparkline } from "@/data/host-sparkline";
 import {
   useClearOfflineHostReadings,
@@ -46,6 +47,7 @@ function useRow(host: HostRecord, needsPairing: boolean) {
     !needsPairing && (host.is_local || remote?.state === "connected");
   const charts = useHostSparkline(host.id, !needsPairing);
   const vitals = useHostVitals(host.id, connected);
+  const units = useDisplayUnits();
   useClearOfflineHostReadings(host.id, connected);
   const stale = connected && charts.stale;
   const connection = rowConnection(
@@ -60,7 +62,8 @@ function useRow(host: HostRecord, needsPairing: boolean) {
     vitals.data ?? null,
     charts.latest,
     host.info.mem_total_bytes > 0,
-    connected
+    connected,
+    units
   );
   const errors = [
     !needsPairing && !host.is_local && status.isError

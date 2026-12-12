@@ -1,11 +1,16 @@
-import { formatDateTime, formatPercent, MISSING } from "@core/format";
+import {
+  displayUnits,
+  formatDateTime,
+  formatPercent,
+  MISSING,
+} from "@core/format";
 import type {
   HostRecord,
   HostVitals,
   RemoteHostRecord,
   RrJob,
 } from "@core/generated/types";
-import { hostReadings } from "@core/host-readings";
+import { type HostReadingUnits, hostReadings } from "@core/host-readings";
 import { remoteConnectionView } from "@core/remote-connection";
 import {
   agentVersionState,
@@ -308,10 +313,18 @@ function rrBand(
   };
 }
 
+/** The Units defaults, for callers that show no readings (alerts, host settings). */
+const DEFAULT_READING_UNITS: HostReadingUnits = displayUnits(null);
+
+/**
+ * A remote host's card. `units` is the Units setting (`useUnits()`) the disk and
+ * network readings format in.
+ */
 export function remoteHostCardModel(
   remote: RemoteHostRecord,
   host?: HostRecord,
-  hosts: readonly HostRecord[] = []
+  hosts: readonly HostRecord[] = [],
+  units: HostReadingUnits = DEFAULT_READING_UNITS
 ): HostCardModel {
   const state = connection(remote);
   return {
@@ -335,17 +348,22 @@ export function remoteHostCardModel(
     memoryFraction: percentFraction(
       state.isLive ? remote.status.vitals.memory_pct : null
     ),
-    ...hostReadings(remote.status.vitals, state.isLive),
+    ...hostReadings(remote.status.vitals, state.isLive, units),
   };
 }
 
+/**
+ * This Mac's card. `units` is the Units setting (`useUnits()`) the disk and network
+ * readings format in.
+ */
 export function localHostCardModel(
   host: HostRecord,
   vitals: HostVitals | null,
   version: string,
   target: string | null,
   job: RrJob | null = null,
-  hosts: readonly HostRecord[] = []
+  hosts: readonly HostRecord[] = [],
+  units: HostReadingUnits = DEFAULT_READING_UNITS
 ): HostCardModel {
   return {
     id: host.id,
@@ -364,6 +382,6 @@ export function localHostCardModel(
     cpu: MISSING,
     memory: formatPercent(vitals?.memory_pct),
     memoryFraction: percentFraction(vitals?.memory_pct),
-    ...hostReadings(vitals, true),
+    ...hostReadings(vitals, true, units),
   };
 }

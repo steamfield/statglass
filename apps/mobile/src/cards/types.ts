@@ -3,6 +3,7 @@
  * a core live selection (and a prepared stream where it draws one) plus the
  * chrome every card shares, and renders it.
  */
+import type { ByteUnits, RateUnits } from "@core/format";
 import type { PowerSource } from "@core/generated/types";
 import type {
   BatterySelection,
@@ -60,6 +61,8 @@ export interface MemoryCardProps extends CardChrome {
   memory: MemorySelection;
   /** Installed capacity from the host record. */
   totalBytes: number | null;
+  /** Memory unit for the used figure; GB when absent (the welcome example). */
+  bytes?: ByteUnits;
 }
 
 export interface GpuCardProps extends CardChrome {
@@ -76,6 +79,8 @@ export interface PowerCardProps extends CardChrome {
   awaiting?: boolean;
   /** The 14 pt system-power trace of the compact card. Null draws no trace. */
   stream?: StreamAreaData | null;
+  /** The battery's read-failure notice, shown by its meter rather than under the card. */
+  batteryNotice?: string | undefined;
 }
 
 /** What the host answered about its addresses, as the Network card needs it. */
@@ -90,6 +95,8 @@ export interface NetworkCardProps extends CardChrome {
   bars: MirrorBarsData | null;
   /** Read only for the expanded card; absent when the host gave none. */
   addresses?: CardAddresses;
+  /** Network unit for the rates; MB/s when absent (the welcome example). */
+  rate?: RateUnits;
 }
 
 export interface BatteryCardProps extends CardChrome {

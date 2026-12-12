@@ -9,6 +9,7 @@ import { useNavigate } from "react-router";
 import { QueryNotice } from "~/components/query-notice";
 import { useHostRecentHistory } from "~/hooks/use-host-recent-history";
 import { useRemoteHosts } from "~/hooks/use-remote-hosts";
+import { useUnits } from "~/hooks/use-units";
 import { HostClockContext } from "~/lib/host-clock";
 import { useHostSelection } from "~/lib/host-selection";
 import { useTransport } from "~/lib/transport-context";
@@ -35,6 +36,7 @@ export const RemoteHostCard = memo(function RemoteHostCard({
   ).data;
   const selection = useHostSelection();
   const navigate = useNavigate();
+  const units = useUnits();
   const [editing, setEditing] = useState(false);
   const { history, query, window } = useHostRecentHistory(
     id,
@@ -48,7 +50,7 @@ export const RemoteHostCard = memo(function RemoteHostCard({
   }, [select, navigate]);
   const openSettings = useCallback(() => setEditing(true), []);
   if (!remote || !window) return null;
-  const model = remoteHostCardModel(remote, host, selection?.hosts);
+  const model = remoteHostCardModel(remote, host, selection?.hosts, units);
   return (
     <>
       <div className="flex h-full flex-col gap-2">
@@ -92,6 +94,7 @@ function LocalCardData({
   const transport = useTransport();
   const selection = useHostSelection();
   const navigate = useNavigate();
+  const units = useUnits();
   const vitals = useQuery({
     queryKey: hostKeys.vitals(host.id),
     queryFn: () => unwrap(transport.hostVitals(host.id)),
@@ -123,9 +126,10 @@ function LocalCardData({
         version,
         target,
         rr.data ?? null,
-        selection?.hosts
+        selection?.hosts,
+        units
       ),
-    [host, vitals.data, target, rr.data, selection?.hosts]
+    [host, vitals.data, target, rr.data, selection?.hosts, units]
   );
   if (!window) return null;
   return (

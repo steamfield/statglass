@@ -32,6 +32,7 @@ import type {
   NetworkCardProps,
 } from "@/cards/types";
 import { useHostAddresses } from "@/data/addresses";
+import { useDisplayUnits } from "@/data/display-units";
 import { useHostLive } from "@/data/live";
 import { useCompactStream, useNetworkBars } from "@/data/live-stream";
 import { historyNoticeFor, useReadNotice } from "./card-notices";
@@ -83,6 +84,7 @@ function Memory({
   ...chrome
 }: LiveProps & { totalBytes: number | null; macOs: boolean }) {
   const reading = useHostLive(host, selectMemory, shallow);
+  const { bytes } = useDisplayUnits();
   const awaiting = useHostLive(host, selectAwaiting);
   // Until the layout arrives, an expanded Mac card keeps the shape it will
   // have (pressure and composition rows, as dashes) so data doesn't resize it.
@@ -94,9 +96,14 @@ function Memory({
     ...chrome,
     notice: useReadNotice(host, "mem.used"),
     card: "memory",
-    content: memoryCard(memory, { totalBytes, compact: chrome.compact }),
+    content: memoryCard(memory, {
+      bytes,
+      totalBytes,
+      compact: chrome.compact,
+    }),
     memory,
     totalBytes,
+    bytes,
   };
   return <MemoryCard {...props} />;
 }
@@ -140,13 +147,17 @@ const NetworkPresentation = memo(function NetworkPresentation(
   const presentation: ModuleCardProps = {
     ...props,
     card: "network",
-    content: networkCard(props.network, { chartLabel: props.bars?.ariaLabel }),
+    content: networkCard(props.network, {
+      ...(props.rate !== undefined && { rate: props.rate }),
+      chartLabel: props.bars?.ariaLabel,
+    }),
   };
   return <NetworkCard {...props} {...presentation} />;
 });
 
 function Network({ host, ...chrome }: LiveProps) {
   const network = useHostLive(host, selectNetwork, shallow);
+  const { rate } = useDisplayUnits();
   const bars = useNetworkBars(host, chrome.compact);
   // Only the expanded card shows address lines, and a host that isn't live
   // gets its connection state rather than a failed addresses read.
@@ -158,6 +169,7 @@ function Network({ host, ...chrome }: LiveProps) {
       {...chrome}
       bars={bars}
       network={network}
+      rate={rate}
       addresses={addresses}
       notice={notice}
       historyNotice={historyNoticeFor(bars.historyFailure)}
