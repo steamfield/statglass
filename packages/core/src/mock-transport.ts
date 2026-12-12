@@ -71,6 +71,7 @@ import { withFailures } from "./mock/failures";
 import { scenarioFlags } from "./mock/fixtures";
 import { createMockHandover } from "./mock/handover";
 import { createMockHostHistory } from "./mock/host-history";
+import { mockListeners } from "./mock/listeners";
 import { phoneSparklineFixture, seedPhoneErrors } from "./mock/phone-errors";
 
 export type {
@@ -126,10 +127,8 @@ export function createMockTransport(
     createMockTransport
   );
   const [scenarios, now] = [options.scenarios ?? [], options.now ?? Date.now];
-  const { onApprove, onRevoke, ...handover } = createMockHandover(
-    commands,
-    now
-  );
+  const pairing = createMockHandover(commands, now);
+  const { onApprove, onRevoke, ...handover } = pairing;
   const docker = createMockDocker(scenarios, now, (next) =>
     settings.setDocker(next)
   );
@@ -205,6 +204,7 @@ export function createMockTransport(
     ...store.methods,
     ...ring.methods,
     ...docker.methods,
+    ...mockListeners(now, flags.appstore, docker.methods.dockerSnapshot),
     ...createMockDiskSpace(scenarios, now, remote.remotes, options.spaceScan),
     ...mockVisibility(power, stream, emitters),
     ...mockEventSubscriptions(emitters),

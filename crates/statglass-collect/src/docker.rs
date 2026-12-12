@@ -2,6 +2,9 @@
 //! The transport rejects every method/path outside the monitoring allowlist and
 //! limits bytes before Bollard decodes them. Long streams rotate at 8 MiB; callers
 //! must publish the resulting interruption as uncertain coverage.
+mod bindings;
+mod running;
+pub use bindings::PublishedPort;
 use bollard::query_parameters::{
     EventsOptions, InspectContainerOptions, ListContainersOptions, LogsOptions, StatsOptions,
 };
@@ -9,10 +12,9 @@ use bollard::{API_DEFAULT_VERSION, BollardRequest, Docker};
 use futures_util::{Stream, StreamExt};
 use statglass_schema::docker::*;
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::BTreeMap,
     path::{Path, PathBuf},
     pin::Pin,
-    sync::Arc,
     task::{Context, Poll},
     time::Duration,
 };
@@ -215,38 +217,6 @@ impl DockerAdapter {
         self.engine.capacity_bytes = info.mem_total.filter(|v| *v > 0).map(|v| v as f64);
         self.engine.capacity_observed_ms = Some(now_ms());
         Ok(())
-    }
-    /// Idle probe: one bounded list request, no inspection or stats.
-    pub async fn has_running_containers(&self) -> Result<bool, DockerError> {
-        let list = finite(self.client.list_containers(Some(ListContainersOptions {
-            all: false,
-            limit: Some(1),
-            filters: Some(std::collections::HashMap::from([(
-                "status".into(),
-                vec!["running".into()],
-            )])),
-            ..Default::default()
-        })))
-        .await?;
-        Ok(!list.is_empty())
-    }
-    /// Running containers' names by full id (cgroup labels, D-116), one list request.
-    pub async fn running_names(&self) -> Result<HashMap<String, Arc<str>>, DockerError> {
-        let _permit = self.permits.try_acquire().map_err(|_| DockerError::Busy)?;
-        let list = finite(self.client.list_containers(Some(ListContainersOptions {
-            all: false,
-            limit: Some(4096),
-            ..Default::default()
-        })))
-        .await?;
-        Ok(list
-            .into_iter()
-            .filter_map(|c| {
-                let id = c.id.filter(|id| valid_id(id))?;
-                let name = bounded(c.names?.into_iter().next()?.trim_start_matches('/'), 512);
-                (!name.is_empty()).then(|| (id, Arc::from(name)))
-            })
-            .collect())
     }
     pub async fn inventory(&self) -> Result<(Vec<DockerContainer>, bool), DockerError> {
         let _permit = self.permits.try_acquire().map_err(|_| DockerError::Busy)?;

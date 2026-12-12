@@ -67,6 +67,8 @@ import type {
   HostSamplesRequest,
   HostsChanged,
   HostVitals,
+  ListenerAction,
+  ListenerSnapshot,
   LiveMsg,
   Millis,
   NavigateRequested,
@@ -415,6 +417,20 @@ export interface Transport {
     kind: SignalKind
   ): Promise<ProcessSignalResult>;
   /** What this build can do (D-065); fixed for the app run. */
+  readListeners(
+    host: HostId,
+    port: number | null
+  ): Promise<CommandResult<ListenerSnapshot>>;
+  releaseListeners(
+    host: HostId,
+    snapshot: number
+  ): Promise<CommandResult<null>>;
+  listenerAction(
+    host: HostId,
+    snapshot: number,
+    row: number,
+    action: ListenerAction
+  ): Promise<CommandResult<string>>;
   getEdition(): Promise<Edition>;
   /** The `~/.local/bin/statglass` link and whether it points at this app's CLI. */
   cliLinkStatus(): Promise<CommandResult<CliLinkStatus>>;

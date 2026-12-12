@@ -145,6 +145,12 @@ impl Context {
         }
     }
 
+    pub fn verifies(&self, listing: &Listing) -> bool {
+        listing
+            .identity
+            .is_some_and(|id| id.inode == self.expected && id.inode != 0)
+    }
+
     pub fn classify(
         &self,
         index: &Mutex<Index>,
@@ -152,10 +158,7 @@ impl Context {
         listing: &Listing,
         dirs: &[(Box<str>, u64)],
     ) -> Vec<Self> {
-        let Some(identity) = listing
-            .identity
-            .filter(|id| id.inode == self.expected && id.inode != 0)
-        else {
+        let Some(identity) = listing.identity.filter(|_| self.verifies(listing)) else {
             index.lock_ok().missing(self);
             return dirs
                 .iter()

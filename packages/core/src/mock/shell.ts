@@ -73,6 +73,7 @@ export class MockShell {
   readonly getEdition: MockTransport["getEdition"] = async () => {
     this.commands.record("get_edition");
     return {
+      listeners: !this.ring.flags.appstore,
       process_signal: !this.ring.flags.appstore,
       disk_space: !this.ring.flags.appstore,
     };

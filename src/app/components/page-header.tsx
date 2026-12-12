@@ -3,6 +3,8 @@ import { cn } from "~/lib/utils";
 
 export interface PageHeaderProps {
   title: string;
+  /** A page-local view switch that stays beside the title as actions change. */
+  viewSwitch?: ReactNode;
   /** One line of facts ("Apple M4 Pro · 10 performance + 4 efficiency cores"). */
   subtitle?: ReactNode;
   /**
@@ -33,6 +35,7 @@ export interface PageHeaderProps {
  */
 export function PageHeader({
   title,
+  viewSwitch,
   subtitle,
   actions,
   headingRef,
@@ -55,6 +58,7 @@ export function PageHeader({
         >
           {title}
         </h1>
+        {viewSwitch}
         {subtitle && (
           <span className="font-normal text-muted-foreground text-small">
             {subtitle}

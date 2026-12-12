@@ -105,12 +105,13 @@ impl Tree {
         self.nodes.get(&id)
     }
 
-    /// Ancestors containing a multiply linked file have order-dependent totals.
-    pub fn observe(&mut self, id: NodeId, identity: Option<Identity>, linked: bool) {
+    /// Incomplete listings and multiply linked files invalidate their ancestor totals,
+    /// while independently measured siblings can still be compared.
+    pub fn observe(&mut self, id: NodeId, identity: Option<Identity>, uncertain: bool) {
         if let Some(identity) = identity {
-            self.evidence.insert(id, (identity, linked));
+            self.evidence.insert(id, (identity, uncertain));
         }
-        if linked {
+        if uncertain {
             let mut parent = self.get(id).and_then(|n| n.parent);
             while let Some(id) = parent {
                 if let Some((_, ambiguous)) = self.evidence.get_mut(&id) {

@@ -48,7 +48,7 @@ it("sorts signed changes with unmatched worktrees last and hides incomplete comp
   const summary = {
     previous_ms: 1700000000000,
     shared_excluded: true,
-    partial: false,
+    partial: true,
     truncated: false,
     rows: [
       {

@@ -66,6 +66,7 @@ export function useMarkProcessSignalUnavailable(): () => void {
     () =>
       queryClient.setQueryData<Edition>(appKeys.edition, (e) => ({
         disk_space: false,
+        listeners: false,
         ...e,
         process_signal: false,
       })),

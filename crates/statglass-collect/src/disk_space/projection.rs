@@ -17,6 +17,7 @@ pub struct Snapshot {
     directories: BTreeMap<PathBuf, (Identity, u64)>,
     pub outputs: Vec<Output>,
     pub partial: bool,
+    pub comparable: bool,
     pub truncated: bool,
     pub shared: bool,
 }
@@ -61,9 +62,11 @@ impl Scan {
         let mut tree = self.walk.tree.lock_ok();
         let mut directories = BTreeMap::new();
         let evidence = std::mem::take(&mut tree.evidence);
-        index.partial |= evidence.get(&0).map(|p| p.0) != Some(root) || tree.truncated;
+        let invalid = evidence.get(&0).map(|p| p.0) != Some(root) || tree.truncated;
+        index.partial |= invalid;
+        let comparable = !invalid && !index.truncated && index.outputs.iter().all(Output::complete);
         for (id, (identity, linked)) in evidence {
-            if linked || index.partial {
+            if linked || !comparable {
                 continue;
             }
             if let (Some(parts), Some(node)) = (tree.rel_path(id), tree.get(id)) {
@@ -89,6 +92,7 @@ impl Scan {
                 directories,
                 outputs: index.outputs,
                 partial: index.partial,
+                comparable: comparable && !index.truncated,
                 truncated: index.truncated,
                 shared: index.shared,
             })
@@ -182,7 +186,7 @@ impl Scan {
         }
         let bytes = tree.get(id)?.bytes;
         let previous = previous
-            .filter(|old| exact && old.matches(self) && !current.partial && !old.partial)
+            .filter(|old| exact && old.matches(self) && current.comparable && old.comparable)
             .and_then(|old| {
                 let path: PathBuf = tree.rel_path(id)?.iter().collect();
                 let (identity, _) = current.directories.get(&path)?;

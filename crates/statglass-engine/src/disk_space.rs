@@ -271,7 +271,7 @@ fn settle(inner: &mut Inner) -> Option<&Entry> {
         entry.finished_ms = now_ms();
         if entry.eligible
             && let Some(snapshot) = entry.scan.snapshot()
-            && !snapshot.partial
+            && snapshot.comparable
         {
             entry.previous = inner
                 .baseline

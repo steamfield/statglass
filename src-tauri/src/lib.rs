@@ -25,6 +25,7 @@ mod history;
 mod host_addresses;
 mod hosts;
 pub mod ipc;
+mod listeners;
 pub mod live;
 mod logging;
 mod notify;
@@ -127,6 +128,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::set_paused,
             commands::open_dashboard,
             commands::sensor_dump,
+            listeners::read_listeners,
+            listeners::release_listeners,
+            listeners::listener_action,
             commands::process_signal,
             commands::get_edition,
             cli_link::cli_link_status, cli_link::cli_install_link,
@@ -269,6 +273,7 @@ pub fn run() {
                     state.live.window_closed(window.label());
                     state.docker_streams.window_closed(&state, window.label());
                     if window.label() == windows::DASHBOARD {
+                        state.listeners.clear();
                         disk_space::dashboard_closed(&state);
                     }
                 }

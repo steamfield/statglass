@@ -181,6 +181,7 @@ impl Walk {
                 }
                 if let (Some(index), Some(context)) = (&self.index, &job.context) {
                     index.lock_ok().missing(context);
+                    self.tree.lock_ok().observe(job.id, None, true);
                 }
                 self.tree.lock_ok().finish_empty(job.id);
                 return;
@@ -191,7 +192,15 @@ impl Walk {
         let (dirs, jobs): (Vec<_>, Vec<_>) = children.into_iter().unzip();
         let mut tree = self.tree.lock_ok();
         if self.index.is_some() {
-            tree.observe(job.id, listing.identity, listing.has_links);
+            let verified = job
+                .context
+                .as_ref()
+                .is_some_and(|context| context.verifies(listing));
+            tree.observe(
+                job.id,
+                listing.identity,
+                listing.has_links || listing.incomplete || !verified,
+            );
         }
         let ids = tree.record_listing(job.id, dirs, files);
         drop(tree);

@@ -33,10 +33,7 @@ function measured(row: DeveloperLocation, summary: DeveloperFiles) {
       ? null
       : row.builds + row.dependencies;
   const before =
-    row.complete &&
-    !summary.partial &&
-    !summary.truncated &&
-    summary.previous_ms !== null
+    row.complete && !summary.truncated && summary.previous_ms !== null
       ? row.previous_bytes
       : null;
   const change = before === null || size === null ? null : size - before;
@@ -79,7 +76,7 @@ function coverage(summary: DeveloperFiles) {
   if (summary.truncated)
     return "Partial results. The scan reached the developer folder limit. Can’t compare scans.";
   if (summary.partial)
-    return "Partial results. Some locations couldn’t be measured. Can’t compare scans.";
+    return "Partial results. Some locations couldn’t be measured. Only complete locations can be compared.";
   return summary.previous_ms === null
     ? "No earlier scan with the same scope."
     : null;

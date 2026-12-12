@@ -248,3 +248,28 @@ fn cancelled_rescan_preserves_the_prior_report_and_baseline() {
         Some(before)
     );
 }
+
+#[test]
+fn skipped_sibling_does_not_hide_complete_checkout_or_imply_a_volume_delta() {
+    let (dir, service) = fixture();
+    let root = dir.path();
+    let mut scope = folder_plan(root);
+    scope.skip.insert("other".into());
+    let before = bytes(&root.join("repo/target/data"));
+    service.start_plan(scope.clone()).unwrap();
+    tests::wait(&service, SpacePhase::Done);
+    fs::write(root.join("repo/target/data"), [1; 32768]).unwrap();
+    service.start_plan(scope).unwrap();
+    let id = tests::wait(&service, SpacePhase::Done).report_id.unwrap();
+    let summary = service.developer_files(id).unwrap();
+    assert!(summary.partial && summary.rows[0].complete);
+    assert_eq!(summary.rows[0].previous_bytes, Some(before));
+    assert_eq!(
+        service
+            .locate(id, &["repo".into()], None)
+            .unwrap()
+            .previous_bytes,
+        Some(before)
+    );
+    assert_eq!(service.locate(id, &[], None).unwrap().previous_bytes, None);
+}

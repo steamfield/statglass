@@ -376,6 +376,7 @@ describe("mock history reset and edition", () => {
   it("reports the App Store edition and refuses to signal there", async () => {
     const t = createMockTransport({ scenarios: ["appstore"] });
     expect(await t.getEdition()).toEqual({
+      listeners: false,
       process_signal: false,
       disk_space: false,
     });
@@ -385,6 +386,7 @@ describe("mock history reset and edition", () => {
     });
     const full = createMockTransport();
     expect(await full.getEdition()).toEqual({
+      listeners: true,
       process_signal: true,
       disk_space: true,
     });
