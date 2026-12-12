@@ -1,3 +1,4 @@
+/** Exercises Update from Mac from code entry through confirmed host removal. */
 import type {
   BundleReconcile,
   CommandError,
@@ -8,10 +9,11 @@ import { createMockTransport } from "@core/mock-transport";
 import { expect, jest, test } from "@jest/globals";
 import { renderWithProviders } from "@test/render";
 import { FakeNative, ok } from "@test/transport/fake-native";
-import { fireEvent, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import { PermissionStatus } from "expo";
 import { Camera, CameraView } from "expo-camera";
 import * as Device from "expo-device";
+import { ActionSheetIOS } from "react-native";
 import { UpdateFlow } from "@/handover/update-flow";
 import { createNativeTransport } from "@/transport";
 
@@ -138,7 +140,28 @@ async function preview(text = updateCode) {
   await press("Review updates");
 }
 
-test("previews and applies selected hosts, then lets the user remove a marked host", async () => {
+async function chooseRemoval(choice: "Remove Archive" | "Cancel") {
+  const sheet = jest
+    .spyOn(ActionSheetIOS, "showActionSheetWithOptions")
+    .mockImplementation(() => {});
+  await fireEvent.press(
+    await screen.findByRole("button", { name: "Remove Archive" })
+  );
+  const confirmation = sheet.mock.lastCall;
+  sheet.mockRestore();
+  if (!confirmation) throw new Error("Expected a removal confirmation");
+  const [options, select] = confirmation;
+  expect(options).toEqual({
+    options: ["Remove Archive", "Cancel"],
+    message:
+      "This iPhone stops monitoring Archive. Its history stays on the host.",
+    destructiveButtonIndex: 0,
+    cancelButtonIndex: 1,
+  });
+  await act(() => select(options.options.indexOf(choice)));
+}
+
+test("applies selected hosts and removes a marked host only after confirmation", async () => {
   const { core, done } = await showUpdate();
   await preview();
   const checkbox = (name: string) => screen.getByRole("checkbox", { name });
@@ -169,7 +192,14 @@ test("previews and applies selected hosts, then lets the user remove a marked ho
     changedId,
     first.id,
   ]);
-  await press("Remove Archive");
+  await chooseRemoval("Cancel");
+  expect(screen.getByText("Removed on your Mac")).toBeOnTheScreen();
+  expect((await core.listHosts()).map((host) => host.id)).toEqual([
+    existingId,
+    changedId,
+    first.id,
+  ]);
+  await chooseRemoval("Remove Archive");
   await waitFor(() =>
     expect(screen.queryByText("Removed on your Mac")).toBeNull()
   );
@@ -214,16 +244,14 @@ test("keeps the marked host and offers another Remove after a save failure", asy
     await screen.findByRole("button", { name: "Apply updates" })
   );
   failRemoving(true);
-  await fireEvent.press(
-    await screen.findByRole("button", { name: "Remove Archive" })
-  );
+  await chooseRemoval("Remove Archive");
   expect(
     await screen.findByRole("alert", { name: "Couldn’t remove the host." })
   ).toBeOnTheScreen();
   expect(screen.getByText("Removed on your Mac")).toBeOnTheScreen();
   expect((await core.listHosts()).map((host) => host.id)).toContain(existingId);
   failRemoving(false);
-  await press("Remove Archive");
+  await chooseRemoval("Remove Archive");
   await waitFor(() =>
     expect(screen.queryByText("Removed on your Mac")).toBeNull()
   );
