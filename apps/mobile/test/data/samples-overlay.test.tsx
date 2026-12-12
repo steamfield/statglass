@@ -7,7 +7,12 @@ import "react-native-gesture-handler/jestSetup";
 
 import { brushBucketMs } from "@core/brush";
 import { MIRROR_MAX_BARS, mirrorBucketMs } from "@core/chart-buckets";
-import { formatHistoryTime, formatPercent, formatRate } from "@core/format";
+import {
+  formatHistoryTime,
+  formatPercent,
+  formatRate,
+  resolutionLabel,
+} from "@core/format";
 import {
   type HostHistoryPage,
   type HostHistoryRequest,
@@ -161,7 +166,8 @@ async function readFromNewest(name: string, back: number) {
 }
 
 function cpuText(tMs: number, total: number, system: number) {
-  return `${formatHistoryTime(tMs, false)}, Total: ${formatPercent(total)}, System: ${formatPercent(system)}`;
+  // These charts draw 1 s ring buckets, so the readout names that width as the desktop hover does.
+  return `${formatHistoryTime(tMs, false)}, 1 s avg, Total: ${formatPercent(total)}, System: ${formatPercent(system)}`;
 }
 
 /** Opens a module page on the local mock host and waits for its live stream and history. */
@@ -321,7 +327,7 @@ test("the Network page's mirror bars before the phone's first row average the ho
   };
   await readFromNewest(NETWORK_SUBJECT, (EDGE - startMs) / bucketMs);
   expect(chart(NETWORK_SUBJECT)).toHaveAccessibilityValue({
-    text: `${formatHistoryTime(startMs, false)}, Upload ${formatRate(mean(tx))}, Download ${formatRate(mean(rx))}`,
+    text: `${formatHistoryTime(startMs, false)}, ${resolutionLabel(bucketMs)}, Upload ${formatRate(mean(tx))}, Download ${formatRate(mean(rx))}`,
   });
 });
 
