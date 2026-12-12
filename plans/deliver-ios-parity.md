@@ -131,6 +131,7 @@ Test cases:
 ### Phase 2: the phone series source
 
 Scaffold: 800b8924
+Tag: ios-parity-phase-2
 
 Demo: a 15 m CPU module page in the simulator draws 1 Hz after open with a history head before; compact demand shows the history grid.
 Depends on: phase 1
@@ -218,6 +219,7 @@ Depends on: phase 1
 ### Phase 4: 1 Hz overlay on the wire, and units in the pairing reply
 
 Scaffold: 06f22170
+Tag: ios-parity-phase-4
 
 Demo: `cargo test -p statglass-proto --test recent_samples_skew` and the facade test return raw ring rows for a requested series; a phone paired with a Mac set to GiB stores GiB.
 Depends on: phase 1
@@ -275,6 +277,8 @@ Depends on: phase 1
 - Done when: `cargo test -p statglass-proto -p statglass-remote -p statglass-mobile`, `cargo clippy --workspace --all-targets -- -D warnings`, `bun run --cwd apps/mobile test -- test/pairing` and both typechecks pass. Review: lane.
 
 ### Phase 5: every chart on the series source, desktop geometry
+
+Scaffold: ce7dd758 (no new contracts: phase 2 and 4 interfaces are merged)
 
 Demo: all module pages and host page cards draw from the series source at desktop heights; screenshot pairs against the desktop.
 Depends on: phase 2
