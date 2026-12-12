@@ -14,9 +14,13 @@ export function NetworkCard({
   network,
   bars,
   addresses,
+  rate,
   ...chrome
 }: NetworkCardProps) {
-  const card = networkCard(network, { chartLabel: bars?.ariaLabel });
+  const card = networkCard(network, {
+    ...(rate !== undefined && { rate }),
+    chartLabel: bars?.ariaLabel,
+  });
   // Keep each rate together when Dynamic Type wraps the headline.
   const headline = card.headline
     .replaceAll(" ", "\u00a0")

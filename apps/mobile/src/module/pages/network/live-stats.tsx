@@ -1,9 +1,11 @@
+/** The Network page's live readouts, interfaces and addresses, rates in the paired Mac's network unit. */
 import {
   formatBytes,
   formatPercent,
   formatRate,
   formatSpan,
   MISSING,
+  type RateUnits,
 } from "@core/format";
 import type { HostId, SeriesHistoryStats } from "@core/generated/types";
 import { currentLayout, selectNetwork } from "@core/live-selectors";
@@ -47,16 +49,19 @@ function rangeTotals(stats: readonly SeriesHistoryStats[], spanMs: number) {
 const rxKey = keyByLabel("net.rx", "iface");
 const txKey = keyByLabel("net.tx", "iface");
 
+/** Download, upload, share of the link and the range's byte totals, rates in `rate`. */
 export function NetworkStats({
   host,
   live,
   link,
+  rate,
   stats,
   spanMs,
 }: {
   host: HostId;
   live: boolean;
   link: number | null;
+  rate: RateUnits;
   /** The history answer's per-series stats, for the range totals. */
   stats: readonly SeriesHistoryStats[] | undefined;
   spanMs: number;
@@ -65,9 +70,15 @@ export function NetworkStats({
   const download = live ? rx : null;
   return (
     <StatStrip
-      lead={{ label: "Download", value: formatRate(download) }}
+      lead={{
+        label: "Download",
+        value: formatRate(download, { units: rate }),
+      }}
       items={[
-        { label: "Upload", value: formatRate(live ? tx : null) },
+        {
+          label: "Upload",
+          value: formatRate(live ? tx : null, { units: rate }),
+        },
         {
           label: "Of link",
           value: formatPercent(ofLink(download, link), { decimals: 1 }),
@@ -79,7 +90,16 @@ export function NetworkStats({
   );
 }
 
-export function InterfaceList({ host, live }: { host: HostId; live: boolean }) {
+/** Each interface's download and upload rates, in `rate`. */
+export function InterfaceList({
+  host,
+  live,
+  rate,
+}: {
+  host: HostId;
+  live: boolean;
+  rate: RateUnits;
+}) {
   const layout = useHostLive(host, currentLayout);
   const ifaces = useMemo(
     () => labelValues(layout?.series ?? [], "net.rx", "iface"),
@@ -108,7 +128,7 @@ export function InterfaceList({ host, live }: { host: HostId; live: boolean }) {
             <ListRow
               key={id}
               title={id}
-              subtitle={`Download ${formatRate(rxBps)} · Upload ${formatRate(txBps)}`}
+              subtitle={`Download ${formatRate(rxBps, { units: rate })} · Upload ${formatRate(txBps, { units: rate })}`}
             />
           ))}
         </GroupedList>

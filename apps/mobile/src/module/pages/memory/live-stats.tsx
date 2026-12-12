@@ -1,5 +1,12 @@
+/** The Memory page's live readouts: composition, pressure, peaks and swap, in the paired Mac's memory unit. */
 import { ratio } from "@core/chart-math";
-import { fixed, formatBytes, formatPercent, MISSING } from "@core/format";
+import {
+  type ByteUnits,
+  fixed,
+  formatBytes,
+  formatPercent,
+  MISSING,
+} from "@core/format";
 import { METRIC_CODES, type SeriesHistoryStats } from "@core/generated/types";
 import { held, keysOf, selectMemory } from "@core/live-selectors";
 import type { HostLive } from "@core/live-state";
@@ -15,7 +22,10 @@ import { Text } from "@/ui/text";
 import { StackBar } from "@/widgets/stack-bar";
 import { StatList } from "@/widgets/stat-list";
 
-type LiveProps = Pick<ModulePageProps, "host"> & { live: boolean };
+type LiveProps = Pick<ModulePageProps, "host"> & {
+  live: boolean;
+  bytes: ByteUnits;
+};
 
 const PRESSURE = METRIC_CODES["mem.pressure_level"];
 const pressureState = (value: number | null) => {
@@ -40,15 +50,18 @@ function selectComposition(state: HostLive) {
   };
 }
 
+/** Used memory, its composition bar, pressure, swap and the range's peaks. */
 export function MemoryComposition({
   host,
   live,
+  bytes: units,
   total,
   stats,
 }: LiveProps & { total: number | null; stats: readonly SeriesHistoryStats[] }) {
   const mem = useHostLive(host, selectComposition, shallow);
   const current = (value: number | null) => (live ? value : null);
-  const bytes = (value: number | null) => formatBytes(current(value));
+  const bytes = (value: number | null) =>
+    formatBytes(current(value), { units });
   const segment = (
     key: string,
     label: string,
@@ -93,7 +106,10 @@ export function MemoryComposition({
   if (mem.hasCompressed)
     items.push({ label: "Compressed", value: bytes(mem.compressed) });
   const peak = (metric: string) =>
-    formatBytes(stats.find(({ key }) => seriesKeyString(key) === metric)?.peak);
+    formatBytes(
+      stats.find(({ key }) => seriesKeyString(key) === metric)?.peak,
+      { units }
+    );
   items.push(
     { label: "Peak used", value: peak("mem.used") },
     { label: "Peak swap", value: peak("mem.swap_used") }
@@ -126,7 +142,8 @@ function selectSwap(state: HostLive) {
   };
 }
 
-export function SwapStats({ host, live }: LiveProps) {
+/** Swap used and its page-in and page-out rates. */
+export function SwapStats({ host, live, bytes }: LiveProps) {
   const { used, inRate, outRate } = useHostLive(host, selectSwap, shallow);
   const pages = (value: number | null) =>
     live && value !== null ? fixed(value, 0) : MISSING;
@@ -134,7 +151,10 @@ export function SwapStats({ host, live }: LiveProps) {
     <StatList
       layout="strip"
       items={[
-        { label: "Used", value: formatBytes(live ? used : null) },
+        {
+          label: "Used",
+          value: formatBytes(live ? used : null, { units: bytes }),
+        },
         { label: "In", value: pages(inRate), unit: "pages/s" },
         { label: "Out", value: pages(outRate), unit: "pages/s" },
       ]}

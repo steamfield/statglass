@@ -8,6 +8,7 @@ import { keyByLabel } from "@core/series-key";
 import { DAY_MS } from "@core/time-grid";
 import { shallow } from "zustand/shallow";
 import { useHostAddresses } from "@/data/addresses";
+import { useDisplayUnits } from "@/data/display-units";
 import type { ModuleRead } from "@/data/history";
 import {
   remoteStatusLine,
@@ -56,6 +57,7 @@ export function NetworkPage({ host, remote }: ModulePageProps) {
     range,
   } = useModulePage(host, remote);
   useHostLiveSubscription(host);
+  const { rate } = useDisplayUnits();
   const { primary, link } = useHostLive(
     host,
     (state) => {
@@ -99,6 +101,7 @@ export function NetworkPage({ host, remote }: ModulePageProps) {
             host={host}
             live={live}
             link={link}
+            rate={rate}
             stats={data?.stats}
             spanMs={displayedRange.toMs - displayedRange.fromMs}
           />
@@ -119,11 +122,12 @@ export function NetworkPage({ host, remote }: ModulePageProps) {
                   loading={view.loading}
                   gaps={data?.gaps ?? NO_GAPS}
                   events={events ?? NO_EVENTS}
+                  rate={rate}
                 />
               )}
             />
           </Card>
-          <InterfaceList host={host} live={live} />
+          <InterfaceList host={host} live={live} rate={rate} />
           <AddressList rows={addresses.rows} />
         </>
       ) : (

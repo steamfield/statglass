@@ -1,5 +1,6 @@
 /** The readings under a host card's charts, shared by the Mac's Hosts cards and the phone's host rows. */
 import {
+  type DisplayUnits,
   fixed,
   formatBytes,
   formatPercent,
@@ -25,14 +26,20 @@ export interface HostReading {
   secondary?: string;
 }
 
+/** The units host readings format in: free disk follows `bytes`, network follows `rate`. */
+export type HostReadingUnits = Pick<DisplayUnits, "bytes" | "rate">;
+
 /**
  * A host's load, memory pressure, disk and network readings as both apps' host cards
  * show them, blank unless `live`. Formatting of Rust facts only; the low-disk decision
  * is never inferred here.
+ *
+ * @param units - The viewer's Units setting (the Mac's own, or the one the phone got at pairing).
  */
 export function hostReadings(
   vitals: HostVitals | null,
-  live: boolean
+  live: boolean,
+  units: HostReadingUnits
 ): { diskWarning: string | null; vitals: HostReading[] } {
   const v = live ? vitals : null;
   const disk =
@@ -55,15 +62,21 @@ export function hostReadings(
         value: disk,
         ...(v?.disk_free_bytes == null
           ? {}
-          : { secondary: `${formatBytes(v.disk_free_bytes)} free` }),
+          : {
+              secondary: `${formatBytes(v.disk_free_bytes, { units: units.bytes })} free`,
+            }),
       },
       {
         label: "Network",
         value:
-          v?.net_rx_bps == null ? MISSING : `↓ ${formatRate(v.net_rx_bps)}`,
+          v?.net_rx_bps == null
+            ? MISSING
+            : `↓ ${formatRate(v.net_rx_bps, { units: units.rate })}`,
         ...(v?.net_tx_bps == null
           ? {}
-          : { secondary: `↑ ${formatRate(v.net_tx_bps)}` }),
+          : {
+              secondary: `↑ ${formatRate(v.net_tx_bps, { units: units.rate })}`,
+            }),
       },
     ],
   };

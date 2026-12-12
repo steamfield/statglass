@@ -1,4 +1,5 @@
 import {
+  type DisplayUnits,
   fixed,
   formatBytes,
   formatInteger,
@@ -101,17 +102,31 @@ export function processColumnAvailable(
   }
 }
 
+/** Formats a process figure; byte and rate columns read the viewer's units. */
+type ColumnFormat = (value: number | null, units: DisplayUnits) => string;
+
+// Percent takes options, not units, so it never sees the second argument.
+const percentFormat: ColumnFormat = (value) => formatPercent(value);
+const memoryFormat: ColumnFormat = (value, units) =>
+  formatBytes(value, { units: units.bytes });
+const rateFormat: ColumnFormat = (value, units) =>
+  formatRate(value, { units: units.rate });
+
+/**
+ * Each live process column: its label, the figure it sorts by, and how it reads. Byte
+ * and rate columns format in the `units` the caller passes (`useDisplayUnits()`).
+ */
 export const PROCESS_COLUMNS: Record<
   ProcessSort,
   {
     label: string;
     value: (figures: LiveFigures) => number | null;
-    format: (value: number | null) => string;
+    format: ColumnFormat;
   }
 > = {
-  cpu: { label: "CPU", value: (f) => f.cpu_pct, format: formatPercent },
-  memory: { label: "Memory", value: (f) => f.mem_bytes, format: formatBytes },
-  gpu: { label: "GPU", value: (f) => f.gpu_pct, format: formatPercent },
+  cpu: { label: "CPU", value: (f) => f.cpu_pct, format: percentFormat },
+  memory: { label: "Memory", value: (f) => f.mem_bytes, format: memoryFormat },
+  gpu: { label: "GPU", value: (f) => f.gpu_pct, format: percentFormat },
   energy: { label: "Energy", value: (f) => f.energy, format: decimal },
   threads: {
     label: "Threads",
@@ -126,17 +141,17 @@ export const PROCESS_COLUMNS: Record<
   disk_read: {
     label: "Read",
     value: (f) => f.disk_read_bps,
-    format: formatRate,
+    format: rateFormat,
   },
   disk_write: {
     label: "Write",
     value: (f) => f.disk_write_bps,
-    format: formatRate,
+    format: rateFormat,
   },
-  disk_total: { label: "Disk rate", value: diskTotal, format: formatRate },
-  net_rx: { label: "Download", value: (f) => f.net_rx_bps, format: formatRate },
-  net_tx: { label: "Upload", value: (f) => f.net_tx_bps, format: formatRate },
-  net_total: { label: "Network rate", value: netTotal, format: formatRate },
+  disk_total: { label: "Disk rate", value: diskTotal, format: rateFormat },
+  net_rx: { label: "Download", value: (f) => f.net_rx_bps, format: rateFormat },
+  net_tx: { label: "Upload", value: (f) => f.net_tx_bps, format: rateFormat },
+  net_total: { label: "Network rate", value: netTotal, format: rateFormat },
 };
 
 /** Group the current stream's process batch with the desktop's grouping rules. */

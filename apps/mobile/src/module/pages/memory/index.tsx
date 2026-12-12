@@ -1,5 +1,6 @@
 /** Memory composition, pressure and swap for a host. */
 import {
+  type ByteUnits,
   formatBytes,
   formatMarketingMemory,
   formatPercent,
@@ -18,7 +19,8 @@ import {
 } from "@core/module-hero";
 import { FULL_TABLE } from "@core/process-interest";
 import { DAY_MS } from "@core/time-grid";
-import type { ComponentProps } from "react";
+import { useCallback } from "react";
+import { useDisplayUnits } from "@/data/display-units";
 import type { ModuleRead } from "@/data/history";
 import {
   remoteStatusLine,
@@ -29,7 +31,6 @@ import {
   type ModuleSeries,
   type SeriesView,
   useModuleSeries,
-  useSeriesView,
 } from "@/data/module-series";
 import { LiveProcessTable } from "@/module/live-process-table";
 import { ModuleChart } from "@/module/module-chart";
@@ -41,6 +42,7 @@ import { useModulePage } from "@/module/use-module-page";
 import { Card } from "@/ui/card";
 import { Text } from "@/ui/text";
 import { MemoryComposition, SwapStats } from "./live-stats";
+import { type ChartCommon, SwapChart } from "./swap-chart";
 
 const MEMORY_KEYS = ["mem.pressure", "mem.used", "mem.cached", "mem.swap_used"];
 const MEMORY_READ: ModuleRead = {
@@ -50,7 +52,6 @@ const MEMORY_READ: ModuleRead = {
 };
 /** Plot heights of the used-memory and swap charts, matching the desktop. */
 const USED_CHART_HEIGHT = 160;
-const SWAP_CHART_HEIGHT = 110;
 const NO_EVENTS: readonly Event[] = [];
 const NO_STATS: readonly SeriesHistoryStats[] = [];
 const NO_GAPS: readonly Gap[] = [];
@@ -60,11 +61,12 @@ const MEMORY_LABELS: Record<string, string> = {
   "mem.pressure": "Pressure",
 };
 
-function memorySubtitle(info: HostInfo | undefined) {
+/** "24 GB unified" on a Mac (sold sizes read GB in both units), the measured total elsewhere. */
+function memorySubtitle(info: HostInfo | undefined, bytes: ByteUnits) {
   if (!info) return null;
   return info.os === "mac_os"
     ? `${formatMarketingMemory(info.mem_total_bytes)} unified`
-    : formatBytes(info.mem_total_bytes);
+    : formatBytes(info.mem_total_bytes, { units: bytes });
 }
 
 function usePressureReported(host: ModulePageProps["host"]) {
@@ -89,12 +91,13 @@ export function MemoryPage({ host, remote }: ModulePageProps) {
     range,
   } = useModulePage(host, remote);
   const total = record?.info.mem_total_bytes ?? null;
+  const { bytes } = useDisplayUnits();
   useHostLiveSubscription(host);
   const history = useModuleSeries(host, MEMORY_READ, range, width, connected);
   return (
     <ModuleFrame
       title="Memory"
-      subtitle={memorySubtitle(record?.info)}
+      subtitle={memorySubtitle(record?.info, bytes)}
       range={windowMs}
       onRange={setWindowMs}
       events={history.events}
@@ -108,6 +111,7 @@ export function MemoryPage({ host, remote }: ModulePageProps) {
           <MemoryComposition
             host={host}
             live={live}
+            bytes={bytes}
             total={total}
             stats={history.data?.stats ?? NO_STATS}
           />
@@ -121,6 +125,7 @@ export function MemoryPage({ host, remote }: ModulePageProps) {
             history={history}
             nowMs={range.toMs}
             onWidth={setWidth}
+            bytes={bytes}
           />
         </>
       ) : (
@@ -142,6 +147,7 @@ function MemoryCharts({
   history,
   nowMs,
   onWidth,
+  bytes,
 }: Pick<ModulePageProps, "host"> & {
   clockOffsetMs: number;
   hostName: string | undefined;
@@ -150,26 +156,30 @@ function MemoryCharts({
   history: ModuleSeries;
   nowMs: number;
   onWidth(width: number): void;
+  bytes: ByteUnits;
 }) {
   const { data: page } = history;
+  const formatMemory = useCallback(
+    (value: number) => formatBytes(value, { units: bytes }),
+    [bytes]
+  );
   const pressureReported = usePressureReported(host);
   const pressure =
     pressureReported ??
     page?.series.some(({ key }) => key.metric === "mem.pressure") === true;
   const plot = pressure
     ? MEMORY_PRESSURE_HERO
-    : memoryUsedHero(total ?? 0, formatBytes);
-  const chartProps = (view: SeriesView) =>
-    ({
-      gaps: page?.gaps ?? NO_GAPS,
-      range: view.displayedRange,
-      nowMs: Math.max(nowMs, view.displayedRange.toMs),
-      grid: view.grid,
-      clockOffsetMs,
-      loading: view.loading,
-      module: "memory",
-      accent: "mem",
-    }) as const;
+    : memoryUsedHero(total ?? 0, formatMemory);
+  const chartProps = (view: SeriesView): ChartCommon => ({
+    gaps: page?.gaps ?? NO_GAPS,
+    range: view.displayedRange,
+    nowMs: Math.max(nowMs, view.displayedRange.toMs),
+    grid: view.grid,
+    clockOffsetMs,
+    loading: view.loading,
+    module: "memory",
+    accent: "mem",
+  });
   return (
     <>
       <Card
@@ -190,7 +200,7 @@ function MemoryCharts({
                 {...chartProps(view)}
                 series={hasMeasuredPoint(series) ? series : []}
                 ceiling={pressure ? 100 : total || { min: 1 }}
-                format={pressure ? formatPercent : formatBytes}
+                format={pressure ? formatPercent : formatMemory}
                 events={history.events ?? NO_EVENTS}
                 height={USED_CHART_HEIGHT}
                 label={plot.subject}
@@ -203,24 +213,12 @@ function MemoryCharts({
         <Text variant="cardTitle" accessibilityRole="header">
           Swap
         </Text>
-        <SwapStats host={host} live={live} />
-        <SwapChart series={history} chartProps={chartProps} />
+        <SwapStats host={host} live={live} bytes={bytes} />
+        <SwapChart series={history} chartProps={chartProps} bytes={bytes} />
       </Card>
     </>
   );
 }
-
-type ChartCommon = Pick<
-  ComponentProps<typeof ModuleChart>,
-  | "gaps"
-  | "range"
-  | "nowMs"
-  | "grid"
-  | "clockOffsetMs"
-  | "loading"
-  | "module"
-  | "accent"
->;
 
 function usedLines(
   plot: Pick<HeroChartSpec, "lines">,
@@ -237,37 +235,4 @@ function hasMeasuredPoint(
   series: readonly { values: readonly (number | null)[] }[]
 ) {
   return series.some(({ values }) => values.some((value) => value !== null));
-}
-
-/** The swap chart; reads its own points so the history notice stays with the used chart. */
-function SwapChart({
-  series,
-  chartProps,
-}: {
-  series: ModuleSeries;
-  chartProps: (view: SeriesView) => ChartCommon;
-}) {
-  const view = useSeriesView(series);
-  const swap = view.grid?.values["mem.swap_used"] ?? [];
-  const hasSwapSamples = swap.some((value) => value !== null);
-  return (
-    <>
-      <ModuleChart
-        {...chartProps(view)}
-        series={
-          hasSwapSamples
-            ? [{ key: "mem.swap_used", label: "Used", step: 1, values: swap }]
-            : []
-        }
-        ceiling={{ min: 100e6 }}
-        format={formatBytes}
-        events={NO_EVENTS}
-        height={SWAP_CHART_HEIGHT}
-        label="Swap used"
-      />
-      {series.isSuccess && !hasSwapSamples && (
-        <ModuleNotice message="No swap samples in this range" />
-      )}
-    </>
-  );
 }
