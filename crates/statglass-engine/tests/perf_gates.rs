@@ -445,7 +445,13 @@ fn run(mode: Mode, warmup: u64, ticks: u64, h: &mut Harness, stats: &Stats) -> R
     // Engine core on ticks without a process sample, and on quiet process-sample ticks.
     let (mut other, mut other_allocs) = (0u64, 0u64);
     let (mut process_ticks, mut quiet, mut quiet_allocs) = (0u64, 0u64, 0u64);
-    while run_ticks < ticks || (process_ticks > 0 && quiet < MIN_QUIET_PROCESS_SAMPLES) {
+    // A busy machine extends the run for quiet process samples. It still stops on a whole
+    // multiple of `ticks` (a multiple of every collector's period), or a collector sampled
+    // every fifth tick could count 44 calls in 216 ticks and read over its 0.2 ceiling.
+    while run_ticks < ticks
+        || (process_ticks > 0 && quiet < MIN_QUIET_PROCESS_SAMPLES)
+        || run_ticks % ticks != 0
+    {
         assert!(
             run_ticks < ticks * 10,
             "only {quiet} of {process_ticks} process samples saw no new process on the machine; too busy to measure"
