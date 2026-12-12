@@ -118,11 +118,13 @@ export function useSpaceScan() {
           diskSpaceKeys.status(host),
           status
         );
+        return status.report_id;
       } catch (e) {
         setError(spaceErrorText(e));
         await client.invalidateQueries({
           queryKey: diskSpaceKeys.status(host),
         });
+        return null;
       } finally {
         setStarting(false);
       }
@@ -130,9 +132,11 @@ export function useSpaceScan() {
     [client, host, transport]
   );
   const cancel = useCallback(async () => {
-    const r = await transport.diskSpaceCancel(host);
-    if (r.status === "error")
-      setError(spaceErrorText(new CommandFailure(r.error)));
+    try {
+      await unwrap(transport.diskSpaceCancel(host));
+    } catch (cause) {
+      setError(spaceErrorText(cause));
+    }
     await client.invalidateQueries({ queryKey: diskSpaceKeys.status(host) });
   }, [client, host, transport]);
   return { start, cancel, starting, error };
