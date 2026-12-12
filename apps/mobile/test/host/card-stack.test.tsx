@@ -435,11 +435,13 @@ test("a duplicate CPU frame updates the headline and only wakes live ring subscr
   );
   expect(cpuButton().props.accessibilityLabel).not.toBe(before);
   // The ring publishes a new row version even for a duplicate timestamp.
-  // Only the three chart containers subscribe to rows. Their plots can stay memoized.
+  // The chart containers subscribe to rows, and so does Power: its compact
+  // card reads the system-power trace from them. Their plots can stay memoized.
   expect(mockCardCommit.mock.calls.map(([id]) => id).sort()).toEqual([
     "cpu",
     "gpu",
     "network",
+    "power",
   ]);
 });
 

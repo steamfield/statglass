@@ -2,6 +2,7 @@ import { formatWatts, MISSING } from "@core/format";
 import { powerCard } from "@core/popover/cards";
 import { describeStats } from "@core/widget-models/stat-list";
 import { BatteryDetails } from "@/cards/battery-card";
+import { CompactPowerBody } from "@/cards/compact-power";
 import { ModuleCard } from "@/cards/module-card";
 import type { PowerCardProps } from "@/cards/types";
 import { UnavailableCardRow } from "@/cards/unavailable-card";
@@ -70,6 +71,7 @@ export function PowerCard({
   source,
   battery,
   awaiting = false,
+  stream = null,
   ...chrome
 }: PowerCardProps) {
   const card = powerCard(power, {
@@ -123,7 +125,9 @@ export function PowerCard({
       accent="power"
       {...powerFigures(headline, unit, charge)}
     >
-      {!chrome.compact && (
+      {chrome.compact ? (
+        <CompactPowerBody stream={stream} battery={card.battery} />
+      ) : (
         <>
           {completeStack && <StackBar segments={[...card.segments]} />}
           {items.length > 0 && <StatList layout="grid" items={items} />}

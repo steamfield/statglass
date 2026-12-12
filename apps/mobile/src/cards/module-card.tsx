@@ -88,6 +88,8 @@ export function ModuleCard({
   unit,
   spokenHeadline,
   compactDetails = "",
+  notice,
+  historyNotice,
   accent,
   compact,
   accessibilityActions,
@@ -154,6 +156,12 @@ export function ModuleCard({
               </Text>
             </View>
             <WidgetAccent value={accent}>{children}</WidgetAccent>
+            {historyNotice}
+            {notice && (
+              <Text variant="label" accessibilityLiveRegion="polite">
+                {notice}
+              </Text>
+            )}
           </>
         )}
       </Pressable>

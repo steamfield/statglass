@@ -8,6 +8,7 @@
  * client never times it itself. Paused and stale are their own states and
  * never count as a failed read.
  */
+import { formatClock } from "@core/format";
 import { RING_SPAN_MS } from "@core/generated/types";
 import type { HostLive } from "./live-state";
 
@@ -54,4 +55,18 @@ export function readFailureMs(
 ): number | null | undefined {
   const f = readFailure(state, key);
   return f === null ? undefined : f.lastGoodMs;
+}
+
+/**
+ * The notice a card shows for a failed read, from `readFailureMs`'s value:
+ * `undefined` when the read is fine, otherwise the sentence with the last
+ * good reading's clock time when the ring has one. Both apps show these words.
+ */
+export function readFailureText(
+  lastGoodMs: number | null | undefined
+): string | undefined {
+  if (lastGoodMs === undefined) return undefined;
+  return lastGoodMs === null
+    ? "Sensor read failed"
+    : `Sensor read failed · last value ${formatClock(lastGoodMs)}`;
 }

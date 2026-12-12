@@ -159,8 +159,27 @@ function useCardHistory(
         : null,
     [answer, keys]
   );
-  return { grid, loading: ready && (readingStatus || query.isLoading) };
+  // Only a first read that failed leaves nothing to stitch; a failed refresh
+  // keeps its last good reply and the plot stays as it was.
+  const failure = needed && !query.data && query.isError ? query : null;
+  return {
+    grid,
+    loading: ready && (readingStatus || query.isLoading),
+    failure,
+  };
 }
+
+/** The history read state `HistoryNotice` draws from. */
+export type CardHistoryQuery = Pick<
+  ReturnType<typeof useHostHistory>,
+  | "error"
+  | "failureReason"
+  | "isFetching"
+  | "isPending"
+  | "isError"
+  | "isSuccess"
+  | "refetch"
+>;
 
 /** A duplicate frame can change a headline without moving any chart samples. */
 function useStableValues(edgeMs: number | null, values: Values[]) {
@@ -203,7 +222,7 @@ export function useCardWindow(
   const { intervalMs, edgeMs, firstRingMs } = status;
   const { bucketMs, count, columns } = cardGrid(windowMs, intervalMs, slots);
   const ring = useCardRing(host, keys, windowMs, bucketMs, count, firstRingMs);
-  const { grid, loading } = useCardHistory(
+  const { grid, loading, failure } = useCardHistory(
     host,
     keys,
     windowMs,
@@ -228,5 +247,7 @@ export function useCardWindow(
     edgeMs,
     tEndMs: stored?.endMs ?? ring.newestMs,
     loading: status.loading || loading,
+    /** The failed first history read to show a notice for, else null. */
+    historyFailure: failure,
   };
 }
