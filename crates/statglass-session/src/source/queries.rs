@@ -4,7 +4,8 @@
 use super::RemoteSource;
 use crate::{RemoteError, Result};
 use statglass_proto::{
-    Answer, ErrorCode, HistoryAnswer, HistoryQuery, HostAddresses, HostAlertRules, Query, RuleEntry,
+    Answer, ErrorCode, HistoryAnswer, HistoryQuery, HostAddresses, HostAlertRules, Query,
+    RecentSamplesAnswer, RecentSamplesQuery, RuleEntry,
 };
 use statglass_schema::disk_space::{
     SpaceFile, SpaceReport, SpaceScanStatus, SpaceSubtree, SpaceTarget, SpaceVolume,
@@ -87,6 +88,22 @@ impl RemoteSource {
     pub async fn network_addresses(&self) -> Result<HostAddresses> {
         self.ask(Query::NetworkAddresses, |answer| match answer {
             Answer::NetworkAddresses(addresses) => Some(addresses),
+            _ => None,
+        })
+        .await
+    }
+
+    /// Asks the host for the raw rows its live ring holds for `query.series` since
+    /// `query.since_ms` (D-165).
+    ///
+    /// # Errors
+    ///
+    /// `RemoteError::Unsupported` when the session didn't negotiate
+    /// `RECENT_SAMPLES_FEATURE` or the host refuses the query; the line's transport,
+    /// timeout and protocol errors otherwise.
+    pub async fn recent_samples(&self, query: RecentSamplesQuery) -> Result<RecentSamplesAnswer> {
+        self.ask(Query::RecentSamples(query), |answer| match answer {
+            Answer::RecentSamples(samples) => Some(samples),
             _ => None,
         })
         .await
