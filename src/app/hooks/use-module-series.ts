@@ -1,11 +1,12 @@
+import { MAX_CHART_POINTS } from "@core/chart-buckets";
 import { useHistorySeries } from "~/hooks/use-history-series";
-import {
-  MAX_CHART_POINTS,
-  useWindowSeries,
-  type WindowSeries,
-} from "~/hooks/use-window-series";
+import { useWindowSeries, type WindowSeries } from "~/hooks/use-window-series";
 
-/** Module charts use the live ring for short rolling windows and stored history otherwise. */
+/**
+ * Module charts use the live ring for short rolling windows and stored history otherwise.
+ *
+ * @throws {RangeError} When `windowMs` or the grid interval is not a positive finite number.
+ */
 export function useModuleSeries(
   keys: readonly string[],
   windowMs: number,

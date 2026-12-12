@@ -1,4 +1,9 @@
 import { brushBucketMs } from "@core/brush";
+import {
+  bucketCount,
+  MIRROR_MAX_BARS,
+  mirrorBucketMs,
+} from "@core/chart-buckets";
 import { spanWords } from "@core/live-window";
 import { DAY_MS } from "@core/time-grid";
 import { ChartHistoryStatus } from "~/components/chart-history-status";
@@ -12,28 +17,25 @@ import { useModuleEnd } from "~/hooks/use-module-end";
 import type { GapSpan } from "~/widgets/gap-band";
 import type { Accent } from "~/widgets/lib/accent";
 
-/** Bars across the chart: one per interval up to this, then wider buckets. */
-const MAX_BARS = 120;
-
 /**
  * Bucket width and count for a mirrored chart over `windowMs`: one bar per
  * sample for short windows, at most `maxBars` bars otherwise, each the
  * average of its bucket.
+ *
+ * @throws {RangeError} When the window or interval is not positive and finite, or the bar limit is invalid.
  */
 export function mirrorBuckets(
   windowMs: number,
   intervalMs: number,
   brush = false,
-  maxBars = MAX_BARS
+  maxBars = MIRROR_MAX_BARS
 ): { bucketMs: number; count: number } {
-  const samples = Math.max(1, Math.round(windowMs / intervalMs));
-  const per = Math.max(1, Math.ceil(samples / maxBars));
-  const bucketMs = brush
-    ? brushBucketMs(per * intervalMs, intervalMs)
-    : per * intervalMs;
-  return { bucketMs, count: Math.max(1, Math.round(windowMs / bucketMs)) };
+  const plain = mirrorBucketMs(windowMs, intervalMs, maxBars);
+  const bucketMs = brush ? brushBucketMs(plain, intervalMs) : plain;
+  return { bucketMs, count: bucketCount(windowMs, bucketMs) };
 }
 
+/** Series, time window and presentation for a mirrored module chart. */
 export interface LiveMirrorChartProps
   extends Pick<MirrorChartProps, "hover" | "ticks" | "inset"> {
   /**
@@ -74,6 +76,8 @@ export interface LiveMirrorChartProps
 /**
  * Module-page mirrored chart (plan 4.11, 4.12): `MirrorChart` fed from the
  * module range's buckets, with the history loading line above it.
+ *
+ * @throws {RangeError} When the window, grid interval or bar limit is invalid.
  */
 export function LiveMirrorChart({
   upKey,
