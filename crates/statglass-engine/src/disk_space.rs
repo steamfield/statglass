@@ -3,6 +3,7 @@
 //! hides and drops the report when the dashboard is destroyed. A finished boot-volume
 //! scan also leaves its largest actionable folders (`SpaceHighlights`) in a small
 //! owner-only file, so the Overview can show them without scanning again.
+pub mod developer;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
