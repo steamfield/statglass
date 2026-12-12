@@ -419,7 +419,7 @@ Depends on: phase 3, phase 6
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | apps/mobile/src/data/display-units.ts, apps/mobile/src/hosts/row-context.tsx, apps/mobile/src/hosts/host-row.tsx, apps/mobile/src/host/live-card.tsx, apps/mobile/src/cards/, apps/mobile/src/module/pages/memory/, apps/mobile/src/module/pages/network/, apps/mobile/src/data/processes.ts, packages/core/src/host-readings.ts, packages/core/src/host-readings.test.ts, src/app/routes/dashboard/hosts/_lib/host-card-model.ts, apps/mobile/test/units/ | packages/core/src/format/units.ts, packages/core/src/format/bytes.ts, src/app/hooks/use-units.ts, packages/core/src/popover/cards/memory.ts | | opus | pending | | |
+| a | M | apps/mobile/src/module/pages/network/, apps/mobile/src/data/display-units.ts, apps/mobile/src/hosts/row-context.tsx, apps/mobile/src/hosts/host-row.tsx, apps/mobile/src/host/live-card.tsx, apps/mobile/src/cards/, apps/mobile/src/module/pages/memory/, apps/mobile/src/module/pages/network/, apps/mobile/src/data/processes.ts, packages/core/src/host-readings.ts, packages/core/src/host-readings.test.ts, src/app/routes/dashboard/hosts/_lib/host-card-model.ts, apps/mobile/test/units/ | packages/core/src/format/units.ts, packages/core/src/format/bytes.ts, src/app/hooks/use-units.ts, packages/core/src/popover/cards/memory.ts | | opus | running | deliver/ios-parity-7a | |
 
 #### Lane a brief
 
@@ -463,5 +463,7 @@ Depends on: phase 3, phase 6
 - 2026-12-12: phase 3/5 review: two blocks. The phone row's CPU plot was fitted to its peak with no ticks while the Mac card is 0-100 with a 50 gridline and window ticks (lanes 3a and 3c disagreed; the Mac wins per D-164): fixed on deliver/ios-parity-r35a with the empty-window plot and `HISTORY_TIERS[0].bucket_ms`. Engine constants copied into TS: the selector cap moves to statglass-proto and is exported (deliver/ios-parity-r35b). Follow-ups: per-tick costs in module-series.ts (lane 6a); Power page subscribing per tick at page level, card Network history keeping partial bars beside gaps, and a bench scenario that didn't run product code (r35b).
 
 - 2026-12-12: phase 6 lanes a-d merged. Lane 6c's readout (bucket width) broke lane 6a's overlay tests; fixed in a398da7e. Review fixes merged (r35a: row plot 0-100 with ticks, empty plot, HISTORY_TIERS; desktop lane now uses liveWindowTicks; r35b: Power and Battery subtitles/rings read their own values, card mirror history keeps partial bars, `hostCardsOverview` bench runs the product steps (0.0507 ms, same-sitting old 0.0478, cache removed 0.085), MAX_SAMPLE_SELECTORS exported from statglass-proto). r35b also touched module-frame.tsx (subtitle ReactNode) and added card-window-model.ts and ring-bucket-reader.ts (React-free steps for the bench). Over the size guideline: module-chart.tsx 587, history-chart.tsx 384, module-series.ts 358; split before the final review.
+
+- 2026-12-12: lane 7a dispatched from d33dd9d7 while the phase 6 gate runs (its files don't overlap any open work); it also splits history-chart.tsx. module-chart.tsx and module-series.ts split on deliver/ios-parity-split.
 
 ## Follow-ups
