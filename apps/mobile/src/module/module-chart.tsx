@@ -1,5 +1,5 @@
 /** Interactive module area/line chart with axes, gap bands, annotations, and scrub readout. */
-import { timeTicks, valueTicks } from "@core/chart-math/axis-ticks";
+import { valueTicks } from "@core/chart-math/axis-ticks";
 import { eventLabel } from "@core/events";
 import type { Event, Gap, Module } from "@core/generated/types";
 import { gapBands } from "@core/history-state";
@@ -14,10 +14,9 @@ import { Text } from "@/ui/text";
 import { ChartAnnotationBand } from "@/widgets/chart-annotations";
 import { GapBands } from "@/widgets/gap-bands";
 import {
-  AXIS_CHAR_SCALE,
   AXIS_GAP,
   axisLabelWidth,
-  TimeAxis,
+  RangeTimeAxis,
   ValueAxis,
 } from "./chart-axes";
 import { chartCeiling } from "./chart-ceiling";
@@ -28,7 +27,6 @@ import { usePinnedFrame } from "./chart-scrub";
 import type { Ceiling, ChartGrid, ChartSeries } from "./chart-types";
 
 export type { Ceiling, ChartSeries };
-export { AXIS_CHAR_SCALE, TimeAxis };
 
 interface ModuleChartProps {
   series: readonly ChartSeries[];
@@ -83,15 +81,6 @@ export function ModuleChart({
     [frame.series, ceiling]
   );
   const yTicks = useMemo(() => valueTicks(yMax, format), [yMax, format]);
-  const xTicks = useMemo(
-    () =>
-      timeTicks(fromMs, toMs, width, {
-        clockOffsetMs: 0,
-        nowMs: frame.nowMs,
-        captionScale: axisScale * AXIS_CHAR_SCALE,
-      }),
-    [fromMs, toMs, width, frame.nowMs, axisScale]
-  );
   const annotations = useMemo(
     () =>
       annotationsModel(
@@ -185,7 +174,13 @@ export function ModuleChart({
                 interval={interval}
               />
               <View className="mt-2">
-                <TimeAxis ticks={xTicks} width={width} scale={axisScale} />
+                <RangeTimeAxis
+                  fromMs={fromMs}
+                  toMs={toMs}
+                  nowMs={frame.nowMs}
+                  width={width}
+                  scale={axisScale}
+                />
               </View>
               <GapBands
                 bands={bands}

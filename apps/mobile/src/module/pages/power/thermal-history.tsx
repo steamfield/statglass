@@ -1,5 +1,4 @@
 /** History and live readings for the host's temperature sensors. */
-import { timeTicks } from "@core/chart-math/axis-ticks";
 import { formatTemperature, type TemperatureUnits } from "@core/format";
 import type { HostId } from "@core/generated/types";
 import { historyGrid } from "@core/history-grid";
@@ -18,8 +17,8 @@ import {
   useRefreshOnRangeChange,
 } from "@/data/history";
 import { useHostLive } from "@/data/live";
+import { RangeTimeAxis } from "@/module/chart-axes";
 import { HistoryNotice } from "@/module/history-notice";
-import { AXIS_CHAR_SCALE, TimeAxis } from "@/module/module-chart";
 import { ModuleNotice } from "@/module/module-notice";
 import { Card } from "@/ui/card";
 import { Text } from "@/ui/text";
@@ -56,15 +55,6 @@ function ThermalTimeAxis({
     axisWidth > 0
       ? axisWidth
       : Math.max(0, cardWidth - side.label - side.reading - AXIS_CHROME_WIDTH);
-  const ticks = useMemo(
-    () =>
-      timeTicks(fromMs, toMs, plotWidth, {
-        clockOffsetMs: 0,
-        nowMs,
-        captionScale: axisScale * AXIS_CHAR_SCALE,
-      }),
-    [fromMs, toMs, plotWidth, nowMs, axisScale]
-  );
   return (
     <View className="flex-row items-center gap-2">
       {/* Runtime scaled label column width to align ticks with the heatmap cells. */}
@@ -74,9 +64,13 @@ function ThermalTimeAxis({
         testID="thermal-time-axis"
         onLayout={({ nativeEvent }) => setAxisWidth(nativeEvent.layout.width)}
       >
-        {ticks.length > 0 && (
-          <TimeAxis ticks={ticks} width={plotWidth} scale={axisScale} />
-        )}
+        <RangeTimeAxis
+          fromMs={fromMs}
+          toMs={toMs}
+          nowMs={nowMs}
+          width={plotWidth}
+          scale={axisScale}
+        />
       </View>
       {/* Runtime scaled reading column width to align ticks with the heatmap cells. */}
       <View style={{ width: side.reading }} />
