@@ -742,6 +742,31 @@ export type DestinationView = {
 	last: DeliveryRecord | null,
 };
 
+export type DeveloperFiles = {
+	rows: DeveloperLocation[],
+	previous_ms: number | null,
+	partial: boolean,
+	truncated: boolean,
+	shared_excluded: boolean,
+};
+
+export type DeveloperFolder = {
+	handle: number,
+	path: string,
+	bytes: number | null,
+	dependencies: boolean,
+};
+
+export type DeveloperLocation = {
+	path: string,
+	checkout: boolean,
+	builds: number | null,
+	dependencies: number | null,
+	previous_bytes: number | null,
+	complete: boolean,
+	folders: DeveloperFolder[],
+};
+
 export type DeviceIntentInfo = {
 	host: HostId,
 	host_name: string,
@@ -3338,6 +3363,15 @@ export type SpaceKind = "folder" | "file" |
  *  unreadable and skipped folders, unmounted volumes. Not measured, so drawn as a gap.
  */
 "other";
+
+/**  A location in the retained tree. None selects the volume root. */
+export type SpaceLocation = {
+	node: number | null,
+	exact: boolean,
+	previous_bytes: number | null,
+	previous_ms: number | null,
+	current_bytes: number | null,
+};
 
 /**  One entry in a folder's breakdown. */
 export type SpaceNode = {

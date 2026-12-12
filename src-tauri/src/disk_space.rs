@@ -241,3 +241,71 @@ fn reveal(path: &std::path::Path) -> Result<(), CommandError> {
                 })
         })
 }
+
+#[tauri::command]
+#[specta::specta]
+pub async fn disk_space_locate(
+    state: State<'_, AppState>,
+    host: HostId,
+    report: u32,
+    parts: Vec<String>,
+    largest: Option<u32>,
+) -> Result<statglass_engine::disk_space::developer::SpaceLocation, CommandError> {
+    guard()?;
+    state.local_host(host)?;
+    if parts.len() > 256
+        || (largest.is_some() && !parts.is_empty())
+        || parts.iter().any(|s| {
+            s.is_empty()
+                || s.len() > 1024
+                || matches!(s.as_str(), "." | "..")
+                || s.contains(['/', '\0'])
+        })
+        || parts.iter().map(String::len).sum::<usize>() > 16384
+    {
+        return Err(CommandError::DiskSpace {
+            message: "Invalid report location".into(),
+        });
+    }
+    let service = state.disk_space.clone();
+    Ok(spawn_blocking(move || service.locate(report, &parts, largest)).await??)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn disk_space_developer_files(
+    state: State<'_, AppState>,
+    host: HostId,
+    report: u32,
+) -> Result<statglass_engine::disk_space::developer::DeveloperFiles, CommandError> {
+    guard()?;
+    state.local_host(host)?;
+    let service = state.disk_space.clone();
+    Ok(spawn_blocking(move || service.developer_files(report)).await??)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn disk_space_reveal_developer_folder(
+    state: State<'_, AppState>,
+    host: HostId,
+    report: u32,
+    handle: u32,
+) -> Result<(), CommandError> {
+    guard()?;
+    state.local_host(host)?;
+    let service = state.disk_space.clone();
+    spawn_blocking(move || reveal(&service.developer_folder(report, handle)?)).await?
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn disk_space_forget_comparison(
+    state: State<'_, AppState>,
+    host: HostId,
+) -> Result<(), CommandError> {
+    guard()?;
+    state.local_host(host)?;
+    state.disk_space.forget_comparison();
+    Ok(())
+}

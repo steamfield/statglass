@@ -23,12 +23,14 @@ Screen layout follows [wireframes](developer-monitoring/wireframes.md) and exist
 
 ### Phase 1: Developer utilities
 
+Scaffold: 8192355831eabb02b9d760a2ee7903f8dcbdf43c
+
 Demo: `bun run dev:fast`, open Processes and choose Ports, scan Disk space twice, inspect Developer files and return to Contents.
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | L | crates/statglass-collect/src/macos/listeners, crates/statglass-collect/src/macos/listeners.rs, crates/statglass-collect/src/macos/libproc.rs, crates/statglass-collect/src/macos/ports.rs | ports.md | cargo test -p statglass-collect ports | codex | pending | | local endpoints and checkout details verified |
-| b | L | crates/statglass-collect/src/disk_space, crates/statglass-collect/src/macos/space.rs, crates/statglass-engine/src/disk_space.rs, crates/statglass-engine/src/disk_space | storage.md | cargo test -p statglass-engine disk_space | codex | pending | | complete comparable summaries and safe reveal |
+| a | L | crates/statglass-collect/src/macos/listeners, crates/statglass-collect/src/macos/listeners.rs, crates/statglass-collect/src/macos/libproc.rs, crates/statglass-collect/src/macos/ports.rs | ports.md | cargo test -p statglass-collect ports | codex | running | t3/macos-listening-ports | local endpoints and checkout details verified |
+| b | L | crates/statglass-collect/src/disk_space, crates/statglass-collect/src/macos/space.rs, crates/statglass-engine/src/disk_space.rs, crates/statglass-engine/src/disk_space | storage.md | cargo test -p statglass-engine disk_space | codex | running | t3/developer-disk-utilities | complete comparable summaries and safe reveal |
 | c | L | src/app/routes/dashboard/disk-space, src/app/hooks/use-disk-space.ts, tests/e2e/disk-space.spec.ts | disk-experience.md | bun run test -- src/app/routes/dashboard/disk-space | codex | pending | | navigation, restore, feedback and folder changes |
 
 #### Lane a brief

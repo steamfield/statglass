@@ -17,6 +17,7 @@ import type {
   CommandError,
   DeliveryOutcome,
   Destination,
+  DeveloperFiles,
   DeviceIntentInfo,
   DiskIoDevices,
   DiskIoPage,
@@ -94,6 +95,7 @@ import type {
   SettingsSnapshot,
   SpaceFile,
   SpaceHighlights,
+  SpaceLocation,
   SpaceReport,
   SpaceScanStatus,
   SpaceSubtree,
@@ -472,6 +474,22 @@ export interface Transport {
     host: HostId
   ): Promise<CommandResult<SpaceHighlights | null>>;
   /** Shows a folder of the highlights in Finder (local only). */
+  diskSpaceLocate(
+    host: HostId,
+    report: number,
+    parts: string[],
+    largest: number | null
+  ): Promise<CommandResult<SpaceLocation>>;
+  diskSpaceDeveloperFiles(
+    host: HostId,
+    report: number
+  ): Promise<CommandResult<DeveloperFiles>>;
+  diskSpaceRevealDeveloperFolder(
+    host: HostId,
+    report: number,
+    handle: number
+  ): Promise<CommandResult<null>>;
+  diskSpaceForgetComparison(host: HostId): Promise<CommandResult<null>>;
   diskSpaceRevealHighlight(path: string): Promise<CommandResult<null>>;
   getUpdateStatus(): Promise<UpdateStatus>;
   checkForUpdates(): Promise<CommandResult<UpdateStatus>>;

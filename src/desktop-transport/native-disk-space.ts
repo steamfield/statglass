@@ -13,6 +13,10 @@ export function nativeDiskSpace(): Pick<
   | "diskSpaceReveal"
   | "diskSpacePath"
   | "diskSpaceHighlights"
+  | "diskSpaceLocate"
+  | "diskSpaceDeveloperFiles"
+  | "diskSpaceRevealDeveloperFolder"
+  | "diskSpaceForgetComparison"
   | "diskSpaceRevealHighlight"
 > {
   return {
@@ -31,6 +35,10 @@ export function nativeDiskSpace(): Pick<
     diskSpacePath: (host, report, target) =>
       commands.diskSpacePath(host, report, target),
     diskSpaceHighlights: (host) => commands.diskSpaceHighlights(host),
+    diskSpaceLocate: commands.diskSpaceLocate,
+    diskSpaceDeveloperFiles: commands.diskSpaceDeveloperFiles,
+    diskSpaceRevealDeveloperFolder: commands.diskSpaceRevealDeveloperFolder,
+    diskSpaceForgetComparison: commands.diskSpaceForgetComparison,
     diskSpaceRevealHighlight: (path) => commands.diskSpaceRevealHighlight(path),
   };
 }
