@@ -217,6 +217,12 @@ export interface ModuleRead {
   selection: readonly SeriesSelector[];
   /** The series keys the grid is built from; often a subset of the selection. */
   gridKeys: readonly string[];
+  /**
+   * Whether a bucket that touches a gap is left empty (default true). Bar charts
+   * pass false, as the desktop's mirror charts do: the host averages only the
+   * measured part of a bucket, and the gap band still marks the missing time.
+   */
+  breakAtGaps?: boolean;
 }
 
 function useEventsInRange(
@@ -236,7 +242,7 @@ function useEventsInRange(
  */
 export function useModuleHistory(
   host: HostId,
-  { module, selection, gridKeys }: ModuleRead,
+  { module, selection, gridKeys, breakAtGaps = true }: ModuleRead,
   range: HistoryRange,
   width: PlotWidth,
   enabled: boolean
@@ -255,10 +261,11 @@ export function useModuleHistory(
             data,
             gridKeys,
             displayedRange.fromMs,
-            displayedRange.toMs
+            displayedRange.toMs,
+            breakAtGaps
           )
         : null,
-    [data, gridKeys, displayedRange]
+    [data, gridKeys, displayedRange, breakAtGaps]
   );
   const events = useEventsInRange(data?.events, displayedRange);
   return { ...query, data, grid, displayedRange, events };

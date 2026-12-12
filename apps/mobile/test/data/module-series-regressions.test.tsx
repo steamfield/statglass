@@ -9,14 +9,13 @@ import type {
 } from "@core/generated/types";
 import { MOCK_HOST_ID } from "@core/mock/fixtures";
 import { createMockTransport, type MockTransport } from "@core/mock-transport";
-import { MINUTE_MS } from "@core/time-grid";
+import { CPU_HERO } from "@core/module-hero";
+import { DAY_MS, HOUR_MS, MINUTE_MS } from "@core/time-grid";
 import { afterEach, expect, jest, test } from "@jest/globals";
 import { mockAppState } from "@test/helpers/mock-app-state";
 import {
   layoutChart,
   MODULE_TEST_NOW,
-  openModule,
-  selectMoreRange,
   setModuleClock,
   waitForLiveSubscriber,
 } from "@test/helpers/module-screen";
@@ -24,12 +23,14 @@ import { renderWithProviders } from "@test/render";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { ExpoRoot } from "expo-router";
 import { getMockContext } from "expo-router/testing-library";
-import { useState } from "react";
-import { Pressable } from "react-native";
-import { useHistoryRange } from "@/data/history";
+import { Profiler, useState } from "react";
+import { Pressable, View } from "react-native";
+import { type ModuleRead, useHistoryRange } from "@/data/history";
 import { useHostLiveSubscription } from "@/data/live";
-import { useModuleSeries } from "@/data/module-series";
+import { type SeriesGrid, useModuleSeries } from "@/data/module-series";
 import { useRingBuckets } from "@/data/ring-buckets";
+import { ModuleChart } from "@/module/module-chart";
+import { SeriesChart } from "@/module/series-chart";
 import { Text } from "@/ui/text";
 
 afterEach(() => {
@@ -184,9 +185,105 @@ async function clearPin() {
   await chartAction("activate");
 }
 
-async function openCpu(transport: MockTransport) {
-  await openModule(transport, "cpu");
+const CPU_READ: ModuleRead = {
+  module: "cpu",
+  selection: CPU_HERO.keys.map((metric) => ({ metric, labels: [] })),
+  gridKeys: CPU_HERO.keys,
+};
+
+function cpuLines(grid: SeriesGrid | null) {
+  return CPU_HERO.lines(grid?.values ?? {}).map((line) => ({
+    ...line,
+    label: line.key === "cpu.total" ? "Total" : "System",
+  }));
+}
+
+/** Which profiled subtrees committed, in order: "stats" (a page sibling) or "chart". */
+let commits: string[] = [];
+const recordCommit = (id: string) => {
+  commits.push(id);
+};
+
+/** Stands in for a page's stats: reads only what `useModuleSeries` returns. */
+function StatsProbe({ settled }: { settled: boolean }) {
+  return (
+    <Text variant="body">
+      {settled ? "History settled" : "Reading history"}
+    </Text>
+  );
+}
+
+/**
+ * A CPU module page reduced to its chart: `useModuleSeries` at page level, the chart
+ * drawn through `SeriesChart` with the real `ModuleChart`, and a sibling stats block.
+ */
+function CpuSeriesPage() {
+  useHostLiveSubscription(MOCK_HOST_ID);
+  const [windowMs, setWindowMs] = useState(15 * MINUTE_MS);
+  const [width, setWidth] = useState<number | null>(null);
+  const range = useHistoryRange(windowMs, 0);
+  const series = useModuleSeries(MOCK_HOST_ID, CPU_READ, range, width, true);
+  return (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="1 hour"
+        onPress={() => setWindowMs(HOUR_MS)}
+      />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="7 days"
+        onPress={() => setWindowMs(7 * DAY_MS)}
+      />
+      <Profiler id="stats" onRender={recordCommit}>
+        <StatsProbe settled={!series.isPending} />
+      </Profiler>
+      <View
+        testID="history-plot-layout"
+        onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+      >
+        <Profiler id="chart" onRender={recordCommit}>
+          <SeriesChart
+            series={series}
+            hostName="Studio"
+            render={(view) => (
+              <ModuleChart
+                key={windowMs}
+                series={cpuLines(view.grid)}
+                gaps={series.data?.gaps ?? []}
+                ceiling={100}
+                format={formatPercent}
+                range={view.displayedRange}
+                nowMs={Math.max(view.displayedRange.toMs, range.toMs)}
+                events={series.events ?? []}
+                clockOffsetMs={0}
+                height={220}
+                accent="cpu"
+                module="cpu"
+                label="CPU history"
+                grid={view.grid}
+                loading={view.loading}
+              />
+            )}
+          />
+        </Profiler>
+      </View>
+    </>
+  );
+}
+
+async function openCpu(transport: MockTransport, windowButton?: string) {
+  commits = [];
+  await renderWithProviders(
+    <ExpoRoot context={routes(CpuSeriesPage)} location="/" />,
+    { transport }
+  );
+  if (windowButton)
+    await fireEvent.press(
+      await screen.findByRole("button", { name: windowButton })
+    );
   await layoutChart();
+  await screen.findByText("History settled");
 }
 
 test("a 15-minute CPU chart draws 900 one-second ring points after ticks, with history before the ring", async () => {
@@ -215,11 +312,7 @@ test("a one-hour CPU chart averages the ring into 720 five-second buckets", asyn
   setModuleClock();
   const transport = createMockTransport({ autoTick: false, historyRows: 0 });
   storeHistory(transport);
-  await openModule(transport, "cpu");
-  await fireEvent.press(
-    await screen.findByRole("tab", { name: "1h, History range" })
-  );
-  await layoutChart();
+  await openCpu(transport, "1 hour");
   await startRing(transport, rows(300, [20, 5]));
   for (let i = 1; i <= 4; i++)
     await tick(transport, EDGE + i * SECOND, [40, 5]);
@@ -238,10 +331,7 @@ test("a 7-day CPU chart draws stored history even with a full ring", async () =>
   setModuleClock();
   const transport = createMockTransport({ autoTick: false, historyRows: 0 });
   const history = storeHistory(transport);
-  await openModule(transport, "cpu");
-  await screen.findByRole("tab", { name: "More, History range" });
-  await selectMoreRange("Last 7 days");
-  await layoutChart();
+  await openCpu(transport, "7 days");
   await startRing(transport, rows(300, [20, 5]));
   await tick(transport, EDGE + SECOND, [30, 6]);
 
@@ -297,6 +387,19 @@ test("buckets before the first ring row show history and later ones only the rin
   expectReading(EDGE - 3 * SECOND, 77, 7);
 });
 
+test("a ring one row short of the window leaves only the oldest bucket to history", async () => {
+  setModuleClock();
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+  storeHistory(transport);
+  await openCpu(transport);
+  await startRing(transport, rows(899, [20, 5]));
+
+  await chartAction("increment");
+  expectReading(EDGE - 899 * SECOND, 77, 7);
+  await chartAction("increment");
+  expectReading(EDGE - 898 * SECOND, 20, 5);
+});
+
 test("older ring rows arriving later replace the history head", async () => {
   setModuleClock();
   const transport = createMockTransport({ autoTick: false, historyRows: 0 });
@@ -323,7 +426,7 @@ test("older ring rows arriving later replace the history head", async () => {
   expectReading(EDGE - 11 * SECOND, 40, 4);
 });
 
-test("a failed history read keeps drawing the live ring and says why history is missing", async () => {
+test("a failed history read keeps drawing the live ring with no history notice", async () => {
   setModuleClock();
   const transport = createMockTransport({ autoTick: false, historyRows: 0 });
   const original = transport.hostHistory.bind(transport);
@@ -341,12 +444,51 @@ test("a failed history read keeps drawing the live ring and says why history is 
   await openCpu(transport);
   await startRing(transport, rows(300, [20, 5]));
 
-  expect(
-    await screen.findByText(/^Update StatGlass on .* to see history$/)
-  ).toBeOnTheScreen();
   await readFromNewest();
   expectReading(EDGE, 20, 5);
+  // History failing while the ring covers the window is not this chart's error.
+  expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
+  expect(screen.queryByText(/to see history/)).not.toBeOnTheScreen();
+  expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen();
   expect(screen.queryByText("No samples in this range")).not.toBeOnTheScreen();
+});
+
+test("a failed history read is shown under the chart once history is its source", async () => {
+  setModuleClock();
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+  const original = transport.hostHistory.bind(transport);
+  jest.spyOn(transport, "hostHistory").mockImplementation(async (request) =>
+    request.events_for === "cpu"
+      ? {
+          status: "error",
+          error: {
+            kind: "remote_unsupported",
+            message: "History is unsupported",
+          },
+        }
+      : original(request)
+  );
+  await openCpu(transport, "7 days");
+  await startRing(transport, rows(300, [20, 5]));
+
+  expect(
+    await screen.findByText("Update StatGlass on Studio to see history")
+  ).toBeOnTheScreen();
+});
+
+test("a live tick re-renders the chart but not the page's other sections", async () => {
+  setModuleClock();
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+  storeHistory(transport);
+  await openCpu(transport);
+  await startRing(transport, rows(300, [20, 5]));
+
+  commits = [];
+  await tick(transport, EDGE + SECOND, [30, 6]);
+  expect(commits).toContain("chart");
+  expect(commits).not.toContain("stats");
+  await readFromNewest();
+  expectReading(EDGE + SECOND, 30, 6);
 });
 
 test("the ring chart keeps its rows through background and draws new ticks after foreground", async () => {
@@ -388,7 +530,12 @@ function EmptyKeys() {
     true
   );
   return (
-    <Text variant="body">{`${series.source} ${JSON.stringify(series.grid?.values ?? null)}`}</Text>
+    <SeriesChart
+      series={series}
+      render={(view) => (
+        <Text variant="body">{`${view.source} ${JSON.stringify(view.grid?.values ?? null)}`}</Text>
+      )}
+    />
   );
 }
 
