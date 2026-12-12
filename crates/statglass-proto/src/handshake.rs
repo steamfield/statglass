@@ -86,6 +86,8 @@ pub const USAGE_HISTORY_FEATURE: &str = "query.usage-history.v1";
 pub const HISTORY_QUERY_FEATURE: &str = "query.history.v1";
 /// Addresses on the host's network (D-155).
 pub const ADDRESSES_QUERY_FEATURE: &str = "query.addresses.v1";
+/// Raw live-ring rows for chosen series (D-165). Offered by hosts whose ring can answer it.
+pub const RECENT_SAMPLES_FEATURE: &str = "query.recent-samples.v1";
 
 /// The features this build offers: every `SyncPage` row kind it knows.
 pub fn local_features() -> BTreeSet<String> {

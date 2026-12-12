@@ -759,6 +759,7 @@ fn approved(payload: &PairingPayload, address: &str) -> (PairReply, MobileHost) 
             device: "7F3A2C".into(),
             hosts: vec![approved],
             unavailable: Vec::new(),
+            units: None,
         },
         saved,
     )
@@ -779,6 +780,7 @@ async fn approval_uses_the_ephemeral_key_then_starts_and_persists_the_restricted
             name: host.name.clone(),
             offered: Vec::new(),
             unavailable: Vec::new(),
+            units: None,
         }
     );
     let mut session = fixture.next_session("approved.tailnet").await;
@@ -946,6 +948,7 @@ async fn repairing_replaces_the_endpoint_and_key_without_renaming_the_host() {
             name: first.name,
             offered: Vec::new(),
             unavailable: Vec::new(),
+            units: None,
         }
     );
     timeout(WAIT, first_dial.closing).await.unwrap().unwrap();

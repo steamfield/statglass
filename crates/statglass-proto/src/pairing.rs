@@ -3,7 +3,7 @@
 //! base45 is written here rather than taken from a crate.
 use crate::{CodecError, handover::UnavailableHost};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use statglass_schema::HostId;
+use statglass_schema::{HostId, SharedUnits};
 use std::time::Duration;
 
 /// The characters of the six-character pairing code: no 0/O/1/I/L, so it reads aloud.
@@ -75,6 +75,15 @@ pub struct PairStart {
     pub model: String,
 }
 
+/// Reads [`PairReply::Approved::units`], or `None` when the value doesn't decode.
+fn lenient_units<'de, D>(d: D) -> Result<Option<SharedUnits>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = ciborium::Value::deserialize(d)?;
+    Ok(value.deserialized::<SharedUnits>().ok())
+}
+
 /// Where a pairing stands.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -93,6 +102,16 @@ pub enum PairReply {
         hosts: Vec<BundleHost>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         unavailable: Vec<UnavailableHost>,
+        /// The approving Mac's memory and network units. Absent from hosts that don't
+        /// share units (the headless agent, older Macs), and read as absent when it
+        /// doesn't decode, so a unit this build doesn't know never fails a pairing the
+        /// host already approved.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "lenient_units"
+        )]
+        units: Option<SharedUnits>,
     },
     Denied,
     Expired,

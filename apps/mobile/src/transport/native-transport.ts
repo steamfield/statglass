@@ -142,6 +142,8 @@ export function createNativeTransport(
         method: "network_addresses",
         args: { host },
       }),
+    recentSamples: (args) =>
+      callCore(native, { method: "recent_samples", args }),
     setDemand: (demand) =>
       callCore(native, { method: "set_demand", args: { demand } }),
     setProcessInterest: (host, interested, view, stream) =>

@@ -363,6 +363,7 @@ mod tests {
             device: "7F3A2C".into(),
             hosts: vec![payload.host.clone()],
             unavailable: Vec::new(),
+            units: None,
         };
         let approve = async {
             let start = read_pair_frame::<PairStart>(&mut peer).await.unwrap();
@@ -485,6 +486,7 @@ mod tests {
             device: "7F3A2C".into(),
             hosts: vec![payload.host.clone()],
             unavailable: Vec::new(),
+            units: None,
         };
         let remote = async {
             read_pair_frame::<PairStart>(&mut peer).await.unwrap();
@@ -600,6 +602,7 @@ mod tests {
                     device: "7F3A2C".into(),
                     hosts: vec![other],
                     unavailable: Vec::new(),
+                    units: None,
                 },
             )
             .await

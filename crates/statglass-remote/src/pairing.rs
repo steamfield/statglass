@@ -69,6 +69,12 @@ pub trait HandoverSource: Send + Sync {
     fn handover(&self, device: DeviceTag, key: &EcdsaP256Public, name: &str) -> Handover;
 }
 
+/// The units the approving host shares with a phone, read at approval time so a change
+/// made while the app runs is what the phone gets. The headless agent sets none.
+pub trait UnitsSource: Send + Sync {
+    fn units(&self) -> Option<statglass_schema::SharedUnits>;
+}
+
 /// Why the host could not offer or decide a pairing.
 #[derive(Debug, thiserror::Error)]
 pub enum PairingError {
@@ -86,6 +92,7 @@ pub struct PairingHost {
     commands: PairCommands,
     state: Mutex<HostState>,
     handover: Mutex<Option<Arc<dyn HandoverSource>>>,
+    units: Mutex<Option<Arc<dyn UnitsSource>>>,
 }
 
 #[derive(Default)]
@@ -128,11 +135,17 @@ impl PairingHost {
             commands,
             state: Mutex::default(),
             handover: Mutex::default(),
+            units: Mutex::default(),
         }
     }
 
     pub fn set_handover(&self, source: Arc<dyn HandoverSource>) {
         *self.handover.lock_ok() = Some(source);
+    }
+
+    /// Shares this host's units with phones it approves from now on.
+    pub fn set_units(&self, source: Arc<dyn UnitsSource>) {
+        *self.units.lock_ok() = Some(source);
     }
 
     /// Installs a pairing line for `host` valid for `ttl` and returns the QR payload.
@@ -314,6 +327,7 @@ impl PairingHost {
             device: device.to_string(),
             hosts: vec![offer.host.clone()],
             unavailable: Vec::new(),
+            units: None,
         };
         let summary = if let Some(source) = source {
             let (key, name) = (key.clone(), device_name.clone());
@@ -675,6 +689,7 @@ mod tests {
             device: DeviceTag::from_key(&device_key()).to_string(),
             hosts: vec![mac, source.offered.clone()],
             unavailable: vec![source.unavailable.clone()],
+            units: None,
         };
         assert!(pairing.approve(&nonce, NOW).is_err());
         let (reply, summary) = pairing.pending_with_summary(&nonce, NOW);
@@ -736,6 +751,7 @@ mod tests {
                 device: DeviceTag::from_key(&device_key()).to_string(),
                 hosts: vec![mac],
                 unavailable: Vec::new(),
+                units: None,
             },
         );
         assert!(summary.is_none());

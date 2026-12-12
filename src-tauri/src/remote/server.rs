@@ -396,6 +396,7 @@ mod tests {
                     device,
                     hosts: vec![bundle],
                     unavailable: Vec::new(),
+                    units: None,
                 })
             );
             stop.send(true).unwrap();

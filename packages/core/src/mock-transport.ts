@@ -97,6 +97,7 @@ import { MockPower } from "./mock/power";
 import { MockProcesses } from "./mock/processes";
 import { ok } from "./mock/protocol";
 import { MockQueries } from "./mock/queries";
+import { createMockRecentSamples } from "./mock/recent-samples";
 import { MockRemotes } from "./mock/remote";
 import { mockRemoteMethods } from "./mock/remote-alerts";
 import { MockRing } from "./mock/ring";
@@ -186,6 +187,7 @@ export function createMockTransport(
       ? phoneSparklineFixture
       : createMockHostHistory(queries.methods, now, remote.remotes),
     ...mockAddressesAndPhoneCommands(commands, remote, now, power, flags.linux),
+    recentSamples: createMockRecentSamples(),
     windowLabel: () => options.windowLabel ?? "dashboard",
     push: channels.push,
     subscriberCount: () => channels.live.size,

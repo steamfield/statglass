@@ -1810,6 +1810,18 @@ export type HostRecord = {
 	info: HostInfo,
 };
 
+/**  The host's ring rows per requested series; a series the ring doesn't hold is absent. */
+export type HostSamples = {
+	series: SampleSeries[],
+};
+
+/**  Raw live-ring samples for `series` since `since_ms` on the host's clock (D-165). */
+export type HostSamplesRequest = {
+	host: HostId,
+	series: SeriesSelector[],
+	since_ms: number,
+};
+
 export type HostVitals = {
 	as_of_ms: number | null,
 	cpu_pct: number | null,
@@ -2263,6 +2275,8 @@ export type MobileCall =
 { method: "network_addresses"; args: {
 	host: HostId,
 } } |
+/**  `HostSamples`. Fails `remote_unsupported` on a host without the feature (D-165). */
+{ method: "recent_samples"; args: HostSamplesRequest } |
 /**  `null`. Replaces a stream's process interest. */
 { method: "set_process_interest"; args: {
 	host: HostId,
@@ -2587,6 +2601,11 @@ export type PairedHost = {
 	name: string,
 	offered: OfferedHost[],
 	unavailable: UnavailableHostInfo[],
+	/**
+	 *  The approving Mac's units; `None` from hosts that don't share them. The phone keeps
+	 *  its stored units when this is `None`.
+	 */
+	units: SharedUnits | null,
 };
 
 /**  Why a pairing request failed. */
@@ -3056,6 +3075,19 @@ export type RrJob = {
 /**  The agent's opaque rule revision crosses IPC as a JavaScript number. */
 export type RulesRevision = number;
 
+/**  Rows `interval_ms` apart from `start_ms`; `null` is a row that measured nothing. */
+export type SampleRun = {
+	start_ms: number,
+	interval_ms: number,
+	values: (number | null)[],
+};
+
+/**  One series' rows, in runs that share a sampling interval. */
+export type SampleSeries = {
+	key: SeriesKey,
+	runs: SampleRun[],
+};
+
 export type SamplingPatch = {
 	interval_ms?: number | null,
 	slow_on_battery?: boolean | null,
@@ -3215,6 +3247,15 @@ export type SettingsPatch = {
 export type SettingsSnapshot = {
 	revision: number,
 	settings: Settings,
+};
+
+/**
+ *  The units a Mac shares with a phone it pairs, so both show the same numbers
+ *  (plan/rfc-ios-parity.md 4.5). Temperature stays the phone's locale choice.
+ */
+export type SharedUnits = {
+	network: NetworkUnit,
+	memory: MemoryUnit,
 };
 
 /**  What to ask of the process. */

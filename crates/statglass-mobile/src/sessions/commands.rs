@@ -58,6 +58,7 @@ impl Registry {
             }
             MobileCall::HostHistory(request) => value(self.host_history(request).await?),
             MobileCall::NetworkAddresses { host } => value(self.network_addresses(host).await?),
+            MobileCall::RecentSamples(request) => value(self.recent_samples(request).await?),
             MobileCall::SetProcessInterest {
                 host,
                 interested,

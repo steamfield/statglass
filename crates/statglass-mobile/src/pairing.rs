@@ -103,7 +103,7 @@ async fn pair_with_dialer<D: Dialer>(
 
     let sessions = sessions.clone();
     tokio::task::spawn_blocking(move || {
-        sessions.add_paired_host(host, &device_key, offered, unavailable)
+        sessions.add_paired_host(host, &device_key, offered, unavailable, None)
     })
     .await
     .map_err(|error| CommandError::Internal {

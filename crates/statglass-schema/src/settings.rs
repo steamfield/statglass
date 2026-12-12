@@ -468,6 +468,23 @@ pub enum TemperatureUnit {
     Fahrenheit,
 }
 
+/// The units a Mac shares with a phone it pairs, so both show the same numbers
+/// (plan/rfc-ios-parity.md 4.5). Temperature stays the phone's locale choice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct SharedUnits {
+    pub network: NetworkUnit,
+    pub memory: MemoryUnit,
+}
+
+impl From<UnitSettings> for SharedUnits {
+    fn from(units: UnitSettings) -> Self {
+        Self {
+            network: units.network,
+            memory: units.memory,
+        }
+    }
+}
+
 /// MB/s or Mb/s.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "snake_case")]

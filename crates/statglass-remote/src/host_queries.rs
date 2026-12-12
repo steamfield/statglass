@@ -103,6 +103,11 @@ impl<H: ServedHost> HostServer<H> {
                 crate::history_query::answer(self, query)
             }),
             Query::NetworkAddresses => Answer::NetworkAddresses(self.host().network_addresses()),
+            // Phase 4 lane a answers this from the host's live ring.
+            Query::RecentSamples(_) => Answer::Error {
+                code: ErrorCode::Unsupported,
+                message: "This host does not send recent samples".into(),
+            },
             Query::UsageByApp {
                 from_ms,
                 to_ms,

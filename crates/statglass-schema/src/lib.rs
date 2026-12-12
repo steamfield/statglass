@@ -87,7 +87,7 @@ pub use host::{ClusterInfo, CoreKind, HostId, HostIdentity, HostInfo, HostRecord
 pub use series::{Labels, MetricId, SeriesKey, SeriesParseError, SeriesSelector};
 pub use settings::{
     AlertSettings, ItemMode, MenuBarSettings, PerformanceReason, PowerSource, Readout, Settings,
-    SettingsError,
+    SettingsError, SharedUnits,
 };
 pub use snapshot::{
     BatteryView, ClusterView, CoreView, CpuView, DiskDeviceView, DiskView, FanView,

@@ -144,7 +144,13 @@ test("shows the waiting code and leaves a late approval alone after Cancel", asy
   await act(() =>
     pending.resolve({
       status: "ok",
-      data: { id: "builder", name: "Build host", offered: [], unavailable: [] },
+      data: {
+        id: "builder",
+        name: "Build host",
+        offered: [],
+        unavailable: [],
+        units: null,
+      },
     })
   );
   expect(screen.getByRole("button", { name: "Scan QR" })).toBeOnTheScreen();
