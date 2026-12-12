@@ -137,7 +137,7 @@ Depends on: phase 1
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | L | apps/mobile/src/data/ring-buckets.ts, apps/mobile/src/data/module-series.ts, apps/mobile/src/data/history.ts, apps/mobile/src/module/pages/cpu/index.tsx, apps/mobile/test/data/module-series-regressions.test.tsx | | | opus | running | deliver/ios-parity-2a | |
+| a | L | apps/mobile/src/data/ring-buckets.ts, apps/mobile/src/data/module-series.ts, apps/mobile/src/data/history.ts, apps/mobile/src/module/pages/cpu/index.tsx, apps/mobile/test/data/module-series-regressions.test.tsx, apps/mobile/test/data/host-history.test.tsx, apps/mobile/test/module/chart-pin.test.tsx, apps/mobile/test/module/module-screen.test.tsx | | | opus | merged | deliver/ios-parity-2a | |
 
 #### Lane a brief
 

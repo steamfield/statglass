@@ -139,6 +139,9 @@ test("a long press on a chart whose history failed to load does not pin", async 
   for (let attempt = 0; attempt < 4; attempt++)
     transport.failNext("hostHistory", error);
   await openModule(transport, "cpu");
+  // Seven days is past the live ring, so the chart has only history to draw.
+  await screen.findByRole("tab", { name: "More, History range" });
+  await selectMoreRange("Last 7 days");
   await layoutChart();
   await layoutChart("history-chart-plot");
   await act(() => jest.advanceTimersByTimeAsync(1100));
