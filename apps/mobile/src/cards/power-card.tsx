@@ -72,6 +72,7 @@ export function PowerCard({
   battery,
   awaiting = false,
   stream = null,
+  batteryNotice,
   ...chrome
 }: PowerCardProps) {
   const card = powerCard(power, {
@@ -126,12 +127,22 @@ export function PowerCard({
       {...powerFigures(headline, unit, charge)}
     >
       {chrome.compact ? (
-        <CompactPowerBody stream={stream} battery={card.battery} />
+        <CompactPowerBody
+          stream={stream}
+          battery={card.battery}
+          batteryNotice={batteryNotice}
+        />
       ) : (
         <>
           {completeStack && <StackBar segments={[...card.segments]} />}
           {items.length > 0 && <StatList layout="grid" items={items} />}
-          {card.battery && <BatteryDetails card={card.battery} showCharge />}
+          {card.battery && (
+            <BatteryDetails
+              card={card.battery}
+              showCharge
+              notice={batteryNotice}
+            />
+          )}
           {note && <Text variant="caption">{note}</Text>}
         </>
       )}

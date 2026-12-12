@@ -13,14 +13,15 @@ import { GestureDetector } from "react-native-gesture-handler";
 import type { HistoryRange } from "@/data/history";
 import type { SeriesGrid } from "@/data/module-series";
 import { useNiceCeiling } from "@/data/nice-ceiling";
+import { ChartReadout } from "@/module/chart-readout";
 import { useChartScrub } from "@/module/chart-scrub";
+import type { ChartSeries } from "@/module/chart-types";
 import { Text } from "@/ui/text";
 import { ChartAnnotationBand } from "@/widgets/chart-annotations";
 import { GapBands } from "@/widgets/gap-bands";
 import { MirrorBarsPlot } from "@/widgets/mirror-bars";
 import { DirectionCeiling, NetworkTimeAxis } from "./history-axes";
 import { networkReadout } from "./history-readout";
-import { NetworkReadout } from "./history-readout-view";
 
 const { upKey, downKey, upLabel, downLabel, minCeiling } = NETWORK_HERO.chart;
 // The desktop's module mirror chart: 72 up, 120 down and the 1 pt axis, 193 in all.
@@ -28,7 +29,8 @@ const UP_HEIGHT = 72;
 const DOWN_HEIGHT = 120;
 const HEIGHT = UP_HEIGHT + DOWN_HEIGHT + 1;
 const SUBJECT = "Network history, upload above the line, download below";
-const NO_VALUES: readonly (number | null)[] = [];
+// Never written to; typed as the chart series' values so the readout can take it.
+const NO_VALUES: ChartSeries["values"] = [];
 // Rolling history refreshes once a minute, so a missed refresh breaks the hold.
 const REFRESH = { intervalMs: MINUTE_MS };
 const HistoryBars = memo(MirrorBarsPlot);
@@ -57,8 +59,7 @@ export function NetworkHistoryChart({
   const { fromMs, toMs } = range;
   const span = toMs - fromMs;
   const format = useCallback(
-    (bytesPerSecond: number | null) =>
-      formatRate(bytesPerSecond, { units: rate }),
+    (bytesPerSecond: number) => formatRate(bytesPerSecond, { units: rate }),
     [rate]
   );
   const up = grid?.values[upKey] ?? NO_VALUES;
@@ -109,7 +110,7 @@ export function NetworkHistoryChart({
     () => gapBandsModel(gapSpecs, fromMs, toMs),
     [gapSpecs, fromMs, toMs]
   );
-  const { time, resolution, upload, download, gapNote, accessibilityValue } =
+  const { time, resolution, values, gapNote, accessibilityValue } =
     networkReadout({
       slot: scrub.slot,
       firstMs,
@@ -221,12 +222,12 @@ export function NetworkHistoryChart({
         scale={Math.min(1.5, fontScale)}
       />
       {time !== null && (
-        <NetworkReadout
+        <ChartReadout
           time={time}
           resolution={resolution}
-          upload={upload}
-          download={download}
+          values={values}
           gapNote={gapNote}
+          accent="net"
           clear={scrub.isPinned ? scrub.clear : undefined}
         />
       )}

@@ -79,6 +79,8 @@ export interface PowerCardProps extends CardChrome {
   awaiting?: boolean;
   /** The 14 pt system-power trace of the compact card. Null draws no trace. */
   stream?: StreamAreaData | null;
+  /** The battery's read-failure notice, shown by its meter rather than under the card. */
+  batteryNotice?: string | undefined;
 }
 
 /** What the host answered about its addresses, as the Network card needs it. */

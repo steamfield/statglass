@@ -59,11 +59,9 @@ function PowerBody({
     includeBattery ? selectBattery : noBattery,
     shallow
   );
-  const notice = useReadNotice(
-    host,
-    "power.system",
-    ...(includeBattery ? ["battery.charge"] : [])
-  );
+  // As on the Mac, the card's notice is system power's; the battery's sits by its meter.
+  const notice = useReadNotice(host, "power.system");
+  const batteryReadNotice = useReadNotice(host, "battery.charge");
   const props: PowerCardProps & ModuleCardProps = {
     ...chrome,
     notice,
@@ -74,6 +72,7 @@ function PowerBody({
     source,
     battery,
     awaiting,
+    batteryNotice: includeBattery ? batteryReadNotice : undefined,
   };
   return <PowerCard {...props} stream={stream} />;
 }
