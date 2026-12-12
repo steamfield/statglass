@@ -124,7 +124,8 @@ function useCardHistory(
   windowMs: number,
   columns: number,
   status: ReturnType<typeof cardStatus>,
-  needed: boolean
+  needed: boolean,
+  breakAtGaps: boolean
 ) {
   const ready = needed && status.connected && !status.loading;
   const { data: remote, isLoading: readingStatus } = useHostStatus(host, ready);
@@ -155,9 +156,15 @@ function useCardHistory(
   const grid = useMemo(
     () =>
       answer
-        ? historyGrid(answer.page, keys, answer.range.fromMs, answer.range.toMs)
+        ? historyGrid(
+            answer.page,
+            keys,
+            answer.range.fromMs,
+            answer.range.toMs,
+            breakAtGaps
+          )
         : null,
-    [answer, keys]
+    [answer, keys, breakAtGaps]
   );
   return { grid, loading: ready && (readingStatus || query.isLoading) };
 }
@@ -209,7 +216,10 @@ export function useCardWindow(
     windowMs,
     columns,
     status,
-    ring.needsHistory
+    ring.needsHistory,
+    // Mirror bars show Rust's average of measured time beside a gap, as the
+    // desktop Overview's Network chart does; lines break at the gap instead.
+    slots !== "mirror"
   );
   const stored = ring.hasRows ? null : grid;
   const values = keys.map((key) => {

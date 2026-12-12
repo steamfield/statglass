@@ -521,6 +521,27 @@ test("Network requests both directions once and draws old and new mirrored bars 
   expect(data.network?.tEndMs).toBe(edge);
 });
 
+test("a stored Network bar half inside a gap keeps its measured average", async () => {
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+  jest.spyOn(transport, "hostHistory").mockImplementation(async (request) => {
+    const page = historyReply(request);
+    const first = page.series[0]?.points[0]?.t ?? 0;
+    // Asleep from the middle of the oldest stored bucket to the middle of the next.
+    const gap = {
+      start_ms: first + page.bucket_ms / 2,
+      end_ms: first + page.bucket_ms * 1.5,
+      module: null,
+      reason: "sleep" as const,
+    };
+    return { status: "ok", data: { ...page, gaps: [gap] } };
+  });
+  const data = await renderCards(transport, longWindow);
+  await waitFor(() => {
+    expect(data.network?.up.slice(0, 3)).toEqual([40_000, null, 40_000]);
+    expect(data.network?.down.slice(0, 3)).toEqual([80_000, null, 80_000]);
+  });
+});
+
 function cpuFrame(
   transport: MockTransport,
   elapsedMs: number,
