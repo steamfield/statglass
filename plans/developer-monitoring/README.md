@@ -1,6 +1,8 @@
 # Developer monitoring on Mac
 
-Proposed on 2026-12-12 against `4b043685`. No implementation has started. Each pack contains a PRD, an RFC and a delivery plan. [Workflow wireframes](wireframes.md) illustrate actions and sample states. Follow the actual screens and component sources for presentation.
+[Developer utilities](../deliver-developer-utilities.md) implements Ports, Developer files and
+Disk space navigation and comparisons on Mac. Move to Trash, Compare hosts and Projects
+remain proposals. The original planning baseline was `4b043685`. Each pack contains a PRD, an RFC and a delivery plan. [Workflow wireframes](wireframes.md) illustrate actions and sample states. Follow the actual screens and component sources for presentation.
 
 **Start here** — read the [implementation guide](implementation.md), then the selected
 pack's implementation sequence. Two changes to the existing scanner take priority

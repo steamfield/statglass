@@ -1,6 +1,6 @@
 # Implementing developer monitoring
 
-Implementation guide for the [six proposals](README.md). Paths and symbols below refer to
+Original implementation guide for the [six packs](README.md). See the [delivery log](../deliver-developer-utilities.md) for completed work. Paths and symbols below refer to
 the reviewed baseline `4b043685`. Names in contract sketches and files marked **new** are
 proposed. Check the current tree before editing. Each pack has a technical handoff under
 **Implementation sequence**. Start with one feature and ship its smallest useful path.
@@ -16,9 +16,8 @@ proposed. Check the current tree before editing. Each pack has a technical hando
 | [Compare hosts](compare.md#implementation-sequence) | C1. Test an unobserved clock and a measured zero at the same simulated time. | One skewed pair of histories aligns without filling gaps. Then build the picker. |
 | [Projects](projects.md#implementation-sequence) | J1. Reuse P2 on a measured full process list. Record accuracy and latency before any UI. | Pass the attribution gate. Then deliver one grouped batch through the native and mock adapters. |
 
-**Recommended first task.** Implement U1 alone. Start with the route test, prove
-the changed-ID bug, add read-only resolution and restore the selection. Keep the Trash
-adapter out of that change. U2 and U3 can follow without any mutation capability.
+**Remaining scanner work.** Review the current listing and retained identities before
+starting Trash feasibility. Folder reveal does not establish a safe move operation.
 T1 and S1 both extend the bulk listing. Land one representation of kind and identity
 before either consumer depends on it. T2–T3 do not require category inference.
 T4 depends on U1 for navigation and T5 requires independent folder evidence. U4

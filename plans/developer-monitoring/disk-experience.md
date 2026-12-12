@@ -1,6 +1,6 @@
 # Disk space polish · keep your place
 
-Proposed · incremental Mac improvements · [Wireframe](wireframes.md#scan-again) · [Engineering guide](implementation.md)
+[Implemented](../deliver-developer-utilities.md) · incremental Mac improvements · [Wireframe](wireframes.md#scan-again) · [Engineering guide](implementation.md)
 
 ## PRD
 

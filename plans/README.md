@@ -1,16 +1,17 @@
 # Plans
 
+## Developer monitoring
+
+[Developer utilities](deliver-developer-utilities.md) implements the Mac Ports view,
+Developer files and [Disk space navigation and comparison](deliver-disk-space.md).
+The feature packs retain the original rationale, acceptance criteria and wireframes.
+
 ## Proposed
 
-**[Disk space delivery plan](deliver-disk-space.md)** — start here for the ordered
-checklist covering navigation, Move to Trash, scan comparisons and folder safeguards.
-
-[Developer monitoring](developer-monitoring/README.md) includes six product and engineering packs.
-Start with [Disk space polish](developer-monitoring/disk-experience.md) and the
-[Move to Trash feasibility check](developer-monitoring/cleanup.md#implementation-sequence).
-The [implementation guide](developer-monitoring/implementation.md) maps dependencies,
-first tests and integration points for all six proposals.
-[See the workflow wireframes](developer-monitoring/wireframes.md). None of these proposals has started implementation.
+[Move to Trash](developer-monitoring/cleanup.md) needs a native identity and safety check before
+file operations can ship. [Compare hosts](developer-monitoring/compare.md) and
+[Projects](developer-monitoring/projects.md) remain proposals. See the
+[engineering guide](developer-monitoring/implementation.md) for integration points.
 
 ## Delivered
 

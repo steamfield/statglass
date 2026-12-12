@@ -4,6 +4,27 @@ This file tracks where StatGlass is against the plan. Task-level checkboxes live
 
 Agents update this file whenever a phase starts or finishes. Each update adds a log entry: what changed, how it was verified, and anything left open. They also tick the matching checkboxes in the version doc.
 
+## Ports and Disk space on This Mac (2026-12-12)
+
+[Developer utilities](../plans/deliver-developer-utilities.md) reached source revision
+`f9f31bd6`. Processes now has an on-demand Ports view. It checks the socket owner before
+copying a loopback endpoint or opening a browser, and checks Docker publications against
+the connected engine. The live table keeps its own filters and sort order. Disk space
+restores navigation across rescans, links Largest files back to Contents and groups build
+output by checkout in Developer files. Changes use session-only, verified measurements.
+Remote reports and the numeric process port cache retain their previous contracts.
+
+Verification included a native macOS TCP listener, temporary-volume scans, reversed
+hard-link traversal, replaced objects, denied reads and 36 Chromium/WebKit cases.
+The iPhone gate passed after aligning SDK 58 dependencies. The documentation site passed
+246 tests and built 39 pages. Live Docker Desktop and OrbStack testing, a five-person
+usability trial and native Trash feasibility remain open.
+
+The local phase tag `developer-utilities-phase-1` marks `f9f31bd6`.
+`make check bindings-check` passed with 2,391 Rust tests (74 ignored), 3,325 desktop
+and core tests and current generated bindings. The isolated restart acceptance passed
+ordinary, background and remote-setup launches.
+
 ## Developer monitoring proposals (2026-12-12)
 
 The [Disk space delivery plan](../plans/deliver-disk-space.md) sequences the scanner improvements.
@@ -12,7 +33,7 @@ navigation, a guarded local Move to Trash action, Ports, Developer files, Compar
 and Projects. The [engineering guide](../plans/developer-monitoring/implementation.md)
 maps the first changes, dependencies and checks. [Wireframes](../plans/developer-monitoring/wireframes.md)
 show navigation and confirmation states. The original four proposals received independent
-review before the technical expansion. No product code changed. Native feasibility,
+review before the technical expansion. The planning commit changed no product code. Native feasibility,
 including the Trash identity guarantee, and usability trials remain open.
 
 ## Delivery plan audit (2026-12-12)

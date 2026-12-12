@@ -1,6 +1,6 @@
 # 1 · Ports in Processes
 
-Proposed · macOS · [Workflow wireframe](wireframes.md#ports) · [Shared gates](README.md#shared-acceptance-criteria)
+[Implemented](../deliver-developer-utilities.md) · macOS · [Workflow wireframe](wireframes.md#ports) · [Shared gates](README.md#shared-acceptance-criteria)
 
 ## PRD
 

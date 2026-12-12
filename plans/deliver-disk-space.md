@@ -1,12 +1,7 @@
 # Disk space improvements
 
-Status: proposed. Implementation has not started. Baseline `4b043685`, 2026-12-12.
-
-**Start with A1 only.** A user who scans again after cleaning up should land back in the
-folder they were inspecting. Ship that improvement without waiting for a file operation
-or a change to the treemap. This plan orders the work in the existing
-[UX pack](developer-monitoring/disk-experience.md), [cleanup pack](developer-monitoring/cleanup.md)
-and [storage pack](developer-monitoring/storage.md). Use those for the detailed contracts.
+Sections A and C are implemented in [Developer utilities](deliver-developer-utilities.md).
+Sections B and D remain proposals. Finder handles file operations.
 
 Keep the current Disk space page, scanner, single-click navigation, linked hover and
 keyboard controls. Start on This Mac. Leave remote scans read-only. See the
@@ -15,22 +10,22 @@ transitions and the [design system](../plan/design-system.md) for presentation.
 
 ## A. Keep your place
 
-- [ ] **A1 · Restore after Scan again.** Follow [U1](developer-monitoring/disk-experience.md#implementation-sequence).
+- [x] **A1 · Restore after Scan again.** Follow [U1](developer-monitoring/disk-experience.md#implementation-sequence).
   Start with a failing test in [route.test.tsx](../src/app/routes/dashboard/disk-space/route.test.tsx).
   Open three folders, sort by size and focus a child. In the replacement fixture reuse
   the old folder ID for an unrelated directory and assign the surviving folder a new ID.
   Assert the breadcrumb, table contents, sort and focus all belong to the surviving folder.
-- [ ] In [HostSpace](../src/app/routes/dashboard/disk-space/_components/space-view.tsx)
+- [x] In [HostSpace](../src/app/routes/dashboard/disk-space/_components/space-view.tsx)
   capture a one-use return location above the report key. Keep the keyed remount.
   [useSpaceScan](../src/app/hooks/use-disk-space.ts) currently writes start status to
   the query cache and handles errors internally. Return the accepted status or a
   failure outcome to the initiating view as well. Bind the restore request to the
   accepted scan ID. Ignore late results after a new request, navigation or host change.
   Use U1's read-only retained-tree lookup. A restored name never authorizes an action.
-- [ ] **A2 · Inspect siblings.** Follow U2. From Largest files, open the containing
+- [x] **A2 · Inspect siblings.** Follow U2. From Largest files, open the containing
   folder and return to the original list position. Explain a pruned result and offer
   Finder. Preserve Escape and Command-Up.
-- [ ] **A3 · Confirm actions in place.** Follow U3. Keep copy feedback with the row,
+- [x] **A3 · Confirm actions in place.** Follow U3. Keep copy feedback with the row,
   announce it to assistive technology and show retryable errors beside the table.
   Test with a delayed reply after a second row has been selected.
 
@@ -61,10 +56,10 @@ If B is blocked, record the native limitation and continue with C.
 
 ## C. Show what changed
 
-- [ ] **C1 · Measure comparable scans.** Follow [S1–S3](developer-monitoring/storage.md#implementation-sequence).
+- [x] **C1 · Measure comparable scans.** Follow [S1–S3](developer-monitoring/storage.md#implementation-sequence).
   Coordinate the listing changes with B1. Keep the Developer files breakdown useful
   on the first scan. Verify totals with reversed traversal order and shared hard links.
-- [ ] **C2 · Show the current folder's change.** Follow U4. Compare the same verified
+- [x] **C2 · Show the current folder's change.** Follow U4. Compare the same verified
   folder across complete scans of the same scope. Show both measurements and times.
   A missing or replaced item gets an explanation. Never treat it as zero bytes.
 

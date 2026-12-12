@@ -24,6 +24,7 @@ Screen layout follows [wireframes](developer-monitoring/wireframes.md) and exist
 ### Phase 1: Developer utilities
 
 Scaffold: 8192355831eabb02b9d760a2ee7903f8dcbdf43c
+Tag: developer-utilities-phase-1
 
 Demo: `bun run dev:fast`, open Processes and choose Ports, scan Disk space twice, inspect Developer files and return to Contents.
 
@@ -50,7 +51,38 @@ Implement U1–U4 in the existing report. Test changed IDs, cancellation, naviga
 Base 4b043685. The original feature packs were critiqued before their technical expansion.
 The user authorized merge, push and release. Preserve unrelated checkouts.
 
+### Integration and review
+
+The native branches started at `81923558`. The UI branch started at `ac155737` after
+the shell, generated commands and mock report lookups were available. All three
+ownership checks passed after correcting the directory separators in this plan.
+The three implementation commits were `aa5a26cc`, `084bd8c0` and `f3fae732`.
+The landing work in `d55d69c9` added the Ports view, local command lifecycle, Docker
+join and comparison of verified folders outside omitted subtrees. The header keeps the
+view switch beside the title so swapping controls leaves the switch in place.
+
+The Codex review identified five issues. `f9f31bd6` limits in-flight directory evidence,
+marks incomplete totals as lower bounds, verifies a proxy’s publication for every
+action, resolves both orders of dual-stack bindings and restores comparisons on ordinary
+folder navigation. All five findings were accepted. The second review found no blockers.
+
+The final local journeys covered light and dark themes, narrow layouts, keyboard
+navigation, clipboard feedback, restoration and process selection. The gallery and
+neighboring tables were compared with the browser mock. The 36 Playwright cases
+passed in Chromium and WebKit. The iPhone gate passed 883 tests, export and 20 Expo
+Doctor checks after the dependency alignment in `818b2686`.
+
+The local phase tag `developer-utilities-phase-1` marks `f9f31bd6`.
+`make check bindings-check` passed with 2,391 Rust tests (74 ignored), 3,325 desktop
+and core tests and current generated bindings. The isolated restart acceptance passed
+ordinary, background and remote-setup launches.
+
 ## Follow-ups
+
+- Exercise real Docker Desktop and OrbStack publications and run the five-person checkout task.
+- Leave linked worktree branches unknown when a Git pointer cannot be verified. The working directory remains visible.
+- Keep Trash, Projects and host comparison in their separate proposals. No file mutation shipped here.
+
 
 ## Contract review
 

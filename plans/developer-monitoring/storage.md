@@ -1,6 +1,6 @@
 # 2 · Developer storage in Disk space
 
-Proposed · macOS · [Workflow wireframe](wireframes.md#developer-files) · [Shared gates](README.md#shared-acceptance-criteria)
+[Implemented](../deliver-developer-utilities.md) · macOS · [Workflow wireframe](wireframes.md#developer-files) · [Shared gates](README.md#shared-acceptance-criteria)
 
 ## PRD
 
