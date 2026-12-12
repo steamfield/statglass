@@ -47,9 +47,7 @@ function UnitsProbe() {
   const stored = usePhoneSettings((settings) => settings.units);
   return (
     <>
-      <Text testID="display-units">
-        {`${display.memory}:${display.network}`}
-      </Text>
+      <Text testID="display-units">{`${display.bytes}:${display.rate}`}</Text>
       <Text testID="stored-units">
         {stored ? `${stored.memory}:${stored.network}` : "none"}
       </Text>
@@ -121,15 +119,11 @@ test("stores units from a Mac pairing reply and keeps them when a Linux agent se
   };
 
   const { view, onPaired } = await pairThroughFlow(pairing);
-  expect(screen.getByTestId("display-units")).toHaveTextContent(
-    "decimal:bytes_per_sec"
-  );
+  expect(screen.getByTestId("display-units")).toHaveTextContent("GB:MBps");
   expect(screen.getByTestId("stored-units")).toHaveTextContent("none");
 
   await pastePreviewAndConfirm("SGP1:mac");
-  expect(screen.getByTestId("display-units")).toHaveTextContent(
-    "binary:bits_per_sec"
-  );
+  expect(screen.getByTestId("display-units")).toHaveTextContent("GiB:Mbps");
   expect(screen.getByTestId("stored-units")).toHaveTextContent(
     "binary:bits_per_sec"
   );
@@ -148,9 +142,7 @@ test("stores units from a Mac pairing reply and keeps them when a Linux agent se
   );
 
   await pastePreviewAndConfirm("SGP1:linux");
-  expect(screen.getByTestId("display-units")).toHaveTextContent(
-    "binary:bits_per_sec"
-  );
+  expect(screen.getByTestId("display-units")).toHaveTextContent("GiB:Mbps");
   expect(screen.getByTestId("stored-units")).toHaveTextContent(
     "binary:bits_per_sec"
   );
@@ -194,9 +186,7 @@ test("stores the Mac's units when pairing is cancelled but the host still approv
   expect(screen.getByTestId("stored-units")).toHaveTextContent(
     "binary:bits_per_sec"
   );
-  expect(screen.getByTestId("display-units")).toHaveTextContent(
-    "binary:bits_per_sec"
-  );
+  expect(screen.getByTestId("display-units")).toHaveTextContent("GiB:Mbps");
 });
 
 test("stores nothing when pairing is cancelled and the host then refuses", async () => {
@@ -209,9 +199,7 @@ test("stores nothing when pairing is cancelled and the host then refuses", async
   );
 
   expect(screen.getByTestId("stored-units")).toHaveTextContent("none");
-  expect(screen.getByTestId("display-units")).toHaveTextContent(
-    "decimal:bytes_per_sec"
-  );
+  expect(screen.getByTestId("display-units")).toHaveTextContent("GB:MBps");
 });
 
 test("keeps stored units when a pairing attempt fails", async () => {
@@ -237,7 +225,5 @@ test("keeps stored units when a pairing attempt fails", async () => {
   expect(screen.getByTestId("stored-units")).toHaveTextContent(
     "binary:bits_per_sec"
   );
-  expect(screen.getByTestId("display-units")).toHaveTextContent(
-    "binary:bits_per_sec"
-  );
+  expect(screen.getByTestId("display-units")).toHaveTextContent("GiB:Mbps");
 });

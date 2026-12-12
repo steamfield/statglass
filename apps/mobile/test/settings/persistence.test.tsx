@@ -230,9 +230,7 @@ function UnitsProbe() {
   const windowMs = usePhoneSettings((settings) => settings.chartWindowMs);
   return (
     <>
-      <Text testID="display-units">
-        {`${display.memory}:${display.network}`}
-      </Text>
+      <Text testID="display-units">{`${display.bytes}:${display.rate}`}</Text>
       <Text testID="stored-units">
         {stored ? `${stored.memory}:${stored.network}` : "none"}
       </Text>
@@ -255,9 +253,7 @@ test("defaults display units on an upgraded phone with no stored units and resto
   );
   expect(screen.getByRole("button", { name: "Dark" })).toBeSelected();
   expect(screen.getByTestId("stored-units")).toHaveTextContent("none");
-  expect(screen.getByTestId("display-units")).toHaveTextContent(
-    "decimal:bytes_per_sec"
-  );
+  expect(screen.getByTestId("display-units")).toHaveTextContent("GB:MBps");
   await upgraded.unmount();
 
   await renderWithProviders(
@@ -275,9 +271,7 @@ test("defaults display units on an upgraded phone with no stored units and resto
   expect(screen.getByTestId("stored-units")).toHaveTextContent(
     "binary:bits_per_sec"
   );
-  expect(screen.getByTestId("display-units")).toHaveTextContent(
-    "binary:bits_per_sec"
-  );
+  expect(screen.getByTestId("display-units")).toHaveTextContent("GiB:Mbps");
 });
 
 test.each([
@@ -313,9 +307,7 @@ test.each([
     expect(liveSwitch()).not.toBeChecked();
     expect(screen.getByTestId("chart-window")).toHaveTextContent("21600000");
     expect(screen.getByTestId("stored-units")).toHaveTextContent("none");
-    expect(screen.getByTestId("display-units")).toHaveTextContent(
-      "decimal:bytes_per_sec"
-    );
+    expect(screen.getByTestId("display-units")).toHaveTextContent("GB:MBps");
     expect(warning).not.toHaveBeenCalled();
   }
 );
