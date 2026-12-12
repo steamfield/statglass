@@ -196,13 +196,13 @@
     "blocking": false
   },
   "mobile": {
-    "_doc": "Per-tick chart math on the phone, in milliseconds: the median of 300 ticks (after 30 warmup ticks) from `bun apps/mobile/scripts/chart-bench.ts`, Node on the dev Mac. A proxy for JS-thread cost, not device numbers. Baselines are medians to three significant figures; phase 5 of plans/deliver-ios-parity.md fails a run more than regressionPct over the baseline for equal work.",
+    "_doc": "Per-tick chart math on the phone, in milliseconds: the median of 300 ticks (after 30 warmup ticks) of each scenario in apps/mobile/scripts/chart-bench.ts, run with `bun run --cwd apps/mobile bench:chart` (Bun on the dev Mac; a proxy for JS-thread cost, not device numbers; not part of `make check`). The scenarios run product code per tick: the host cards through createCardRingReader and cardWindowValues, the two module scenarios (15 m and 1 h area ladder) through createRingBucketReader, ringGridShape and spliceHead. The script exits non-zero when a scenario is more than regressionPct over its baseline on two consecutive runs. Baselines are medians to three significant figures; lowering one is a ratchet, raising one needs a decision entry.",
     "chartTickMs": {
-      "hostCardsRecompute": 0.0529,
-      "moduleRawWindow15m": 0.0087,
-      "bucketAveragesClosed1h": 0.0032,
-      "historyGrid90": 0.0087,
-      "hostCardsOverview": 0.0507
+      "hostCardsRecompute": 0.0511,
+      "moduleRawWindow15m": 0.0747,
+      "bucketAveragesClosed1h": 0.00667,
+      "historyGrid90": 0.00471,
+      "hostCardsOverview": 0.0405
     },
     "regressionPct": 50
   },

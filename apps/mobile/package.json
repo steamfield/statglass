@@ -10,6 +10,7 @@
     "routes:types": "expo customize tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "test": "jest",
+    "bench:chart": "bun scripts/chart-bench.ts",
     "export:ios": "expo export --platform ios --output-dir dist/ios",
     "expo:check": "expo install --check"
   },

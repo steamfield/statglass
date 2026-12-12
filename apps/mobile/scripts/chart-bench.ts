@@ -8,9 +8,15 @@
  * ticks, after a warmup that is not counted.
  *
  * These are Node numbers on the dev machine: a proxy for JS-thread cost, not
- * device numbers. Run with `bun apps/mobile/scripts/chart-bench.ts`; it takes
- * no arguments and exits non-zero if a scenario throws.
+ * device numbers. Run with `bun run --cwd apps/mobile bench:chart`; it takes no
+ * arguments. It exits non-zero if a scenario throws, or if a scenario's median is
+ * more than `mobile.regressionPct` over its `mobile.chartTickMs` baseline in
+ * `perf-budget.json` on two consecutive runs (a slow scenario is measured again, as
+ * `scripts/perf.sh` does for the engine).
  */
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { MAX_CHART_POINTS } from "@core/chart-buckets";
 import type {
   HistoryPage,
   HostId,
@@ -23,15 +29,9 @@ import {
   type HostLive,
   initialHostLive,
   reduceLive,
-  seriesWindow,
   visitWindow,
   windowSlots,
 } from "@core/live-state";
-import {
-  bucketAverages,
-  bucketIndex,
-  liveBucketCount,
-} from "@core/series-stats";
 import {
   type CardSlots,
   cardGrid,
@@ -40,6 +40,9 @@ import {
   type DrawnValues,
   stableCardValues,
 } from "@/data/card-window-model";
+import { lastHeadIndex, spliceHead } from "@/data/head-stitch";
+import { createRingBucketReader } from "@/data/ring-bucket-reader";
+import { ringGridShape } from "@/data/ring-grid-shape";
 
 const SECOND_MS = 1000;
 const MINUTE_MS = 60 * SECOND_MS;
@@ -60,7 +63,6 @@ const MEASURED_TICKS = 300;
 const CARD_WINDOW_MS = 15 * MINUTE_MS;
 const CARD_SLOTS = 60;
 const MODULE_WINDOW_MS = 15 * MINUTE_MS;
-const BUCKET_MS = 3 * SECOND_MS;
 const HISTORY_POINTS = 90;
 
 type Scenario = (ring: Ring) => void;
@@ -226,31 +228,38 @@ function hostCardsOverview(ring: Ring): Scenario {
   };
 }
 
-function moduleRawWindow15m(): Scenario {
-  return (ring) => {
-    seriesWindow(ring.state, ring.keys[0] as string, MODULE_WINDOW_MS);
-  };
-}
-
-/** Closed buckets are computed once up front; each tick recomputes the open ones. */
-function bucketAveragesClosed1h(ring: Ring): Scenario {
-  const lastBucket = bucketIndex(ring.state.lastTsMs ?? START_MS, BUCKET_MS);
-  const firstBucket = bucketIndex(
-    (ring.state.lastTsMs ?? START_MS) - HOUR_MS,
-    BUCKET_MS
-  );
-  const openAtStart = liveBucketCount(ring.state, ring.keys, BUCKET_MS);
-  bucketAverages(
-    ring.state,
-    ring.keys,
-    BUCKET_MS,
-    firstBucket,
-    lastBucket - openAtStart
-  );
-  return ({ state, keys }) => {
-    const open = liveBucketCount(state, keys, BUCKET_MS);
-    const last = bucketIndex(state.lastTsMs ?? START_MS, BUCKET_MS);
-    bucketAverages(state, keys, BUCKET_MS, last - open + 1, last);
+/**
+ * One module chart's per-tick ring work in `useRingGrid`, through the same pieces: the
+ * area ladder's grid, a `createRingBucketReader` kept across ticks and `spliceHead`
+ * over the head (none here: the hour-long ring covers both windows).
+ */
+function moduleRing(windowMs: number): () => Scenario {
+  return () => {
+    const read = createRingBucketReader();
+    return ({ state, keys }) => {
+      const { bucketMs, count } = ringGridShape(
+        windowMs,
+        gridIntervalMs(state.status),
+        "area",
+        MAX_CHART_POINTS
+      );
+      const buckets = read(state, keys, bucketMs, count);
+      if (buckets.endMs === null)
+        throw new Error("The benchmark ring is empty");
+      const lastIndex = lastHeadIndex(
+        state.columns.firstTsMs(),
+        buckets.endMs,
+        bucketMs,
+        count
+      );
+      if (lastIndex !== null)
+        throw new Error(`The benchmark ring does not cover ${windowMs} ms`);
+      spliceHead(
+        { values: buckets.values, endMs: buckets.endMs, bucketMs },
+        count,
+        null
+      );
+    };
   };
 }
 
@@ -304,15 +313,73 @@ function measure(makeScenario: (ring: Ring) => Scenario): {
   return { msPerTick: median(samples), ticks: MEASURED_TICKS };
 }
 
-function main(): void {
-  const results = {
-    hostCardsRecompute: measure(hostCardsRecompute),
-    moduleRawWindow15m: measure(moduleRawWindow15m),
-    bucketAveragesClosed1h: measure(bucketAveragesClosed1h),
-    historyGrid90: measure(historyGrid90),
-    hostCardsOverview: measure(hostCardsOverview),
+type Results = Record<string, { msPerTick: number; ticks: number }>;
+
+const scenarios: Record<string, (ring: Ring) => Scenario> = {
+  hostCardsRecompute,
+  moduleRawWindow15m: moduleRing(MODULE_WINDOW_MS),
+  bucketAveragesClosed1h: moduleRing(HOUR_MS),
+  historyGrid90,
+  hostCardsOverview,
+};
+
+function measureAll(names: readonly string[]): Results {
+  const results: Results = {};
+  for (const name of names) results[name] = measure(scenarios[name] as never);
+  return results;
+}
+
+/** The `mobile` section of `perf-budget.json`: each scenario's baseline and the allowed overshoot. */
+function readBudget(): {
+  baselines: Record<string, number>;
+  regressionPct: number;
+} {
+  const path = fileURLToPath(
+    new URL("../../../perf-budget.json", import.meta.url)
+  );
+  const { mobile } = JSON.parse(readFileSync(path, "utf8")) as {
+    mobile: { chartTickMs: Record<string, number>; regressionPct: number };
   };
+  return { baselines: mobile.chartTickMs, regressionPct: mobile.regressionPct };
+}
+
+/** Names of the scenarios whose median is over their baseline by more than `regressionPct`. */
+function overBudget(
+  results: Results,
+  baselines: Record<string, number>,
+  regressionPct: number
+): string[] {
+  return Object.keys(results).filter((name) => {
+    const baseline = baselines[name];
+    if (baseline === undefined)
+      throw new Error(`perf-budget.json mobile.chartTickMs has no ${name}`);
+    return (
+      (results[name] as Results[string]).msPerTick >
+      baseline * (1 + regressionPct / 100)
+    );
+  });
+}
+
+function main(): void {
+  const { baselines, regressionPct } = readBudget();
+  const names = Object.keys(scenarios);
+  const results = measureAll(names);
+  let slow = overBudget(results, baselines, regressionPct);
+  if (slow.length > 0) {
+    console.error(
+      `chart-bench: ${slow.join(", ")} over baseline; measuring again`
+    );
+    const again = measureAll(slow);
+    Object.assign(results, again);
+    slow = overBudget(again, baselines, regressionPct);
+  }
   console.log(JSON.stringify(results, null, 2));
+  if (slow.length > 0) {
+    console.error(
+      `chart-bench: ${slow.join(", ")} over baseline by more than ${regressionPct}% on two runs`
+    );
+    process.exitCode = 1;
+  }
 }
 
 try {
