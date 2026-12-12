@@ -1,4 +1,7 @@
+/** Scrub gesture state, pinned-frame holding, and pure readout/marker helpers for module charts. */
 import { nearestTime } from "@core/chart-math";
+import { resolutionLabel } from "@core/format";
+import { type GapBandSpec, gapExplanation } from "@core/history-state";
 import * as Haptics from "expo-haptics";
 import { useMemo, useState } from "react";
 import {
@@ -161,4 +164,93 @@ export function usePinnedFrame<Frame extends PinnableFrame>(
   if (windowSwitched) scrub.clear();
   if (frameToHold !== frozen) setFrozen(frameToHold);
   return { frame, timeGrid, times, scrub };
+}
+
+/** A hollow point marker placed on a line series at the scrubbed bucket. */
+export interface ScrubMarker {
+  key: string;
+  step: 1 | 2 | 3 | 4;
+  /** Distance from the top edge of the plot, in points. */
+  top: number;
+}
+
+/**
+ * Formats the grid's bucket width for a scrub readout ("1 s avg", "15 s avg").
+ * Returns null when the grid has no positive finite `bucketMs` or no buckets,
+ * so width text is never guessed from the requested range.
+ */
+export function scrubResolution(
+  grid: { bucketMs: number } | null | undefined,
+  count: number
+): string | null {
+  if (!grid || count < 1) return null;
+  const { bucketMs } = grid;
+  if (!Number.isFinite(bucketMs) || bucketMs <= 0) return null;
+  return resolutionLabel(bucketMs);
+}
+
+/**
+ * Explains a scrubbed bucket where every series is missing.
+ * Uses the overlapping gap band's explanation when a gap covers the bucket,
+ * and falls back to "No samples" otherwise.
+ *
+ * @param bucketStartMs - Start of the scrubbed bucket, in host time.
+ * @param bucketMs - Bucket width in milliseconds (0 when unknown).
+ */
+export function scrubGapNote(
+  gaps: readonly GapBandSpec[],
+  bucketStartMs: number,
+  bucketMs: number
+): string {
+  const overlapping =
+    bucketMs > 0
+      ? gaps.find(
+          (band) =>
+            band.fromMs < bucketStartMs + bucketMs && band.toMs > bucketStartMs
+        )
+      : gaps.find(
+          (band) => band.fromMs <= bucketStartMs && band.toMs > bucketStartMs
+        );
+  return gapExplanation(overlapping) ?? "No samples";
+}
+
+/**
+ * Y coordinate of a series value inside a plot, matching `streamAreaModel`.
+ *
+ * @param ceiling - Plot y ceiling; values are clamped to `[0, ceiling]`.
+ * @param height - Plot height in points.
+ */
+export function scrubMarkerY(
+  value: number,
+  ceiling: number,
+  height: number
+): number {
+  const domain = ceiling > 0 ? ceiling : 1;
+  const frac = Math.max(0, Math.min(1, value / domain));
+  return height - 1 - frac * (height - 2);
+}
+
+/**
+ * Computes placed markers for every series with a measured value at `slot`.
+ * Returns an empty list for unscrubbed, empty, or zero-height plots.
+ */
+export function scrubMarkers(
+  series: readonly {
+    key: string;
+    step: 1 | 2 | 3 | 4;
+    values: readonly (number | null)[];
+  }[],
+  slot: number,
+  count: number,
+  ceiling: number,
+  height: number
+): ScrubMarker[] {
+  if (slot < 0 || count <= 0 || height <= 0) return [];
+  const markers: ScrubMarker[] = [];
+  for (const { key, step, values } of series) {
+    const value = values[slot - (count - values.length)];
+    if (value == null || !Number.isFinite(value)) continue;
+    markers.push({ key, step, top: scrubMarkerY(value, ceiling, height) });
+  }
+  return markers;
 }

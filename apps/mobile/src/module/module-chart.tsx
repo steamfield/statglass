@@ -1,3 +1,4 @@
+/** Interactive module area/line chart with axes, gap bands, annotations, and scrub readout. */
 import { type CeilingLadder, niceCeiling } from "@core/chart-math";
 import {
   type AxisTick,
@@ -29,11 +30,19 @@ import { resolveColor } from "@/widgets/colors";
 import { GapBands } from "@/widgets/gap-bands";
 import { useReveal } from "@/widgets/lib/reveal";
 import { StreamArea } from "@/widgets/stream-area";
-import { usePinnedFrame } from "./chart-scrub";
+import {
+  type ScrubMarker,
+  scrubGapNote,
+  scrubMarkers,
+  scrubResolution,
+  usePinnedFrame,
+} from "./chart-scrub";
 
-// iOS axis text needs wider boxes than the shared caption estimate.
-const AXIS_CHAR_SCALE = 1.4;
+/** Multiplier for iOS axis text width estimates over the shared caption size. */
+export const AXIS_CHAR_SCALE = 1.4;
 const AXIS_GAP = 8;
+const DOT_SIZE = 7;
+const DOT_RADIUS = DOT_SIZE / 2;
 const axisLabelWidth = (label: string, fontScale: number) =>
   label.length * CHART_CAPTION_CHAR_WIDTH_PX * fontScale * AXIS_CHAR_SCALE;
 
@@ -96,7 +105,8 @@ function ChartLegend({
   );
 }
 
-function TimeAxis({
+/** Horizontal time axis shared by module charts and heatmaps. */
+export function TimeAxis({
   ticks,
   width,
   scale,
@@ -159,26 +169,97 @@ function ValueAxis({
   );
 }
 
+interface ChartFigure {
+  key: string;
+  label: string;
+  step: ChartSeries["step"];
+  figure: string;
+  missing: boolean;
+}
+
+function ScrubMarkers({
+  markers,
+  left,
+  accent,
+}: {
+  markers: readonly ScrubMarker[];
+  left: number;
+  accent: Accent;
+}) {
+  const scheme = useColorScheme() === "dark" ? "dark" : "light";
+  return (
+    <>
+      {markers.map(({ key, step, top }) => (
+        <View
+          key={key}
+          testID="scrub-marker"
+          accessible={false}
+          pointerEvents="none"
+          className="absolute size-[7px] rounded-full border-[1.5px] bg-background"
+          // Runtime pixel coordinates and resolved accent ink for the scrubbed point.
+          style={{
+            left: left - DOT_RADIUS,
+            top: top - DOT_RADIUS,
+            borderColor: resolveColor(
+              { kind: "accent", step, ink: true },
+              scheme,
+              accent
+            ),
+          }}
+        />
+      ))}
+    </>
+  );
+}
+
 function ChartReadout({
   time,
+  resolution,
   values,
+  gapNote,
+  accent,
   clear,
 }: {
   time: string;
-  values: readonly { key: string; label: string; figure: string }[];
+  resolution: string | null;
+  values: readonly ChartFigure[];
+  gapNote: string | null;
+  accent: Accent;
   clear?: (() => void) | undefined;
 }) {
+  const scheme = useColorScheme() === "dark" ? "dark" : "light";
   return (
     <View className="flex-row flex-wrap items-start justify-between gap-2">
       <View className="shrink gap-1">
-        <Text variant="caption" tabular>
-          {time}
-        </Text>
-        {values.map(({ key, label, figure }) => (
-          <Text key={key} variant="value">
-            {label} · {figure}
+        <View className="flex-row flex-wrap items-baseline gap-2">
+          <Text variant="caption" tabular>
+            {time}
           </Text>
-        ))}
+          {resolution && <Text variant="caption">{resolution}</Text>}
+        </View>
+        {gapNote !== null ? (
+          <Text variant="caption">{gapNote}</Text>
+        ) : (
+          values.map(({ key, label, step, figure }) => (
+            <View key={key} className="flex-row items-center gap-1.5">
+              <View
+                accessible={false}
+                className="size-2 rounded-full"
+                // Theme-resolved series ink color.
+                style={{
+                  backgroundColor: resolveColor(
+                    { kind: "accent", step, ink: true },
+                    scheme,
+                    accent
+                  ),
+                }}
+              />
+              <Text variant="value">
+                {label} · {figure}
+              </Text>
+            </View>
+          ))
+        )}
       </View>
       {clear && <Button variant="link" label="Clear pin" onPress={clear} />}
     </View>
@@ -190,11 +271,17 @@ function chartFigures(
   slot: number,
   count: number,
   format: ModuleChartProps["format"]
-) {
+): ChartFigure[] {
   if (slot < 0) return [];
-  return series.map(({ key, label, values, readings = values }) => {
+  return series.map(({ key, label, step, values, readings = values }) => {
     const value = readings[slot - (count - readings.length)];
-    return { key, label, figure: value == null ? MISSING : format(value) };
+    return {
+      key,
+      label,
+      step,
+      figure: value == null ? MISSING : format(value),
+      missing: value == null,
+    };
   });
 }
 
@@ -213,14 +300,59 @@ function chartCeiling(
 
 function spokenReading(
   time: string | null,
-  figures: ReturnType<typeof chartFigures>
+  resolution: string | null,
+  figures: readonly ChartFigure[],
+  gapNote: string | null
 ) {
   if (time === null) return undefined;
+  const header = resolution ? [time, resolution] : [time];
+  if (gapNote !== null) return { text: [...header, gapNote].join(", ") };
   const values = figures.map(
-    ({ label, figure }) =>
-      `${label}: ${figure === MISSING ? "No samples" : figure}`
+    ({ label, figure, missing }) =>
+      `${label}: ${missing ? "No samples" : figure}`
   );
-  return { text: [time, ...values].join(", ") };
+  return { text: [...header, ...values].join(", ") };
+}
+
+function buildChartReadout({
+  selection,
+  slot,
+  series,
+  grid,
+  gapSpecs,
+  count,
+  span,
+  yMax,
+  height,
+  drawSeries,
+  format,
+}: {
+  selection: number | null;
+  slot: number;
+  series: readonly ChartSeries[];
+  grid: ModuleChartProps["grid"];
+  gapSpecs: ReturnType<typeof gapBands>;
+  count: number;
+  span: number;
+  yMax: number;
+  height: number;
+  drawSeries: boolean;
+  format: ModuleChartProps["format"];
+}) {
+  const time =
+    selection === null ? null : formatHistoryTime(selection, span >= DAY_MS);
+  const resolution = scrubResolution(grid, count);
+  const values = chartFigures(series, slot, count, format);
+  const gapNote =
+    selection !== null && values.every(({ missing }) => missing)
+      ? scrubGapNote(gapSpecs, selection, grid?.bucketMs ?? 0)
+      : null;
+  const reading = spokenReading(time, resolution, values, gapNote);
+  const markers =
+    drawSeries && slot >= 0
+      ? scrubMarkers(series, slot, count, yMax, height)
+      : [];
+  return { time, resolution, values, gapNote, reading, markers };
 }
 
 /** Historical plot. Place the shared area grid at its true offset inside the requested span. */
@@ -280,29 +412,38 @@ export function ModuleChart({
       ),
     [frame.events, formatEvent, toMs, span, width, fontScale]
   );
-  const bands = useMemo(
+  const gapSpecs = useMemo(
     () =>
-      gapBandsModel(
-        gapBands(frame.gaps, fromMs, toMs, {
-          ...(module && { module }),
-          style: "duration",
-        }),
-        fromMs,
-        toMs
-      ),
+      gapBands(frame.gaps, fromMs, toMs, {
+        ...(module && { module }),
+        style: "duration",
+      }),
     [frame.gaps, fromMs, toMs, module]
   );
-  const time =
-    scrub.selection === null
-      ? null
-      : formatHistoryTime(scrub.selection, span >= DAY_MS);
-  const values = chartFigures(frame.series, scrub.slot, count, format);
-  const reading = spokenReading(time, values);
+  const bands = useMemo(
+    () => gapBandsModel(gapSpecs, fromMs, toMs),
+    [gapSpecs, fromMs, toMs]
+  );
   const gridLeft = count === 1 ? firstMs - interval : firstMs;
   const axisWidth = Math.max(
     ...yTicks.map(({ label }) => axisLabelWidth(label, axisScale))
   );
   const drawSeries = !loading && width > 0 && count > 0;
+  const crosshairLeft = Math.max(0, Math.min(width - 1, scrub.x));
+  const { time, resolution, values, gapNote, reading, markers } =
+    buildChartReadout({
+      selection: scrub.selection,
+      slot: scrub.slot,
+      series: frame.series,
+      grid: frame.grid,
+      gapSpecs,
+      count,
+      span,
+      yMax,
+      height,
+      drawSeries,
+      format,
+    });
   const reveal = useReveal(loading);
   const showHint = time === null && count > 0;
 
@@ -396,14 +537,22 @@ export function ModuleChart({
                     )}
                   </View>
                   {scrub.slot >= 0 && (
-                    <View
-                      accessible={false}
-                      pointerEvents="none"
-                      className="absolute inset-y-0 w-px bg-foreground"
-                      style={{
-                        left: Math.max(0, Math.min(width - 1, scrub.x)),
-                      }}
-                    />
+                    <>
+                      <View
+                        accessible={false}
+                        pointerEvents="none"
+                        className="absolute inset-y-0 w-px bg-foreground"
+                        // Runtime pixel coordinate of the scrubbed bucket.
+                        style={{ left: crosshairLeft }}
+                      />
+                      {markers.length > 0 && (
+                        <ScrubMarkers
+                          markers={markers}
+                          left={crosshairLeft}
+                          accent={accent}
+                        />
+                      )}
+                    </>
                   )}
                 </View>
               </GestureDetector>
@@ -423,7 +572,10 @@ export function ModuleChart({
       {time && (
         <ChartReadout
           time={time}
+          resolution={resolution}
           values={values}
+          gapNote={gapNote}
+          accent={accent}
           clear={scrub.isPinned ? scrub.clear : undefined}
         />
       )}

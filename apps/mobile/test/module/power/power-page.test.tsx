@@ -4,7 +4,7 @@ import { formatTemperature, formatWatts, temperatureParts } from "@core/format";
 import type { Event } from "@core/generated/types";
 import { capabilities, PROCESSES } from "@core/mock/fixtures";
 import { createMockTransport } from "@core/mock-transport";
-import { DAY_MS, HOUR_MS, MINUTE_MS } from "@core/time-grid";
+import { HOUR_MS, MINUTE_MS } from "@core/time-grid";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 import {
   layoutChart,
@@ -198,7 +198,7 @@ test("shows Mac power figures, isolated chart history and energy-ranked live pro
   );
   expect(plot.getByText("System · 17.2 W")).toBeOnTheScreen();
   expect(
-    screen.getByRole("header", { name: "Battery charge, last 24 hours" })
+    screen.getByRole("header", { name: "Battery charge" })
   ).toBeOnTheScreen();
   const [xcode, , , safari] = PROCESSES;
   if (!xcode || !safari) throw new Error("Missing process fixtures");
@@ -252,7 +252,15 @@ test("shows Mac power figures, isolated chart history and energy-ranked live pro
       ([request]) =>
         request.series[0]?.metric === "battery.charge" &&
         request.events_for === null &&
-        request.to_ms === request.from_ms + DAY_MS
+        request.to_ms === request.from_ms + 15 * MINUTE_MS
+    )
+  ).toBe(true);
+  expect(
+    history.mock.calls.some(
+      ([request]) =>
+        request.series[0]?.metric === "battery.charge" &&
+        request.events_for === null &&
+        request.to_ms === request.from_ms + 5 * MINUTE_MS
     )
   ).toBe(true);
 });

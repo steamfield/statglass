@@ -8,13 +8,14 @@ import {
   mirrorBucketMs,
 } from "@core/chart-buckets";
 import { RANGE_PRESETS } from "@core/chart-range";
-import { formatHistoryTime, formatRate } from "@core/format";
+import { formatHistoryTime, formatRate, resolutionLabel } from "@core/format";
 import type {
   HostHistoryPage,
   HostHistoryRequest,
   LiveStatus,
   SeriesKey,
 } from "@core/generated/types";
+import { PAUSE_EXPLANATION } from "@core/history-state";
 import { createMockTransport, type MockTransport } from "@core/mock-transport";
 import { HOUR_MS, MINUTE_MS } from "@core/time-grid";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
@@ -153,8 +154,12 @@ async function chartAction(actionName: string, times = 1) {
 }
 
 /** What VoiceOver reads at the bar starting at `tMs` with these rates. */
-function reading(tMs: number, rates: { rx: number; tx: number }) {
-  return `${formatHistoryTime(tMs, false)}, Upload ${formatRate(rates.tx)}, Download ${formatRate(rates.rx)}`;
+function reading(
+  tMs: number,
+  rates: { rx: number; tx: number },
+  bucketMs: number
+) {
+  return `${formatHistoryTime(tMs, false)}, ${resolutionLabel(bucketMs)}, Upload ${formatRate(rates.tx)}, Download ${formatRate(rates.rx)}`;
 }
 
 /** The time VoiceOver reads for the selected bar. */
@@ -209,7 +214,7 @@ test.each([
     // The newest bar starts at EDGE and holds only ring rows.
     await chartAction("activate");
     expect(networkChart()).toHaveAccessibilityValue({
-      text: reading(EDGE, RING),
+      text: reading(EDGE, RING, bucketMs),
     });
     await chartAction("decrement");
     expect(readTime()).toBe(formatHistoryTime(EDGE - bucketMs, false));
@@ -285,10 +290,11 @@ test.each([
     storeHistory(transport);
     await openNetwork(transport, 15 * MINUTE_MS);
     await startRing(transport, 900, { extra });
+    const { bucketMs } = desktopMirror(15 * MINUTE_MS, SECOND);
 
     await chartAction("activate");
     expect(networkChart()).toHaveAccessibilityValue({
-      text: reading(EDGE, RING),
+      text: reading(EDGE, RING, bucketMs),
     });
   }
 );
@@ -304,7 +310,7 @@ test("a status with a zero interval still draws the ring on the 1 s grid", async
 
   await chartAction("activate");
   expect(networkChart()).toHaveAccessibilityValue({
-    text: reading(EDGE, RING),
+    text: reading(EDGE, RING, bucketMs),
   });
   await chartAction("decrement");
   expect(readTime()).toBe(formatHistoryTime(EDGE - bucketMs, false));
@@ -351,11 +357,11 @@ test("a stored bar half inside a gap keeps its measured rate beside the gap band
 
   await chartAction("increment", 2);
   expect(networkChart()).toHaveAccessibilityValue({
-    text: reading(partial, STORED),
+    text: reading(partial, STORED, MINUTE_MS),
   });
   await chartAction("increment");
   expect(networkChart()).toHaveAccessibilityValue({
-    text: `${formatHistoryTime(partial + MINUTE_MS, false)}, Upload No samples, Download No samples`,
+    text: `${formatHistoryTime(partial + MINUTE_MS, false)}, 1 min avg, ${PAUSE_EXPLANATION}`,
   });
 });
 

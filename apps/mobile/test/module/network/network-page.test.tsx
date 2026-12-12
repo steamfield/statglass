@@ -1,5 +1,6 @@
 import { formatHistoryTime, formatRate, MISSING } from "@core/format";
 import type { HostAddressesInfo } from "@core/generated/types";
+import { PAUSE_EXPLANATION } from "@core/history-state";
 import { MOCK_HOST_ID } from "@core/mock/fixtures";
 import { createMockTransport } from "@core/mock-transport";
 import { MINUTE_MS } from "@core/time-grid";
@@ -321,15 +322,18 @@ test("Network draws the two rates, direction ceilings and time ticks, and reads 
     nativeEvent: { actionName: "increment" },
   });
   expect(chart).toHaveAccessibilityValue({
-    text: `${formatHistoryTime(first, false)}, Upload ${formatRate(500_000)}, Download ${formatRate(20_000_000)}`,
+    text: `${formatHistoryTime(first, false)}, 1 min avg, Upload ${formatRate(500_000)}, Download ${formatRate(20_000_000)}`,
   });
   await fireEvent(chart, "accessibilityAction", {
     nativeEvent: { actionName: "increment" },
   });
-  expect(screen.getByText("Upload · —")).toBeOnTheScreen();
-  expect(screen.getByText("Download · —")).toBeOnTheScreen();
+  expect(screen.queryByText("Upload · —")).not.toBeOnTheScreen();
+  expect(screen.queryByText("Download · —")).not.toBeOnTheScreen();
+  expect(screen.getAllByText(PAUSE_EXPLANATION).length).toBeGreaterThanOrEqual(
+    1
+  );
   expect(chart).toHaveAccessibilityValue({
-    text: `${formatHistoryTime(first + MINUTE_MS, false)}, Upload No samples, Download No samples`,
+    text: `${formatHistoryTime(first + MINUTE_MS, false)}, 1 min avg, ${PAUSE_EXPLANATION}`,
   });
 });
 
