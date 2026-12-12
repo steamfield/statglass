@@ -28,19 +28,22 @@ function hasTruncatedEvents(data: ModuleSeries["data"]): boolean {
 }
 
 /**
- * Whether the module page should show the live-versus-history note: active when
- * history is the chart's source over a desktop history range (> 1 h or fixed),
- * under compact demand (live frames with no raw rows), or once history loaded.
+ * Whether the module page should show the live-versus-history note: history is the
+ * chart's source and either the range is one the desktop draws from history (fixed, or
+ * longer than `RING_SPAN_MS`) or the host is under compact demand (connected, live
+ * frames arriving, no raw rows).
+ *
+ * @param liveFlowing - Whether the live stream has delivered a frame and is not stale.
  */
 function shouldShowHistoryNote(
   series: ModuleSeries,
   source: SeriesView["source"],
-  hasLiveFrame: boolean
+  liveFlowing: boolean
 ): boolean {
   if (source !== "history") return false;
   const windowMs = series.range.toMs - series.range.fromMs;
   const desktopHistoryRange = !series.range.rolling || windowMs > RING_SPAN_MS;
-  return desktopHistoryRange || hasLiveFrame || series.isSuccess;
+  return desktopHistoryRange || (series.connected && liveFlowing);
 }
 
 /**
@@ -61,15 +64,15 @@ export function SeriesChart({
   render: (view: SeriesView) => ReactNode;
 }) {
   const view = useSeriesView(series);
-  const hasLiveFrame = useHostLive(
+  const liveFlowing = useHostLive(
     series.host,
-    (state) => state.lastFrame !== null
+    (state) => state.lastFrame !== null && !state.stale
   );
   const reportChartState = useContext(ModuleFrameChartReporter);
   const showHistoryNote = shouldShowHistoryNote(
     series,
     view.source,
-    hasLiveFrame
+    liveFlowing
   );
   const eventsTruncated = hasTruncatedEvents(series.data);
   useEffect(() => {
