@@ -90,7 +90,9 @@ export function useHostHistory(
   width: PlotWidth,
   eventsFor: Module | null = null,
   connected = true,
-  refresh = true
+  refresh = true,
+  /** How long a reply stays fresh and cached; a longer time lets a row scrolled back into view reuse it. */
+  cacheMs = HISTORY_CACHE_MS
 ) {
   const transport = usePhoneTransport();
   const focused = useIsFocused();
@@ -114,9 +116,9 @@ export function useHostHistory(
     ),
     enabled,
     subscribed: enabled,
-    staleTime: HISTORY_CACHE_MS,
+    staleTime: cacheMs,
     refetchOnMount: refresh,
-    gcTime: HISTORY_CACHE_MS,
+    gcTime: cacheMs,
     retry: (failures, error) => {
       const kind = commandError(error)?.kind;
       return kind === "remote_busy"

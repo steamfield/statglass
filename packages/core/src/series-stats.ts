@@ -183,7 +183,7 @@ export function liveBucketCount(
 const HEATMAP_BUCKETS_MS = [5000, 15_000, 30_000, MINUTE_MS];
 
 /** Columns a heatmap aims for across its window. */
-const HEATMAP_COLUMNS = 60;
+export const HEATMAP_COLUMNS = 60;
 
 /**
  * Bucket width for a per-series heatmap over `windowMs`: the first step that
