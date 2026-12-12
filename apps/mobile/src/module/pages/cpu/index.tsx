@@ -7,9 +7,10 @@ import { CPU_HERO } from "@core/module-hero";
 import { FULL_TABLE } from "@core/process-interest";
 import { DAY_MS } from "@core/time-grid";
 import { useMemo } from "react";
-import { type ModuleRead, useModuleHistory } from "@/data/history";
+import type { ModuleRead } from "@/data/history";
 import { useHosts } from "@/data/hosts-list";
 import { remoteStatusLine } from "@/data/live";
+import { useModuleSeries } from "@/data/module-series";
 import { HistoryNotice } from "@/module/history-notice";
 import { LiveProcessTable } from "@/module/live-process-table";
 import { ModuleChart } from "@/module/module-chart";
@@ -58,7 +59,7 @@ export function CpuPage({ host, remote }: ModulePageProps) {
   );
   const liveIssue =
     !live && connection.label !== "Connecting" ? connection.label : null;
-  const history = useModuleHistory(host, CPU_READ, range, width, connected);
+  const history = useModuleSeries(host, CPU_READ, range, width, connected);
   const { data, displayedRange, grid, events } = history;
   const series = useMemo(
     () =>
@@ -104,7 +105,8 @@ export function CpuPage({ host, remote }: ModulePageProps) {
               module="cpu"
               label="CPU history"
               grid={grid}
-              loading={history.isPending}
+              // Ring points draw while the history read for stats and events is pending.
+              loading={history.source === "history" && history.isPending}
             />
             <HistoryNotice
               query={history}
