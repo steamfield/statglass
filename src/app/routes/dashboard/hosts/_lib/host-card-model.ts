@@ -314,7 +314,7 @@ function rrBand(
 }
 
 /** The Units defaults, for callers that show no readings (alerts, host settings). */
-const DEFAULT_READING_UNITS: HostReadingUnits = displayUnits(null);
+export const DEFAULT_READING_UNITS: HostReadingUnits = displayUnits(null);
 
 /**
  * A remote host's card. `units` is the Units setting (`useUnits()`) the disk and
@@ -322,9 +322,9 @@ const DEFAULT_READING_UNITS: HostReadingUnits = displayUnits(null);
  */
 export function remoteHostCardModel(
   remote: RemoteHostRecord,
+  units: HostReadingUnits,
   host?: HostRecord,
-  hosts: readonly HostRecord[] = [],
-  units: HostReadingUnits = DEFAULT_READING_UNITS
+  hosts: readonly HostRecord[] = []
 ): HostCardModel {
   const state = connection(remote);
   return {
@@ -361,9 +361,9 @@ export function localHostCardModel(
   vitals: HostVitals | null,
   version: string,
   target: string | null,
+  units: HostReadingUnits,
   job: RrJob | null = null,
-  hosts: readonly HostRecord[] = [],
-  units: HostReadingUnits = DEFAULT_READING_UNITS
+  hosts: readonly HostRecord[] = []
 ): HostCardModel {
   return {
     id: host.id,

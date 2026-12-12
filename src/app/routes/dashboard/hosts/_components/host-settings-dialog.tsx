@@ -16,7 +16,10 @@ import { Switch } from "~/components/ui/switch";
 import { useHostSelection } from "~/lib/host-selection";
 import { MeterTrack } from "~/widgets/meter-track";
 import { useHostSettings } from "../_hooks/use-host-settings";
-import { remoteHostCardModel } from "../_lib/host-card-model";
+import {
+  DEFAULT_READING_UNITS,
+  remoteHostCardModel,
+} from "../_lib/host-card-model";
 import { HostAgentRestart } from "./host-agent-restart";
 import { HostCardActions } from "./host-card-actions";
 import { HostCardStatus } from "./host-card-status";
@@ -167,6 +170,7 @@ export function HostSettingsDialog({
   const selection = useHostSelection();
   const model = remoteHostCardModel(
     remote,
+    DEFAULT_READING_UNITS,
     selection?.hosts.find((host) => host.id === remote.config.id)
   );
   const {

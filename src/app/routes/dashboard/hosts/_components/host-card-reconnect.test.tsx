@@ -4,7 +4,10 @@ import { createMockTransport, type MockTransport } from "@core/mock-transport";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { renderWithProviders } from "@tests/test-utils";
 import { HostSelectionContext } from "~/lib/host-selection";
-import { remoteHostCardModel } from "../_lib/host-card-model";
+import {
+  remoteHostCardModel,
+  DEFAULT_READING_UNITS as units,
+} from "../_lib/host-card-model";
 import HostsRoute from "../route";
 import { HostCardReconnect } from "./host-card-reconnect";
 
@@ -48,7 +51,7 @@ function studio(status: Partial<RemoteHostRecord["status"]>): RemoteHostRecord {
 }
 
 function showPanel(remote: RemoteHostRecord) {
-  const model = remoteHostCardModel(remote);
+  const model = remoteHostCardModel(remote, units);
   if (!model.reconnect) throw new Error("expected a reconnect panel");
   return render(
     <HostCardReconnect panel={model.reconnect} retry={model.retry} />
@@ -137,7 +140,7 @@ describe("host card reconnect panel", () => {
       failure_kind: null,
       route_failures: [],
     });
-    expect(remoteHostCardModel(live).reconnect).toBeNull();
+    expect(remoteHostCardModel(live, units).reconnect).toBeNull();
   });
 });
 

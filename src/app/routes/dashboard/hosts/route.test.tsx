@@ -66,16 +66,22 @@ it("puts Add to iPhone before Add host in the Hosts header", async () => {
 
 it("reads the Hosts cards' network rates in bits per second when Units are bits/s", async () => {
   const { source } = await mount({ scenarios: ["hosts-dashboard"] });
-  const thisMac = await screen.findByRole("region", { name: "This Mac" });
+  const card = (name: string) => within(screen.getByRole("region", { name }));
   // The mock's vitals: 1.25 MB/s down and 148 KB/s up.
-  expect(await within(thisMac).findByText("↓ 1.3 MB/s")).toBeInTheDocument();
+  await waitFor(() => {
+    expect(card("This Mac").getByText("↓ 1.3 MB/s")).toBeInTheDocument();
+    expect(card("nas").getByText("↓ 1.3 MB/s")).toBeInTheDocument();
+  });
 
   await act(() =>
     source.updateSettings({ units: { network: "bits_per_sec" } })
   );
 
-  expect(await within(thisMac).findByText("↓ 10.0 Mb/s")).toBeInTheDocument();
-  expect(within(thisMac).getByText("↑ 1.2 Mb/s")).toBeInTheDocument();
+  await waitFor(() => {
+    expect(card("This Mac").getByText("↓ 10.0 Mb/s")).toBeInTheDocument();
+    expect(card("This Mac").getByText("↑ 1.2 Mb/s")).toBeInTheDocument();
+    expect(card("nas").getByText("↓ 10.0 Mb/s")).toBeInTheDocument();
+  });
 });
 
 it("renders a card for every host, and enables a disabled host", async () => {

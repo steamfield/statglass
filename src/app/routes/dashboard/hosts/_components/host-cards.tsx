@@ -50,7 +50,7 @@ export const RemoteHostCard = memo(function RemoteHostCard({
   }, [select, navigate]);
   const openSettings = useCallback(() => setEditing(true), []);
   if (!remote || !window) return null;
-  const model = remoteHostCardModel(remote, host, selection?.hosts, units);
+  const model = remoteHostCardModel(remote, units, host, selection?.hosts);
   return (
     <>
       <div className="flex h-full flex-col gap-2">
@@ -125,9 +125,9 @@ function LocalCardData({
         vitals.data ?? null,
         version,
         target,
+        units,
         rr.data ?? null,
-        selection?.hosts,
-        units
+        selection?.hosts
       ),
     [host, vitals.data, target, rr.data, selection?.hosts, units]
   );
