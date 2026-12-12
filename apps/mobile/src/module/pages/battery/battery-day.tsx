@@ -15,12 +15,9 @@ import { DAY_MS } from "@core/time-grid";
 import { useRouter } from "expo-router";
 import { memo, useMemo, useState } from "react";
 import { shallow } from "zustand/shallow";
-import {
-  useHistoryRange,
-  useHostHistory,
-  type useModuleHistory,
-} from "@/data/history";
+import { useHistoryRange, useHostHistory } from "@/data/history";
 import { useHostLive } from "@/data/live";
+import type { ModuleSeries } from "@/data/module-series";
 import { HistoryNotice } from "@/module/history-notice";
 import { ModuleChart } from "@/module/module-chart";
 import { Card } from "@/ui/card";
@@ -73,7 +70,7 @@ export function batteryTimeField(
 }
 
 type ChargeHistory = Pick<
-  ReturnType<typeof useModuleHistory>,
+  ModuleSeries,
   | "data"
   | "displayedRange"
   | "grid"
@@ -84,7 +81,11 @@ type ChargeHistory = Pick<
   | "error"
   | "failureReason"
   | "refetch"
+  | "source"
 >;
+
+/** Plot height of the battery charge chart, matching the desktop. */
+const CHARGE_CHART_HEIGHT = 140;
 
 export function BatteryDayCard({
   hostName,
@@ -164,12 +165,12 @@ export function BatteryDayCard({
         events={events}
         formatEvent={formatEvent}
         clockOffsetMs={clockOffset}
-        height={140}
+        height={CHARGE_CHART_HEIGHT}
         accent="battery"
         module="battery"
         label="Battery charge history"
         grid={grid}
-        loading={history.isPending}
+        loading={history.source === "history" && history.isPending}
       />
       <HistoryNotice
         query={history}
@@ -222,7 +223,7 @@ export const EmbeddedBatteryDay = memo(function EmbeddedBatteryDay({
   return (
     <BatteryDayCard
       hostName={hostName}
-      history={{ ...query, grid, data, displayedRange }}
+      history={{ ...query, grid, data, displayedRange, source: "history" }}
       onWidth={setWidth}
       units={units}
       readings={readings}

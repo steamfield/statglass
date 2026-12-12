@@ -22,6 +22,9 @@ import { Card } from "@/ui/card";
 import { CoreLoad } from "./core-load";
 import { CpuStats } from "./stats";
 
+/** Plot height of the total CPU chart, matching the desktop. */
+const CPU_CHART_HEIGHT = 220;
+
 const CPU_READ: ModuleRead = {
   module: "cpu",
   selection: CPU_HERO.keys.map((metric) => ({ metric, labels: [] })),
@@ -100,7 +103,7 @@ export function CpuPage({ host, remote }: ModulePageProps) {
               nowMs={Math.max(displayedRange.toMs, range.toMs)}
               events={events ?? []}
               clockOffsetMs={range.offsetMs}
-              height={160}
+              height={CPU_CHART_HEIGHT}
               accent="cpu"
               module="cpu"
               label="CPU history"

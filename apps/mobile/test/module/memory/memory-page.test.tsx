@@ -136,7 +136,7 @@ test("the host's reported memory series override its OS when choosing a chart", 
 });
 
 test("empty Memory history shows missing peaks and notices for both charts", async () => {
-  const transport = createMockTransport({ autoTick: false });
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
   jest.spyOn(transport, "hostHistory").mockResolvedValue({
     status: "ok",
     data: {
@@ -150,7 +150,9 @@ test("empty Memory history shows missing peaks and notices for both charts", asy
       clamped: [],
     },
   });
-  await openMemory(transport);
+  // No tick: a live row would put one ring point on the 15-minute chart.
+  await openModule(transport, "memory");
+  await layoutChart();
   expect(await screen.findByText("No samples in this range")).toBeOnTheScreen();
   expect(screen.getByText("No swap samples in this range")).toBeOnTheScreen();
   expect(screen.queryByText(/Drag to inspect/)).not.toBeOnTheScreen();

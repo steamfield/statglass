@@ -22,12 +22,9 @@ import { DAY_MS, MINUTE_MS } from "@core/time-grid";
 import { useMemo } from "react";
 import { View } from "react-native";
 import { shallow } from "zustand/shallow";
-import {
-  MODULE_TITLES,
-  type ModuleRead,
-  useModuleHistory,
-} from "@/data/history";
+import { MODULE_TITLES, type ModuleRead } from "@/data/history";
 import { useHostLive, useHostLiveSubscription } from "@/data/live";
+import { type ModuleSeries, useModuleSeries } from "@/data/module-series";
 import { useTemperatureUnits } from "@/data/temperature-unit";
 import { useTemperatureEventLabel } from "@/module/event-labels";
 import { EventLabelContext } from "@/module/events-list";
@@ -52,6 +49,8 @@ const COMPONENTS = [
   { key: "ane", label: "ANE" },
   { key: "dram", label: "DRAM" },
 ] as const;
+/** Plot height of the system power chart, matching the desktop. */
+const POWER_CHART_HEIGHT = 220;
 const SYSTEM_KEY = "power.system";
 const POWER_READ: ModuleRead = {
   module: "power",
@@ -138,7 +137,7 @@ export function PowerPage({ host, remote }: ModulePageProps) {
     ({ capabilities }) => powerAvailability(capabilities),
     shallow
   );
-  const history = useModuleHistory(
+  const history = useModuleSeries(
     host,
     POWER_READ,
     range,
@@ -239,7 +238,7 @@ function PowerDraw({
 }: {
   host: HostId;
   hostName: string | undefined;
-  history: ReturnType<typeof useModuleHistory>;
+  history: ModuleSeries;
   onWidth(width: number): void;
   live: boolean;
   range: ModulePage["range"];
@@ -299,12 +298,12 @@ function PowerDraw({
           events={events ?? []}
           formatEvent={formatEvent}
           clockOffsetMs={range.offsetMs}
-          height={160}
+          height={POWER_CHART_HEIGHT}
           accent="power"
           module="power"
           label={`${MODULE_TITLES.power} history`}
           grid={grid}
-          loading={history.isPending}
+          loading={history.source === "history" && history.isPending}
         />
         <HistoryNotice
           query={history}

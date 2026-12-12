@@ -5,12 +5,13 @@ import { BATTERY_HERO } from "@core/module-hero";
 import { moduleState, unavailableText } from "@core/module-state";
 import { FULL_TABLE } from "@core/process-interest";
 import { DAY_MS } from "@core/time-grid";
-import { type ModuleRead, useModuleHistory } from "@/data/history";
+import type { ModuleRead } from "@/data/history";
 import {
   remoteStatusLine,
   useHostLive,
   useHostLiveSubscription,
 } from "@/data/live";
+import { useModuleSeries } from "@/data/module-series";
 import { useTemperatureUnits } from "@/data/temperature-unit";
 import { useTemperatureEventLabel } from "@/module/event-labels";
 import { EventLabelContext } from "@/module/events-list";
@@ -128,7 +129,7 @@ export function BatteryPage({ host, remote }: ModulePageProps) {
   const caps = useHostLive(host, (s) => s.capabilities);
   const state = moduleState(caps, null, "battery");
   const available = caps !== null && state === "on";
-  const history = useModuleHistory(
+  const history = useModuleSeries(
     host,
     BATTERY_READ,
     range,

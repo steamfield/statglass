@@ -6,12 +6,13 @@ import { moduleState, unavailableText } from "@core/module-state";
 import { FULL_TABLE } from "@core/process-interest";
 import { DAY_MS } from "@core/time-grid";
 import { useMemo } from "react";
-import { type ModuleRead, useModuleHistory } from "@/data/history";
+import type { ModuleRead } from "@/data/history";
 import {
   remoteStatusLine,
   useHostLive,
   useHostLiveSubscription,
 } from "@/data/live";
+import { useModuleSeries } from "@/data/module-series";
 import { HistoryNotice } from "@/module/history-notice";
 import { LiveProcessTable } from "@/module/live-process-table";
 import { ModuleChart } from "@/module/module-chart";
@@ -34,6 +35,9 @@ const GPU_READ: ModuleRead = {
   })),
   gridKeys: plotKeys,
 };
+/** Plot height of the utilization chart, matching the desktop. */
+const UTILIZATION_CHART_HEIGHT = 200;
+const POWER_CHART_HEIGHT = 140;
 const processView = { ...FULL_TABLE, gpu: true };
 const powerCeiling = { min: 1 };
 
@@ -83,7 +87,7 @@ export function GpuPage({ host, remote }: ModulePageProps) {
     page;
   const unavailable = useHostLive(host, gpuUnavailable);
   const { available, notice } = gpuReadState(remote, unavailable, page);
-  const history = useModuleHistory(host, GPU_READ, range, width, available);
+  const history = useModuleSeries(host, GPU_READ, range, width, available);
   const { data, displayedRange, grid, events } = history;
   const utilization = useMemo(
     () =>
@@ -115,7 +119,8 @@ export function GpuPage({ host, remote }: ModulePageProps) {
     clockOffsetMs: range.offsetMs,
     accent: "gpu",
     grid,
-    loading: history.isPending,
+    // Ring points draw while the history read for stats and events is pending.
+    loading: history.source === "history" && history.isPending,
   } as const;
 
   return (
@@ -144,7 +149,7 @@ export function GpuPage({ host, remote }: ModulePageProps) {
                 series={utilization}
                 ceiling={100}
                 format={formatPercent}
-                height={160}
+                height={UTILIZATION_CHART_HEIGHT}
                 module="gpu"
                 label="GPU history"
               />
@@ -174,7 +179,7 @@ export function GpuPage({ host, remote }: ModulePageProps) {
                 series={power}
                 ceiling={powerCeiling}
                 format={formatWatts}
-                height={140}
+                height={POWER_CHART_HEIGHT}
                 module="power"
                 label="GPU power"
               />

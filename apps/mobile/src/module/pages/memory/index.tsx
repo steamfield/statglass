@@ -14,12 +14,13 @@ import { currentLayout, keysOf } from "@core/live-selectors";
 import { MEMORY_PRESSURE_HERO, memoryUsedHero } from "@core/module-hero";
 import { FULL_TABLE } from "@core/process-interest";
 import { DAY_MS } from "@core/time-grid";
-import { type ModuleRead, useModuleHistory } from "@/data/history";
+import type { ModuleRead } from "@/data/history";
 import {
   remoteStatusLine,
   useHostLive,
   useHostLiveSubscription,
 } from "@/data/live";
+import { type ModuleSeries, useModuleSeries } from "@/data/module-series";
 import { HistoryNotice } from "@/module/history-notice";
 import { LiveProcessTable } from "@/module/live-process-table";
 import { ModuleChart } from "@/module/module-chart";
@@ -37,6 +38,9 @@ const MEMORY_READ: ModuleRead = {
   selection: MEMORY_KEYS.map((metric) => ({ metric, labels: [] })),
   gridKeys: MEMORY_KEYS,
 };
+/** Plot heights of the used-memory and swap charts, matching the desktop. */
+const USED_CHART_HEIGHT = 160;
+const SWAP_CHART_HEIGHT = 110;
 const NO_EVENTS: readonly Event[] = [];
 const NO_STATS: readonly SeriesHistoryStats[] = [];
 const NO_GAPS: readonly Gap[] = [];
@@ -76,7 +80,7 @@ export function MemoryPage({ host, remote }: ModulePageProps) {
   } = useModulePage(host, remote);
   const total = record?.info.mem_total_bytes ?? null;
   useHostLiveSubscription(host);
-  const history = useModuleHistory(host, MEMORY_READ, range, width, connected);
+  const history = useModuleSeries(host, MEMORY_READ, range, width, connected);
   return (
     <ModuleFrame
       title="Memory"
@@ -133,7 +137,7 @@ function MemoryCharts({
   hostName: string | undefined;
   live: boolean;
   total: number | null;
-  history: ReturnType<typeof useModuleHistory>;
+  history: ModuleSeries;
   nowMs: number;
   onWidth(width: number): void;
 }) {
@@ -161,7 +165,7 @@ function MemoryCharts({
     nowMs: Math.max(nowMs, displayedRange.toMs),
     grid,
     clockOffsetMs,
-    loading: history.isPending,
+    loading: history.source === "history" && history.isPending,
     module: "memory",
     accent: "mem",
   } as const;
@@ -181,7 +185,7 @@ function MemoryCharts({
           ceiling={pressure ? 100 : total || { min: 1 }}
           format={pressure ? formatPercent : formatBytes}
           events={events ?? NO_EVENTS}
-          height={160}
+          height={USED_CHART_HEIGHT}
           label={plot.subject}
         />
         <HistoryNotice
@@ -205,7 +209,7 @@ function MemoryCharts({
           ceiling={{ min: 100e6 }}
           format={formatBytes}
           events={NO_EVENTS}
-          height={110}
+          height={SWAP_CHART_HEIGHT}
           label="Swap used"
         />
         {history.isSuccess && !hasSwapSamples && (
