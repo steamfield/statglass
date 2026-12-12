@@ -11,13 +11,6 @@
  * device numbers. Run with `bun apps/mobile/scripts/chart-bench.ts`; it takes
  * no arguments and exits non-zero if a scenario throws.
  */
-import { brushBucketMs } from "@core/brush";
-import {
-  bucketCount,
-  MAX_CHART_POINTS,
-  mirrorBucketMs,
-  plainBucketMs,
-} from "@core/chart-buckets";
 import type {
   HistoryPage,
   HostId,
@@ -39,6 +32,14 @@ import {
   bucketIndex,
   liveBucketCount,
 } from "@core/series-stats";
+import {
+  type CardSlots,
+  cardGrid,
+  cardWindowValues,
+  createCardRingReader,
+  type DrawnValues,
+  stableCardValues,
+} from "@/data/card-window-model";
 
 const SECOND_MS = 1000;
 const MINUTE_MS = 60 * SECOND_MS;
@@ -58,7 +59,6 @@ const MEASURED_TICKS = 300;
 
 const CARD_WINDOW_MS = 15 * MINUTE_MS;
 const CARD_SLOTS = 60;
-const MIRROR_BARS = 40;
 const MODULE_WINDOW_MS = 15 * MINUTE_MS;
 const BUCKET_MS = 3 * SECOND_MS;
 const HISTORY_POINTS = 90;
@@ -189,46 +189,36 @@ function hostCardsRecompute(): Scenario {
   };
 }
 
-/** Mirror useRingBuckets for a fixed grid and a single uninterrupted ring epoch. */
-function cachedCard(keys: string[], bucketMs: number): Scenario {
-  const count = bucketCount(CARD_WINDOW_MS, bucketMs);
-  let previousLast: number | undefined;
-  let previousLive: number | undefined;
-  let closed: ReturnType<typeof bucketAverages> = {};
+/**
+ * One host card's per-tick work in `useCardWindow`, through the same pure pieces:
+ * the bucket grid, the cached ring buckets, the stitch onto (here absent) stored
+ * history and the unchanged-values check. The hour-long ring covers the window,
+ * so no history is read.
+ */
+function card(keys: readonly string[], slots: CardSlots): Scenario {
+  const read = createCardRingReader();
+  let drawn: DrawnValues = { edgeMs: null, values: [] };
   return ({ state }) => {
-    const last = bucketIndex(state.lastTsMs ?? START_MS, bucketMs);
-    const live = Math.min(count, liveBucketCount(state, keys, bucketMs));
-    if (last !== previousLast || live !== previousLive) {
-      closed = bucketAverages(
-        state,
-        keys,
-        bucketMs,
-        last - count + 1,
-        last - live
-      );
-      previousLast = last;
-      previousLive = live;
-    }
-    const open = bucketAverages(state, keys, bucketMs, last - live + 1, last);
-    for (const key of keys) {
-      const values = [...(closed[key] ?? []), ...(open[key] ?? [])];
-      if (!values.some((value) => value !== null))
-        throw new Error(`No raw rows for ${key} on the full benchmark ring`);
-    }
+    const intervalMs = gridIntervalMs(state.status);
+    const firstRingMs = state.columns.firstTsMs();
+    const { bucketMs, count } = cardGrid(CARD_WINDOW_MS, intervalMs, slots);
+    const ring = read(state, keys, bucketMs, count, firstRingMs);
+    if (ring.needsHistory)
+      throw new Error(`The benchmark ring does not cover ${keys.join(", ")}`);
+    const { values } = cardWindowValues(keys, ring, null, {
+      bucketMs,
+      count,
+      firstRingMs,
+    });
+    drawn = stableCardValues(drawn, state.lastTsMs, values);
   };
 }
 
 /** Host page at 15 minutes: CPU and GPU areas plus both Network directions. */
 function hostCardsOverview(ring: Ring): Scenario {
-  const interval = gridIntervalMs(ring.state.status);
-  const area = brushBucketMs(
-    plainBucketMs(CARD_WINDOW_MS, interval, MAX_CHART_POINTS),
-    interval
-  );
-  const mirror = mirrorBucketMs(CARD_WINDOW_MS, interval, MIRROR_BARS);
-  const cpu = cachedCard(ring.keys.slice(0, 1), area);
-  const gpu = cachedCard(ring.keys.slice(1, 2), area);
-  const network = cachedCard(ring.keys.slice(2), mirror);
+  const cpu = card(ring.keys.slice(0, 1), "area");
+  const gpu = card(ring.keys.slice(1, 2), "area");
+  const network = card(ring.keys.slice(2), "mirror");
   return (tick) => {
     cpu(tick);
     gpu(tick);
