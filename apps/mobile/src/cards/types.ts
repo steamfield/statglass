@@ -27,6 +27,8 @@ export interface ModuleCardProps
   onToggleDensity(): void;
   onOpen(): void;
   stale: boolean;
+  /** Why the card's collector has no current reading, in the popover's words. */
+  notice?: string | undefined;
 }
 
 /** Props shared by the current card renderers. */
@@ -37,6 +39,7 @@ export interface CardChrome
     | "onToggleDensity"
     | "onOpen"
     | "stale"
+    | "notice"
     | "accessibilityActions"
     | "onAccessibilityAction"
   > {
@@ -67,11 +70,22 @@ export interface PowerCardProps extends CardChrome {
   battery: BatterySelection | null;
   /** No layout yet: draw the expected rows as dashes, never "No power readings". */
   awaiting?: boolean;
+  /** The 14 pt system-power trace of the compact card. Null draws no trace. */
+  stream?: StreamAreaData | null;
+}
+
+/** What the host answered about its addresses, as the Network card needs it. */
+export interface CardAddresses {
+  rows: readonly { label: string; value: string }[];
+  /** Why the addresses couldn't be read at all. */
+  error: string | null;
 }
 
 export interface NetworkCardProps extends CardChrome {
   network: NetworkSelection;
   bars: MirrorBarsData | null;
+  /** Read only for the expanded card; absent when the host gave none. */
+  addresses?: CardAddresses;
 }
 
 export interface BatteryCardProps extends CardChrome {

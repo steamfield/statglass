@@ -2,6 +2,7 @@
 import { networkCard } from "@core/popover/cards";
 import { View } from "react-native";
 import { ModuleCard } from "@/cards/module-card";
+import { NetworkAddresses } from "@/cards/network-addresses";
 import type { NetworkCardProps } from "@/cards/types";
 import { Text } from "@/ui/text";
 import { MirrorBars, MirrorBarsPlot } from "@/widgets/mirror-bars";
@@ -9,7 +10,12 @@ import { MirrorBars, MirrorBarsPlot } from "@/widgets/mirror-bars";
 const MIRROR_HEIGHT = 44;
 
 /** Render the Network readings and chart at the selected density. */
-export function NetworkCard({ network, bars, ...chrome }: NetworkCardProps) {
+export function NetworkCard({
+  network,
+  bars,
+  addresses,
+  ...chrome
+}: NetworkCardProps) {
   const card = networkCard(network, { chartLabel: bars?.ariaLabel });
   // Keep each rate together when Dynamic Type wraps the headline.
   const headline = card.headline
@@ -30,6 +36,7 @@ export function NetworkCard({ network, bars, ...chrome }: NetworkCardProps) {
       ) : (
         <>
           <Text variant="caption">{card.subtitle}</Text>
+          <NetworkAddresses addresses={addresses} />
           {bars ? (
             <MirrorBars
               {...bars}

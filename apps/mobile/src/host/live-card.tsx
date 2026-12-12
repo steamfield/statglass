@@ -1,5 +1,5 @@
 /** Connect host readings and chart windows to the card renderers. */
-import { formatPercent } from "@core/format";
+import { formatPercent, formatWatts } from "@core/format";
 import type { HostId } from "@core/generated/types";
 import {
   selectBattery,
@@ -18,6 +18,8 @@ import {
   networkCard,
   powerCard,
 } from "@core/popover/cards";
+import { readFailureMs, readFailureText } from "@core/read-failure";
+import type { StreamAreaData } from "@core/widget-models/stream-area";
 import { memo } from "react";
 import type { ViewProps } from "react-native";
 import { shallow } from "zustand/shallow";
@@ -38,6 +40,7 @@ import type {
   NetworkCardProps,
   PowerCardProps,
 } from "@/cards/types";
+import { useHostAddresses } from "@/data/addresses";
 import { type PhoneLive, subscribing, useHostLive } from "@/data/live";
 import { useCompactStream, useNetworkBars } from "@/data/live-stream";
 
@@ -52,6 +55,27 @@ const percentCeiling = { formatCeiling: formatPercent };
  */
 const selectAwaiting = (state: PhoneLive) =>
   state.layoutNo === null && subscribing(state);
+
+/**
+ * The first of `keys` whose collector stopped while the connection is live,
+ * as its last good time (`null` when never measured). `readFailureMs` says
+ * nothing for a stale or paused host, so a lost connection shows its
+ * connection state instead.
+ */
+function selectReadFailure(keys: readonly string[]) {
+  return (state: PhoneLive) => {
+    for (const key of keys) {
+      const lastGoodMs = readFailureMs(state, key);
+      if (lastGoodMs !== undefined) return lastGoodMs;
+    }
+    return undefined;
+  };
+}
+
+/** The popover's "Sensor read failed" notice for a card's headline series. */
+function useReadNotice(host: HostId, ...keys: string[]) {
+  return readFailureText(useHostLive(host, selectReadFailure(keys)));
+}
 
 // The raw readings and stream props still feed the scaffold's card bodies.
 // Content and controls use the same ModuleCardProps contract as the polish.
@@ -78,7 +102,10 @@ function Cpu({ host, ...chrome }: LiveProps) {
     height: AREA_HEIGHT,
     compact: chrome.compact,
   });
-  return <CpuPresentation {...chrome} cpu={cpu} stream={stream} />;
+  const notice = useReadNotice(host, "cpu.total");
+  return (
+    <CpuPresentation {...chrome} cpu={cpu} stream={stream} notice={notice} />
+  );
 }
 
 function Memory({
@@ -97,6 +124,7 @@ function Memory({
       : reading;
   const props: MemoryCardProps & ModuleCardProps = {
     ...chrome,
+    notice: useReadNotice(host, "mem.used"),
     card: "memory",
     content: memoryCard(memory, { totalBytes, compact: chrome.compact }),
     memory,
@@ -126,15 +154,46 @@ function Gpu({ host, ...chrome }: LiveProps) {
     compact: chrome.compact,
     yMax: 100,
   });
-  return <GpuPresentation {...chrome} gpu={gpu} stream={stream} />;
+  const notice = useReadNotice(host, "gpu.util");
+  return (
+    <GpuPresentation {...chrome} gpu={gpu} stream={stream} notice={notice} />
+  );
 }
 
-function Power({
+/** Power reads its 14 pt trace only at compact density; expanded draws none. */
+function Power(props: LiveProps & { includeBattery: boolean; macOs: boolean }) {
+  return props.compact ? (
+    <CompactPower {...props} />
+  ) : (
+    <PowerBody {...props} stream={null} />
+  );
+}
+
+function CompactPower(
+  props: LiveProps & { includeBattery: boolean; macOs: boolean }
+) {
+  const stream = useCompactStream(props.host, {
+    accent: "power",
+    seriesKey: "power.system",
+    subject: "System power",
+    height: 14,
+    compact: true,
+    formatCeiling: formatWatts,
+  });
+  return <PowerBody {...props} stream={stream} />;
+}
+
+function PowerBody({
   host,
   includeBattery,
   macOs,
+  stream,
   ...chrome
-}: LiveProps & { includeBattery: boolean; macOs: boolean }) {
+}: LiveProps & {
+  includeBattery: boolean;
+  macOs: boolean;
+  stream: StreamAreaData | null;
+}) {
   const reading = useHostLive(host, selectPower, shallow);
   const awaiting = useHostLive(host, selectAwaiting);
   // A Mac reports power by component; keep those rails while the layout loads.
@@ -145,8 +204,14 @@ function Power({
     includeBattery ? selectBattery : noBattery,
     shallow
   );
+  const notice = useReadNotice(
+    host,
+    "power.system",
+    ...(includeBattery ? ["battery.charge"] : [])
+  );
   const props: PowerCardProps & ModuleCardProps = {
     ...chrome,
+    notice,
     card: "power",
     content: powerCard(power, { battery, powerSource: source }),
     power,
@@ -154,7 +219,7 @@ function Power({
     battery,
     awaiting,
   };
-  return <PowerCard {...props} />;
+  return <PowerCard {...props} stream={stream} />;
 }
 
 const noBattery = () => null;
@@ -173,7 +238,20 @@ const NetworkPresentation = memo(function NetworkPresentation(
 function Network({ host, ...chrome }: LiveProps) {
   const network = useHostLive(host, selectNetwork, shallow);
   const bars = useNetworkBars(host, chrome.compact);
-  return <NetworkPresentation {...chrome} bars={bars} network={network} />;
+  // Only the expanded card shows address lines, and a host that isn't live
+  // gets its connection state rather than a failed addresses read.
+  const live = useHostLive(host, (state) => state.connection === "live");
+  const addresses = useHostAddresses(host, !chrome.compact && live);
+  const notice = useReadNotice(host, "net.rx_total", "net.tx_total");
+  return (
+    <NetworkPresentation
+      {...chrome}
+      bars={bars}
+      network={network}
+      addresses={addresses}
+      notice={notice}
+    />
+  );
 }
 
 function Battery({ host, ...chrome }: LiveProps) {
@@ -181,6 +259,7 @@ function Battery({ host, ...chrome }: LiveProps) {
   const source = useHostLive(host, selectPowerSource);
   const props: BatteryCardProps & ModuleCardProps = {
     ...chrome,
+    notice: useReadNotice(host, "battery.charge"),
     card: "battery",
     content: batteryCard(battery, { powerSource: source }),
     source,
