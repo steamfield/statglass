@@ -82,6 +82,9 @@ test("shows battery charge, capacity, signed power and energy-ranked processes",
       };
     });
   await openBattery(transport);
+  // A fixed 7-day window reads stored history, which this test seeds.
+  await screen.findByRole("tab", { name: "More, History range" });
+  await selectMoreRange("Last 7 days");
   await layoutCharge();
 
   expect(screen.getByText("On battery · 6:12 remaining")).toBeOnTheScreen();
@@ -129,7 +132,9 @@ test("shows battery charge, capacity, signed power and energy-ranked processes",
   );
   expect(screen.getByText("Charge · 81%")).toBeOnTheScreen();
   expect(screen.queryByText(/Alert.*12%/)).not.toBeOnTheScreen();
-  await selectMoreRange("Last 5 minutes");
+  // The chosen 7-day range now sits in the control's third segment.
+  await fireEvent.press(screen.getByRole("tab", { name: "7d, History range" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Last 5 minutes" }));
   await waitFor(() =>
     expect(
       read.mock.calls.some(
@@ -182,6 +187,8 @@ test("retries a busy host, then distinguishes an empty history and its gap from 
       message: "Try again",
     });
   await openBattery(transport);
+  await screen.findByRole("tab", { name: "More, History range" });
+  await selectMoreRange("Last 7 days");
   await layoutCharge();
   expect(screen.getByText("Loading history…")).toBeOnTheScreen();
   await act(() => jest.advanceTimersByTimeAsync(3000));

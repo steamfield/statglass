@@ -253,7 +253,7 @@ test("an in-flight reply cannot extend cache lifetime after the module leaves", 
 });
 
 test("three busy replies keep loading until Retry can start a fresh round", async () => {
-  const transport = createMockTransport({ autoTick: false });
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
   const read = jest.spyOn(transport, "hostHistory");
   for (let attempt = 0; attempt < 6; attempt++) {
     transport.failNext("hostHistory", { kind: "remote_busy", message: "busy" });
@@ -307,7 +307,7 @@ test("a Busy reply schedules no history reads while the app is backgrounded", as
 });
 
 test("Retry recovers an open chart after a transient history failure", async () => {
-  const transport = createMockTransport({ autoTick: false });
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
   const read = jest.spyOn(transport, "hostHistory");
   transport.failNext("hostHistory", {
     kind: "remote_unreachable",
@@ -328,7 +328,7 @@ test("Retry recovers an open chart after a transient history failure", async () 
 });
 
 test("an unsupported host offers an update while its live CPU value changes", async () => {
-  const transport = createMockTransport({ autoTick: false });
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
   const read = jest.spyOn(transport, "hostHistory");
   transport.failNext("hostHistory", {
     kind: "remote_unsupported",

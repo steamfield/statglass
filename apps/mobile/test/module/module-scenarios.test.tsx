@@ -40,6 +40,7 @@ test.each([
   async (scenario, copy) => {
     const transport = createMockTransport({
       autoTick: false,
+      historyRows: 0,
       scenarios: [scenario],
     });
     await openModule(transport, "cpu");

@@ -163,6 +163,7 @@ Depends on: phase 1
 ### Phase 3: hosts list follows the range, on both apps
 
 Scaffold: 800b8924
+Tag: ios-parity-phase-3
 
 Demo: the phone hosts list has a range control; 5 m and 7 d rows draw; the Mac's Hosts cards follow the dashboard range.
 Depends on: phase 1
@@ -285,8 +286,8 @@ Depends on: phase 2
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | apps/mobile/src/module/pages/gpu/, apps/mobile/src/module/pages/memory/, apps/mobile/src/module/pages/power/index.tsx, apps/mobile/src/module/pages/battery/, apps/mobile/src/module/pages/cpu/index.tsx, apps/mobile/test/module/gpu/, apps/mobile/test/module/memory/, apps/mobile/test/module/power/, apps/mobile/test/module/battery/, apps/mobile/test/module/cpu/ | apps/mobile/src/data/module-series.ts | | sonnet | running | deliver/ios-parity-5a | |
-| b | M | apps/mobile/src/module/pages/network/, apps/mobile/src/data/module-series.ts, apps/mobile/src/data/history.ts, apps/mobile/src/module/series-chart.tsx, apps/mobile/test/data/module-series-regressions.test.tsx, apps/mobile/test/module/network/, apps/mobile/test/data/network-series.test.tsx | packages/core/src/chart-buckets.ts, src/app/components/live-mirror-chart.tsx | | opus | running | deliver/ios-parity-5b | |
+| a | M | apps/mobile/src/module/pages/gpu/, apps/mobile/src/module/pages/memory/, apps/mobile/src/module/pages/power/index.tsx, apps/mobile/src/module/pages/battery/, apps/mobile/src/module/pages/cpu/index.tsx, apps/mobile/test/data/host-history.test.tsx, apps/mobile/test/module/module-scenarios.test.tsx, apps/mobile/test/module/module-screen.test.tsx, apps/mobile/test/module/gpu/, apps/mobile/test/module/memory/, apps/mobile/test/module/power/, apps/mobile/test/module/battery/, apps/mobile/test/module/cpu/ | apps/mobile/src/data/module-series.ts | | sonnet | merged | deliver/ios-parity-5a | |
+| b | M | apps/mobile/src/module/pages/network/, apps/mobile/src/data/module-series.ts, apps/mobile/src/data/history.ts, apps/mobile/src/module/series-chart.tsx, apps/mobile/test/data/module-series-regressions.test.tsx, apps/mobile/test/module/network/, apps/mobile/test/data/network-series.test.tsx | packages/core/src/chart-buckets.ts, src/app/components/live-mirror-chart.tsx | | opus | merged | deliver/ios-parity-5b | |
 | c | L | apps/mobile/src/data/live-stream.ts, apps/mobile/src/data/card-window.ts, apps/mobile/src/cards/, apps/mobile/src/host/live-card.tsx, apps/mobile/test/cards/, apps/mobile/test/host/card-stack.test.tsx, apps/mobile/scripts/chart-bench.ts, perf-budget.json | apps/mobile/src/data/ring-buckets.ts, src/app/routes/dashboard/overview/_components/overview-history-charts.tsx | | codex gpt-6.3-astra | merged | foreman/parity-5c | |
 
 #### Lane a brief
@@ -343,10 +344,68 @@ Depends on: phase 4, phase 5
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | apps/mobile/src/data/module-series.ts, apps/mobile/src/data/samples-overlay.ts | | | opus | pending | | |
-| b | M | apps/mobile/src/cards/, apps/mobile/src/host/live-card.tsx, packages/core/src/read-failure.ts | | | sonnet | pending | | |
-| c | M | apps/mobile/src/module/module-chart.tsx, apps/mobile/src/module/module-frame.tsx, apps/mobile/src/module/pages/network/history-chart.tsx, apps/mobile/src/module/pages/battery/battery-day.tsx, apps/mobile/src/module/pages/power/thermal-history.tsx, apps/mobile/src/module/events-list.tsx | | | agy gemini-4-neon | pending | | |
-| d | S | apps/mobile/src/settings/, apps/mobile/src/data/phone-settings.tsx, apps/mobile/src/handover/update-selection.tsx, apps/mobile/src/pairing/screens/preview.tsx | | | codex gpt-6.3-astra | pending | | |
+| a | M | apps/mobile/src/data/module-series.ts, apps/mobile/src/data/samples-overlay.ts, apps/mobile/test/data/samples-overlay.test.tsx | packages/core/src/transport/contracts.ts, packages/core/src/query-keys.ts, packages/core/src/mock/recent-samples.ts, apps/mobile/src/data/ring-buckets.ts | | opus | pending | | |
+| b | M | apps/mobile/src/cards/, apps/mobile/src/host/live-card.tsx, packages/core/src/read-failure.ts, packages/core/src/read-failure.test.ts, apps/mobile/test/cards/ | src/app/hooks/use-read-failure.ts, src/app/routes/popover/_components/popover-cards.tsx, src/app/routes/popover/_components/compact-battery.tsx, apps/mobile/src/module/history-notice.tsx | | sonnet | pending | | |
+| c | M | apps/mobile/src/module/module-chart.tsx, apps/mobile/src/module/module-frame.tsx, apps/mobile/src/module/chart-scrub.ts, apps/mobile/src/module/pages/network/history-chart.tsx, apps/mobile/src/module/pages/battery/battery-day.tsx, apps/mobile/src/module/pages/power/thermal-history.tsx, apps/mobile/src/module/events-list.tsx, apps/mobile/src/module/series-chart.tsx, apps/mobile/test/module/scrub-readout.test.tsx, apps/mobile/test/module/module-states.test.tsx | src/app/components/charts/, src/app/routes/dashboard/ | | agy gemini-4-neon | pending | | |
+| d | S | apps/mobile/src/settings/, apps/mobile/src/data/phone-settings.tsx, apps/mobile/src/handover/update-selection.tsx, apps/mobile/src/pairing/screens/preview.tsx, apps/mobile/test/settings/, apps/mobile/test/handover/, apps/mobile/test/pairing/preview.test.tsx | src/app/routes/dashboard/settings/ | | codex gpt-6.3-astra | pending | | |
+
+#### Lane a brief
+
+- Goal: a module page on a host that advertises recent samples draws 1 Hz from the start of its window, not 10 s history before the page opened (D-165 item 3, the per-series overlay the owner chose).
+- Interface: `useSamplesOverlay(host, keys, range, { enabled }): SamplesOverlay | null` in new `apps/mobile/src/data/samples-overlay.ts`, reading `transport.recentSamples({ host, series, since_ms })` (`PhoneQueries.recentSamples`, `packages/core/src/transport/contracts.ts:127`) under `historyKeys.recentSamples` (`packages/core/src/query-keys.ts:88`). `SamplesOverlay` is per key a list of runs `{ startMs, intervalMs, values }` as the host sent them. `useSeriesView` in `module-series.ts` takes it.
+- Behavior:
+  - Asked once when a ring-sourced chart mounts or its window changes, for the open module's grid keys only, with `since_ms = now - windowMs` (the host clamps to its ring span); never refetched on ticks (`staleTime` until the window or host changes). Not asked for history-sourced charts or windows over `RING_SPAN_MS`.
+  - The head stitch reads, for buckets that end at or before the ring's first row, the overlay's average over the bucket's `[start, end)` first, and the history grid's midpoint value only where the overlay has no sample (overlay absent, partial, or a null value). Overlay rows never enter the live ring, the store or the query cache of history (D-165, data-boundary rule).
+  - Absent feature or `Unsupported` (`remote_unsupported` from the facade, the mock's `phone-old-host` scenario) is silent: the chart keeps the 10 s head, no notice. Other errors are also silent for the chart (the ring still draws) but logged with host and module.
+  - Bucket averaging over runs uses each run's own `intervalMs`; never assume 1 Hz.
+- Entry points: CPU, GPU, Memory, Power, Network pages at 15 m and 1 h; range change while open; host change; old host; app foreground after background (re-ask once, since the head moved).
+- Invalid inputs: a run with `intervalMs <= 0` or values out of order is skipped for that run; an empty answer leaves the history head.
+- Mutations: overlay written into the ring (other cards show 1 Hz they never measured); overlay ignored (head stays 10 s); refetch on every tick; history preferred over overlay; error on an old host shows a notice.
+- Tests (`apps/mobile/test/data/samples-overlay.test.tsx`, mock transport, which answers from its ring and refuses on `phone-old-host`): a 15 m CPU page opened after 10 minutes of mock ring draws 1 s values in buckets before the phone's first ring row; old host keeps the 10 s head with no notice; one request per open, none per tick; Network mirror bars use the overlay too; the ring store is unchanged by the overlay.
+- Out of scope: module chart UI states (lane c).
+- Done when: `bun run --cwd apps/mobile test -- test/data test/module` passes and the mobile typecheck is clean.
+
+#### Lane b brief
+
+- Goal: host page cards show the states the Mac's popover cards show: history failure, collector read failure, compact Power's trace and battery meter, expanded Network's address lines (RFC 4.5, 2.4).
+- Behavior:
+  - History failure: a card whose first history read failed (no reply to stitch) shows a compact `HistoryNotice`-style line with retry under its plot, as module pages do (`apps/mobile/src/module/history-notice.tsx`); a failed refresh that keeps the last good reply shows nothing.
+  - Collector read failure: a card whose collector stopped while the connection stays live shows the popover's notice and last-good-reading wording through `@core/read-failure` (desktop `src/app/hooks/use-read-failure.ts`, `popover-cards.tsx`). Extend `read-failure.ts` only if the phone needs a pure piece the desktop hook keeps in React; the desktop's output must not change (run `bun run test -- packages/core/src/read-failure`).
+  - Compact Power: the 14 px system-power trace and battery meter of the compact popover card (`compact-battery.tsx`).
+  - Expanded Network: the LAN and public address lines the popover shows (the phone has `useHostAddresses`; module Network already uses it).
+- Entry points: host page at compact and expanded density, local and remote hosts, a host with no battery, a host whose addresses query is unsupported.
+- Invalid inputs: missing addresses leave the lines out (no "—" placeholders unless the popover shows them).
+- Mutations: notice shown on a failed refresh with data; read-failure notice on a disconnected host (connection states own that); battery meter on a host with no battery.
+- Tests in `apps/mobile/test/cards/` through the mock transport and its scenarios.
+- Out of scope: chart geometry (phase 5), units (phase 7).
+- Done when: `bun run --cwd apps/mobile test -- test/cards test/host` and `bun run test -- packages/core/src/read-failure` pass; both typechecks clean.
+
+#### Lane c brief
+
+- Goal: module charts read like the desktop's: scrub markers and bucket width, the live-versus-history note, battery and thermal charts that follow the range, truncated event lists that say so.
+- Behavior:
+  - Scrub readout: a point marker per series at the scrubbed bucket and the bucket width in the readout ("15 s avg", "1 s" for raw ring buckets), as the desktop hover does (read the desktop chart hover in `src/app/components/charts/`). Gap context: a scrubbed bucket inside a gap says so instead of showing values.
+  - Live-versus-history note: when `SeriesChart`'s view has `source === "history"` on a range the desktop would also draw from history (over an hour) or because of compact demand, the page shows the desktop's note (find its wording in `src/app/routes/dashboard/`). `series-chart.tsx` may pass `source` to the frame; keep its API otherwise.
+  - The embedded battery chart on Power & Sensors (`battery-day.tsx`) follows the global range instead of 24 h; the thermal heatmap (`thermal-history.tsx`) gets a time axis like the module chart's.
+  - Events list: when the reply's `truncated` is true, the list says how many are shown and that older ones are omitted, as the desktop does.
+- Entry points: every module page at 15 m, 1 h, 7 d; compact demand; VoiceOver adjustable value on the chart (the readout text is what it announces).
+- Invalid inputs: a chart with one bucket shows no width text it can't compute; an empty grid shows no marker.
+- Mutations: width text from the requested range instead of the grid's `bucketMs`; note shown under a ring chart; battery chart stuck at 24 h; truncation ignored.
+- Tests (`apps/mobile/test/module/scrub-readout.test.tsx`, `module-states.test.tsx`, through module-screen helpers and the mock).
+- Out of scope: overlay data (lane a); units (phase 7).
+- Done when: `bun run --cwd apps/mobile test -- test/module` passes and the mobile typecheck is clean.
+
+#### Lane d brief
+
+- Goal: settings and pairing edge states match the desktop's.
+- Behavior:
+  - A failed settings write reverts the in-memory value and tells the user, as the desktop does (read `src/app/routes/dashboard/settings/` for its wording and placement). The plan's error model: the debounced whole-state write reports its failure once; every field changed since the last good write reverts.
+  - Removing a host from "Update from Mac" (`update-selection.tsx`) uses the same destructive confirmation Settings uses.
+  - The pairing preview disables Confirm once the code has expired (`preview.tsx`), and says so.
+- Entry points: changing any setting with the file system failing (inject through the settings persistence seam the existing tests use, not `jest.mock` of the hook); removal in Update from Mac; a preview left open past expiry.
+- Mutations: write failure kept in memory; removal without confirmation; Confirm enabled after expiry.
+- Tests under `apps/mobile/test/settings/`, `test/handover/`, `test/pairing/preview.test.tsx`.
+- Done when: `bun run --cwd apps/mobile test -- test/settings test/handover test/pairing` passes and the mobile typecheck is clean.
 
 ### Phase 7: the Mac's units everywhere on the phone
 
@@ -378,5 +437,6 @@ Depends on: phase 3, phase 6
 - 2026-12-12: phase 5 lane prompts first went out with lane 2a's owned-files tail; 5a stopped and was restarted, 5b and 5c were sent the corrected prompts.
 - 2026-12-12: lanes 3a and 3b merged as a pair; the 3a merge commit was made with --no-verify because it can't typecheck without 3b (the 3b merge ran the hooks). Eight hosts-list tests and the demand test asserted the old row; fixed on deliver/ios-parity-3fix.
 - 2026-12-12: phase 2/4 review: two blocks, both in the series hook. The page-level ring subscription re-renders the whole CPU page each tick, and the history notice shows under a ring chart. Contract change: `SeriesChart` (`apps/mobile/src/module/series-chart.tsx`, lane 5b) owns the ring subscription and the source-aware loading, error and notice; pages render charts through it (lane 5a). 5b also owns `module-series-regressions.test.tsx`. Follow-ups: the head stitch skips work once the ring covers the window (5b); the mock RecentSamples reply matches the host (empty series omitted, selector order, 64 cap) and units survive a pairing cancelled after the call started, fixed on deliver/ios-parity-r24.
+- 2026-12-12: phase 3 gate green (3,303 Vitest, 762 jest); tagged ios-parity-phase-3 on 9e67a2d2. Lane 5b merged into 5a so the SeriesChart contract and its five page callers land together; 5a also owns three tests that asserted the history notice over a ring chart.
 
 ## Follow-ups

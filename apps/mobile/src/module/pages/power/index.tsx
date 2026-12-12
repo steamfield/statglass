@@ -22,22 +22,19 @@ import { DAY_MS, MINUTE_MS } from "@core/time-grid";
 import { useMemo } from "react";
 import { View } from "react-native";
 import { shallow } from "zustand/shallow";
-import {
-  MODULE_TITLES,
-  type ModuleRead,
-  useModuleHistory,
-} from "@/data/history";
+import { MODULE_TITLES, type ModuleRead } from "@/data/history";
 import { useHostLive, useHostLiveSubscription } from "@/data/live";
+import { type ModuleSeries, useModuleSeries } from "@/data/module-series";
 import { useTemperatureUnits } from "@/data/temperature-unit";
 import { useTemperatureEventLabel } from "@/module/event-labels";
 import { EventLabelContext } from "@/module/events-list";
-import { HistoryNotice } from "@/module/history-notice";
 import { LiveProcessTable } from "@/module/live-process-table";
 import { ModuleChart } from "@/module/module-chart";
 import { ModuleFrame } from "@/module/module-frame";
 import { ModuleNotice } from "@/module/module-notice";
 import { EmbeddedBatteryDay } from "@/module/pages/battery/battery-day";
 import type { ModulePageProps } from "@/module/pages/index";
+import { SeriesChart, type SeriesView } from "@/module/series-chart";
 import { StatStrip } from "@/module/stat-strip";
 import { type ModulePage, useModulePage } from "@/module/use-module-page";
 import { Card } from "@/ui/card";
@@ -52,6 +49,8 @@ const COMPONENTS = [
   { key: "ane", label: "ANE" },
   { key: "dram", label: "DRAM" },
 ] as const;
+/** Plot height of the system power chart, matching the desktop. */
+const POWER_CHART_HEIGHT = 220;
 const SYSTEM_KEY = "power.system";
 const POWER_READ: ModuleRead = {
   module: "power",
@@ -138,7 +137,7 @@ export function PowerPage({ host, remote }: ModulePageProps) {
     ({ capabilities }) => powerAvailability(capabilities),
     shallow
   );
-  const history = useModuleHistory(
+  const history = useModuleSeries(
     host,
     POWER_READ,
     range,
@@ -221,6 +220,13 @@ export function PowerPage({ host, remote }: ModulePageProps) {
   );
 }
 
+function systemLines(grid: SeriesView["grid"]) {
+  return POWER_HERO.lines(grid?.values ?? {}).map((line) => ({
+    ...line,
+    label: "System",
+  }));
+}
+
 function powerNotice(
   connection: ModulePage["connection"],
   unavailable: string | null
@@ -239,13 +245,13 @@ function PowerDraw({
 }: {
   host: HostId;
   hostName: string | undefined;
-  history: ReturnType<typeof useModuleHistory>;
+  history: ModuleSeries;
   onWidth(width: number): void;
   live: boolean;
   range: ModulePage["range"];
   formatEvent: (event: Event) => string;
 }) {
-  const { data, grid, displayedRange, events } = history;
+  const { data, events } = history;
   const rails = useRailItems(host, live);
   const power = useHostLive(host, selectPower, shallow);
   const note = cpuPowerNote(live ? power.cpuSource : null);
@@ -255,18 +261,6 @@ function PowerDraw({
         value: formatWatts(live ? power[key] : null),
       }))
     : rails;
-  const series = useMemo(
-    () =>
-      POWER_HERO.lines(grid?.values ?? {}).map((line) => ({
-        ...line,
-        label: "System",
-      })),
-    [grid]
-  );
-  const hasSamples = useMemo(
-    () => series.some(({ values }) => values.some((value) => value !== null)),
-    [series]
-  );
   return (
     <>
       <StatStrip
@@ -288,28 +282,29 @@ function PowerDraw({
           <BarSwatch accent="power" step={1} />
           <Text variant="caption">System</Text>
         </View>
-        <ModuleChart
-          key={range.toMs - range.fromMs}
-          series={series}
-          gaps={data?.gaps ?? []}
-          ceiling={{ min: POWER_HERO.yAxis.min }}
-          format={formatWatts}
-          range={displayedRange}
-          nowMs={Math.max(range.toMs, displayedRange.toMs)}
-          events={events ?? []}
-          formatEvent={formatEvent}
-          clockOffsetMs={range.offsetMs}
-          height={160}
-          accent="power"
-          module="power"
-          label={`${MODULE_TITLES.power} history`}
-          grid={grid}
-          loading={history.isPending}
-        />
-        <HistoryNotice
-          query={history}
+        <SeriesChart
+          series={history}
           hostName={hostName}
-          hasSamples={hasSamples}
+          render={({ grid, displayedRange, loading }) => (
+            <ModuleChart
+              key={range.toMs - range.fromMs}
+              series={systemLines(grid)}
+              gaps={data?.gaps ?? []}
+              ceiling={{ min: POWER_HERO.yAxis.min }}
+              format={formatWatts}
+              range={displayedRange}
+              nowMs={Math.max(range.toMs, displayedRange.toMs)}
+              events={events ?? []}
+              formatEvent={formatEvent}
+              clockOffsetMs={range.offsetMs}
+              height={POWER_CHART_HEIGHT}
+              accent="power"
+              module="power"
+              label={`${MODULE_TITLES.power} history`}
+              grid={grid}
+              loading={loading}
+            />
+          )}
         />
         {note && <Text variant="caption">{note}</Text>}
       </Card>

@@ -595,7 +595,7 @@ test("the first query for a skewed remote uses its host clock for history and ev
 });
 
 test("reports a locked history store once for the shared reply", async () => {
-  const transport = createMockTransport({ autoTick: false, historyRows: 2 });
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
   transport.failNext("hostHistory", {
     kind: "history_unavailable",
     reason: { kind: "locked" },

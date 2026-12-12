@@ -5,19 +5,25 @@ import { GPU_HERO } from "@core/module-hero";
 import { moduleState, unavailableText } from "@core/module-state";
 import { FULL_TABLE } from "@core/process-interest";
 import { DAY_MS } from "@core/time-grid";
-import { useMemo } from "react";
-import { type ModuleRead, useModuleHistory } from "@/data/history";
+import type { ComponentProps } from "react";
+import type { ModuleRead } from "@/data/history";
 import {
   remoteStatusLine,
   useHostLive,
   useHostLiveSubscription,
 } from "@/data/live";
-import { HistoryNotice } from "@/module/history-notice";
+import {
+  type ModuleSeries,
+  type SeriesView,
+  useModuleSeries,
+  useSeriesView,
+} from "@/data/module-series";
 import { LiveProcessTable } from "@/module/live-process-table";
 import { ModuleChart } from "@/module/module-chart";
 import { ModuleFrame } from "@/module/module-frame";
 import { ModuleNotice } from "@/module/module-notice";
 import type { ModulePageProps } from "@/module/pages/index";
+import { SeriesChart } from "@/module/series-chart";
 import { type ModulePage, useModulePage } from "@/module/use-module-page";
 import { Card } from "@/ui/card";
 import { Text } from "@/ui/text";
@@ -34,8 +40,76 @@ const GPU_READ: ModuleRead = {
   })),
   gridKeys: plotKeys,
 };
+/** Plot height of the utilization chart, matching the desktop. */
+const UTILIZATION_CHART_HEIGHT = 200;
+const POWER_CHART_HEIGHT = 140;
 const processView = { ...FULL_TABLE, gpu: true };
 const powerCeiling = { min: 1 };
+
+function utilizationLines(grid: SeriesView["grid"]) {
+  return GPU_HERO.lines(grid?.values ?? {}).map((line) => ({
+    ...line,
+    label: "Utilization",
+  }));
+}
+
+function powerLines(grid: SeriesView["grid"]) {
+  return [
+    {
+      key: powerKey,
+      label: "Power",
+      values: grid?.values[powerKey] ?? [],
+      step: 1 as const,
+    },
+  ];
+}
+
+function hasPowerSamples(grid: SeriesView["grid"]) {
+  return grid?.values[powerKey]?.some((value) => value !== null) === true;
+}
+
+type ChartCommon = Pick<
+  ComponentProps<typeof ModuleChart>,
+  | "gaps"
+  | "range"
+  | "nowMs"
+  | "events"
+  | "clockOffsetMs"
+  | "accent"
+  | "grid"
+  | "loading"
+>;
+
+/** The GPU power chart; reads its own points so its notice stays with the utilization chart. */
+function GpuPowerChart({
+  series,
+  windowMs,
+  chartProps,
+}: {
+  series: ModuleSeries;
+  windowMs: number;
+  chartProps: (view: SeriesView) => ChartCommon;
+}) {
+  const view = useSeriesView(series);
+  return (
+    <>
+      <ModuleChart
+        {...chartProps(view)}
+        key={windowMs}
+        events={[]}
+        series={powerLines(view.grid)}
+        ceiling={powerCeiling}
+        format={formatWatts}
+        height={POWER_CHART_HEIGHT}
+        module="power"
+        label="GPU power"
+      />
+      {series.isSuccess && !hasPowerSamples(view.grid) && (
+        <ModuleNotice message="No power samples in this range" />
+      )}
+    </>
+  );
+}
 
 function GpuLiveStream({ host }: Pick<ModulePageProps, "host">) {
   useHostLiveSubscription(host);
@@ -83,40 +157,19 @@ export function GpuPage({ host, remote }: ModulePageProps) {
     page;
   const unavailable = useHostLive(host, gpuUnavailable);
   const { available, notice } = gpuReadState(remote, unavailable, page);
-  const history = useModuleHistory(host, GPU_READ, range, width, available);
-  const { data, displayedRange, grid, events } = history;
-  const utilization = useMemo(
-    () =>
-      GPU_HERO.lines(grid?.values ?? {}).map((line) => ({
-        ...line,
-        label: "Utilization",
-      })),
-    [grid]
-  );
-  const power = useMemo(
-    () => [
-      {
-        key: powerKey,
-        label: "Power",
-        values: grid?.values[powerKey] ?? [],
-        step: 1 as const,
-      },
-    ],
-    [grid]
-  );
-  const powerMissing =
-    history.isSuccess &&
-    !grid?.values[powerKey]?.some((value) => value !== null);
-  const chart = {
-    gaps: data?.gaps ?? [],
-    range: displayedRange,
-    nowMs: Math.max(displayedRange.toMs, range.toMs),
-    events: events ?? [],
-    clockOffsetMs: range.offsetMs,
-    accent: "gpu",
-    grid,
-    loading: history.isPending,
-  } as const;
+  const history = useModuleSeries(host, GPU_READ, range, width, available);
+  const { data, events } = history;
+  const chartProps = (view: SeriesView): ChartCommon =>
+    ({
+      gaps: data?.gaps ?? [],
+      range: view.displayedRange,
+      nowMs: Math.max(view.displayedRange.toMs, range.toMs),
+      events: events ?? [],
+      clockOffsetMs: range.offsetMs,
+      accent: "gpu",
+      grid: view.grid,
+      loading: view.loading,
+    }) as const;
 
   return (
     <>
@@ -138,21 +191,20 @@ export function GpuPage({ host, remote }: ModulePageProps) {
               testID="history-plot-layout"
               onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
             >
-              <ModuleChart
-                {...chart}
-                key={windowMs}
-                series={utilization}
-                ceiling={100}
-                format={formatPercent}
-                height={160}
-                module="gpu"
-                label="GPU history"
-              />
-              <HistoryNotice
-                query={history}
+              <SeriesChart
+                series={history}
                 hostName={record?.display_name}
-                hasSamples={utilization.some(({ values }) =>
-                  values.some((value) => value !== null)
+                render={(view) => (
+                  <ModuleChart
+                    {...chartProps(view)}
+                    key={windowMs}
+                    series={utilizationLines(view.grid)}
+                    ceiling={100}
+                    format={formatPercent}
+                    height={UTILIZATION_CHART_HEIGHT}
+                    module="gpu"
+                    label="GPU history"
+                  />
                 )}
               />
             </Card>
@@ -167,20 +219,11 @@ export function GpuPage({ host, remote }: ModulePageProps) {
               <Text variant="cardTitle" accessibilityRole="header">
                 Power
               </Text>
-              <ModuleChart
-                {...chart}
-                key={windowMs}
-                events={[]}
-                series={power}
-                ceiling={powerCeiling}
-                format={formatWatts}
-                height={140}
-                module="power"
-                label="GPU power"
+              <GpuPowerChart
+                series={history}
+                windowMs={windowMs}
+                chartProps={chartProps}
               />
-              {powerMissing && (
-                <ModuleNotice message="No power samples in this range" />
-              )}
             </Card>
           </>
         )}
