@@ -18,7 +18,10 @@ import { Button } from "~/components/ui/button";
 import { useHistoryHealth } from "~/hooks/use-history-health";
 import { useSettings } from "~/stores/settings-store";
 import { HostCardActions } from "../../hosts/_components/host-card-actions";
-import { remoteHostCardModel } from "../../hosts/_lib/host-card-model";
+import {
+  DEFAULT_READING_UNITS,
+  remoteHostCardModel,
+} from "../../hosts/_lib/host-card-model";
 import { useRemoteAlertRules } from "../_hooks/use-remote-alert-rules";
 import { useSeriesKeys } from "../_hooks/use-series-keys";
 import { DestinationsPanel } from "./destinations-panel";
@@ -210,7 +213,7 @@ function RemoteRulesNotice({
         </div>
         {behind && (
           <HostCardActions
-            model={remoteHostCardModel(remote)}
+            model={remoteHostCardModel(remote, DEFAULT_READING_UNITS)}
             remote={remote}
             connectionActions={false}
           />
