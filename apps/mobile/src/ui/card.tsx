@@ -1,5 +1,5 @@
 /** The card surface: rounded, bordered, clipped, on the card colour. */
-import type { ReactElement } from "react";
+import { createContext, type ReactElement, useContext } from "react";
 import {
   Pressable,
   type PressableProps,
@@ -26,7 +26,14 @@ export type PressableCardProps = Omit<PressableProps, "role" | "style"> & {
   style?: StyleProp<ViewStyle> | undefined;
 };
 
-const SURFACE = "overflow-hidden rounded-xl border border-border bg-card";
+/** Raised surface for the card currently under the finger. */
+export const LiftedCard = createContext(false);
+
+function useSurface() {
+  return useContext(LiftedCard)
+    ? "overflow-hidden rounded-xl border border-ring bg-raised"
+    : "overflow-hidden rounded-xl border border-border bg-card";
+}
 const PADDING = { none: "", md: "p-3", lg: "p-4" };
 
 /** A static card. */
@@ -35,7 +42,7 @@ export function Card({
   className,
   ...props
 }: CardProps): ReactElement {
-  const classes = [SURFACE, PADDING[padding], className]
+  const classes = [useSurface(), PADDING[padding], className]
     .filter(Boolean)
     .join(" ");
 
@@ -52,7 +59,7 @@ export function PressableCard({
   ...props
 }: PressableCardProps): ReactElement {
   const classes = [
-    SURFACE,
+    useSurface(),
     PADDING[padding],
     "min-h-touch min-w-touch active:opacity-70",
     className,

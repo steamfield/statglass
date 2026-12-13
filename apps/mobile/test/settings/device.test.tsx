@@ -57,3 +57,12 @@ test("explains a clipboard failure and leaves Copy available", async () => {
   );
   expect(screen.getByRole("button", { name: "Copy" })).toBeOnTheScreen();
 });
+
+test("opening the last machine is opt-in", async () => {
+  await renderWithProviders(<DeviceSettings />);
+  const toggle = () =>
+    screen.getByRole("switch", { name: "Open last machine" });
+  expect(toggle()).not.toBeChecked();
+  await fireEvent(toggle(), "valueChange", true);
+  expect(toggle()).toBeChecked();
+});

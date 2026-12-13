@@ -52,7 +52,9 @@ export function ExamplePreview({ focused }: { focused: boolean }): JSX.Element {
         importantForAccessibility="no-hide-descendants"
         className="gap-2"
       >
-        <Text variant="label">Example host</Text>
+        <Text variant="label" className="text-center">
+          Example
+        </Text>
         <CpuCard
           {...chrome}
           compact={false}

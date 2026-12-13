@@ -98,6 +98,9 @@ test("finishes approval through the real chooser and retries a failed Add", asyn
   );
   await press("Preview host");
   await fireEvent.press(await screen.findByRole("button", { name: "Confirm" }));
+  await fireEvent.press(
+    await screen.findByRole("button", { name: "Continue" })
+  );
   expect(
     await screen.findByRole("header", { name: "Also on Studio" })
   ).toBeOnTheScreen();
@@ -111,6 +114,8 @@ test("finishes approval through the real chooser and retries a failed Add", asyn
     screen.getByRole("checkbox", { name: "File server", checked: false })
   ).toBeOnTheScreen();
   await press("Add");
+  await waitFor(() => expect(router.getPathname()).toBe(`/${offer.id}`));
+  await fireEvent.press(screen.getByRole("button", { name: "Back" }));
   expect(
     await screen.findByRole("button", { name: /^Build server,/ })
   ).toBeOnTheScreen();
@@ -214,16 +219,24 @@ test("asks for a pairing code when an update code is pasted into Add a host", as
 test.each([
   ["offer", offer, "/pair-hosts"],
   ["unavailable only", { ...offer, offered: [] }, "/pair-hosts"],
-  ["neither list", { ...offer, offered: [], unavailable: [] }, "/"],
+  ["neither list", { ...offer, offered: [], unavailable: [] }, `/${offer.id}`],
 ] satisfies [string, PairedHost, string][])(
   "routes after approval with %s",
   async (_, result, route) => {
+    const session = {};
     function Pair() {
       const router = useRouter();
       return (
         <Button
           label="Finish pairing"
-          onPress={() => afterPair(router, result)}
+          onPress={() =>
+            afterPair(router, result, session, (confirmed) =>
+              router.replace({
+                pathname: "/(hosts)/[host]",
+                params: { host: confirmed.id },
+              })
+            )
+          }
         />
       );
     }
@@ -235,6 +248,7 @@ test.each([
         pair: Pair,
         "pair-hosts": Destination,
         "(hosts)/index": Destination,
+        "(hosts)/[host]/index": Destination,
       },
       { initialUrl: "/pair" }
     );

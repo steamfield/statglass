@@ -8,6 +8,8 @@ export type IconName =
   | "chevron.up"
   | "gearshape"
   | "xmark"
+  | "rectangle.stack"
+  | "pause.fill"
   | "ellipsis"
   | "checkmark"
   | "line.3.horizontal"

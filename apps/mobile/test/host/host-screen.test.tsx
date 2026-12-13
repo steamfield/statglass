@@ -132,6 +132,9 @@ test("paging updates the native title and switches the focused subscription and 
   await fireEvent(outerScroll, "scrollEndDrag", {
     nativeEvent: { contentOffset: { x: 0, y: 340 } },
   });
+  await fireEvent(screen.getByLabelText("Hosts pager"), "scrollBeginDrag", {
+    nativeEvent: { contentOffset: { x: 0, y: 0 } },
+  });
   await fireEvent(screen.getByLabelText("Hosts pager"), "momentumScrollEnd", {
     nativeEvent: { contentOffset: { x: Dimensions.get("window").width, y: 0 } },
   });
@@ -142,6 +145,9 @@ test("paging updates the native title and switches the focused subscription and 
   );
   expect(subscribe.mock.lastCall?.[0]).toBe(linux.id);
   expect(transport.subscriberCount()).toBe(0);
+  await fireEvent(screen.getByLabelText("Hosts pager"), "scrollBeginDrag", {
+    nativeEvent: { contentOffset: { x: 0, y: 0 } },
+  });
   await fireEvent(screen.getByLabelText("Hosts pager"), "momentumScrollEnd", {
     nativeEvent: { contentOffset: { x: 0, y: 0 } },
   });
@@ -153,6 +159,9 @@ test("paging updates the native title and switches the focused subscription and 
     nativeEvent: { contentOffset: { x: 0, y: -97 } },
   });
   for (const x of [Dimensions.get("window").width, 0]) {
+    await fireEvent(screen.getByLabelText("Hosts pager"), "scrollBeginDrag", {
+      nativeEvent: { contentOffset: { x: 0, y: 0 } },
+    });
     await fireEvent(screen.getByLabelText("Hosts pager"), "momentumScrollEnd", {
       nativeEvent: { contentOffset: { x, y: 0 } },
     });
@@ -426,6 +435,9 @@ test("a failed remote status read dims the remote while the local host can still
     await act(() => jest.advanceTimersByTimeAsync(1000));
     expect(screen.queryByText(/^Live/)).not.toBeOnTheScreen();
     expect(screen.getByLabelText("Module cards")).toHaveStyle({ opacity: 0.5 });
+    await fireEvent(screen.getByLabelText("Hosts pager"), "scrollBeginDrag", {
+      nativeEvent: { contentOffset: { x: 0, y: 0 } },
+    });
     await fireEvent(screen.getByLabelText("Hosts pager"), "momentumScrollEnd", {
       nativeEvent: {
         contentOffset: { x: Dimensions.get("window").width, y: 0 },
@@ -591,4 +603,79 @@ test("a removed host URL shows the missing host state and opens no stream", asyn
     await screen.findByText("This host is no longer in your host list.")
   ).toBeOnTheScreen();
   expect(subscribe).not.toHaveBeenCalled();
+});
+
+test("the picker follows visible host order and shares the pager selection", async () => {
+  const transport = createMockTransport({
+    scenarios: ["hosts-dashboard"],
+    autoTick: false,
+    historyRows: 2,
+  });
+  const hosts = await transport.listHosts();
+  const linux = hosts.find((h) => h.info.os === "linux");
+  if (!linux) throw new Error("Missing Linux fixture");
+  await renderWithProviders(
+    <ExpoRoot
+      context={context}
+      location={new URL(`statglass:///${MOCK_HOST_ID}`)}
+    />,
+    {
+      transport,
+      settings: {
+        hostOrder: [linux.id, MOCK_HOST_ID],
+        hostNames: { [linux.id]: "Worker" },
+        removed: hosts
+          .filter((h) => h.id !== linux.id && h.id !== MOCK_HOST_ID)
+          .map((h) => h.id),
+      },
+    }
+  );
+  expect(await screen.findByText("2 of 2")).toBeOnTheScreen();
+  expect(screen.getByText("Swipe to switch machines")).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole("button", { name: "Switch machine" }));
+  expect(screen.getByRole("button", { name: "MacBook Pro" })).toBeSelected();
+  await fireEvent.press(screen.getByRole("button", { name: "Worker" }));
+  expect(screen.getByLabelText("Current route")).toHaveTextContent(
+    `/${linux.id}`
+  );
+  expect(screen.getByText("1 of 2")).toBeOnTheScreen();
+  expect(screen.queryByText("Swipe to switch machines")).toBeNull();
+});
+
+test("an open picker follows roster changes and ignores layout-only scroll events", async () => {
+  const transport = createMockTransport({
+    autoTick: false,
+    scenarios: ["hosts-dashboard"],
+    historyRows: 2,
+  });
+  const hosts = await transport.listHosts();
+  const other = hosts.find((h) => !h.is_local);
+  if (!other) throw new Error("Expected a remote host");
+  await renderWithProviders(
+    <ExpoRoot
+      context={context}
+      location={new URL(`statglass:///${MOCK_HOST_ID}`)}
+    />,
+    { transport }
+  );
+  const pager = await screen.findByLabelText("Hosts pager");
+  await fireEvent(pager, "momentumScrollEnd", {
+    nativeEvent: { contentOffset: { x: Dimensions.get("window").width, y: 0 } },
+  });
+  expect(screen.getByLabelText("Current route")).toHaveTextContent(
+    `/${MOCK_HOST_ID}`
+  );
+  await fireEvent.press(screen.getByRole("button", { name: "Switch machine" }));
+  expect(
+    screen.getByRole("button", { name: other.display_name })
+  ).toBeOnTheScreen();
+  await act(async () => {
+    await transport.removeRemoteHost(other.id, false, false, false, false);
+  });
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("button", { name: other.display_name })
+    ).toBeNull()
+  );
+  expect(screen.getByRole("button", { name: "MacBook Pro" })).toBeSelected();
 });

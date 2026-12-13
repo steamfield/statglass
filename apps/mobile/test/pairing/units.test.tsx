@@ -127,6 +127,8 @@ test("stores units from a Mac pairing reply and keeps them when a Linux agent se
   expect(screen.getByTestId("stored-units")).toHaveTextContent(
     "binary:bits_per_sec"
   );
+  expect(onPaired).not.toHaveBeenCalled();
+  await press("View Mac Studio");
   expect(onPaired).toHaveBeenCalledWith(
     expect.objectContaining({ id: "mac-studio", units: GIB_BITS }),
     false
@@ -146,6 +148,7 @@ test("stores units from a Mac pairing reply and keeps them when a Linux agent se
   expect(screen.getByTestId("stored-units")).toHaveTextContent(
     "binary:bits_per_sec"
   );
+  await press("View Build box");
   expect(onPaired).toHaveBeenLastCalledWith(
     expect.objectContaining({ id: "linux-box", units: null }),
     false

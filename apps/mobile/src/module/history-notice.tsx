@@ -21,7 +21,7 @@ export function HistoryNotice({
     | "isError"
     | "isSuccess"
     | "refetch"
-  >;
+  > & { isRefetchError?: boolean };
   hostName: string | undefined;
   hasSamples: boolean;
   showLoading?: boolean;
@@ -36,14 +36,19 @@ export function HistoryNotice({
   if (query.isPending || (query.isFetching && (retryable || retryingBusy))) {
     return showLoading ? <ModuleNotice message="Loading history…" /> : null;
   }
-  if (query.isError)
+  if (query.isError) {
+    const detail = historyReadError(query.error, hostName);
+    const message = query.isRefetchError
+      ? `Couldn’t refresh history. ${detail}`
+      : detail;
     return (
       <ModuleNotice
-        message={historyReadError(query.error, hostName)}
+        message={message}
         error={errorTone(query.error) === "error"}
         onRetry={retryable ? () => void query.refetch() : undefined}
       />
     );
+  }
   return query.isSuccess && !hasSamples ? (
     <ModuleNotice message="No samples in this range" />
   ) : null;

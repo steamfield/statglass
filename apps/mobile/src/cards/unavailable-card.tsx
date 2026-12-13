@@ -4,6 +4,7 @@ import { View, type ViewProps } from "react-native";
 import { CARD_TITLE_ROLE, CardGlow, StatusIcon } from "@/cards/module-card";
 import type { UnavailableCardProps } from "@/cards/types";
 import { Card, PressableCard } from "@/ui/card";
+import { holdPress, ReorderBody } from "@/ui/reorder-row";
 import { Text } from "@/ui/text";
 import { BarSwatch } from "@/widgets/stack-bar";
 
@@ -20,10 +21,16 @@ const MODULES: Record<UiModule, readonly [title: string, accent: Accent]> = {
 };
 
 /** An unavailable module stays in the stack with its explanation. */
-export function UnavailableCard({ module, state }: UnavailableCardProps) {
+export function UnavailableCard({
+  module,
+  state,
+  ...moves
+}: UnavailableCardProps &
+  Pick<ViewProps, "accessibilityActions" | "onAccessibilityAction">) {
   const [title, accent] = MODULES[module];
   return (
     <UnavailableCardRow
+      {...moves}
       title={title}
       accent={accent}
       reason={unavailableText(state, "host") ?? "Not available"}
@@ -61,19 +68,30 @@ export function UnavailableCardRow({
       </View>
     </>
   );
-  return onOpen ? (
-    <PressableCard
-      accessibilityLabel={label}
-      accessibilityActions={accessibilityActions}
-      onAccessibilityAction={onAccessibilityAction}
-      className={className}
-      onPress={onOpen}
-    >
-      {row}
-    </PressableCard>
-  ) : (
-    <Card accessible accessibilityLabel={label} className={className}>
-      {row}
-    </Card>
+  return (
+    <ReorderBody>
+      {onOpen ? (
+        <PressableCard
+          {...holdPress}
+          accessibilityLabel={label}
+          accessibilityActions={accessibilityActions}
+          onAccessibilityAction={onAccessibilityAction}
+          className={className}
+          onPress={onOpen}
+        >
+          {row}
+        </PressableCard>
+      ) : (
+        <Card
+          accessibilityActions={accessibilityActions}
+          onAccessibilityAction={onAccessibilityAction}
+          accessible
+          accessibilityLabel={label}
+          className={className}
+        >
+          {row}
+        </Card>
+      )}
+    </ReorderBody>
   );
 }

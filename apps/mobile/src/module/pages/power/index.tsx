@@ -220,7 +220,6 @@ function PowerDraw({
           hostName={hostName}
           render={({ grid, displayedRange, loading }) => (
             <ModuleChart
-              key={range.toMs - range.fromMs}
               series={systemLines(grid)}
               gaps={data?.gaps ?? []}
               ceiling={{ min: POWER_HERO.yAxis.min }}

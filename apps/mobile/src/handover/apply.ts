@@ -2,7 +2,7 @@ import type { HostId, OfferedHost } from "@core/generated/types";
 import { hostKeys } from "@core/query-keys";
 import { unwrap } from "@core/transport/query";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { usePhoneSettingsActions } from "@/data/phone-settings";
+import { forgetHost, usePhoneSettingsActions } from "@/data/phone-settings";
 import type { NativeTransport } from "@/transport";
 
 export type HandoverTransport = Pick<
@@ -34,14 +34,7 @@ export function useRemoveHandoverHost(core: HandoverTransport) {
   return useMutation({
     mutationFn: (host: HostId) => unwrap(core.removeHost(host)),
     onSuccess: (_, id) => {
-      set((settings) => {
-        const hostNames = { ...settings.hostNames };
-        delete hostNames[id];
-        return {
-          hostNames,
-          hostOrder: settings.hostOrder.filter((host) => host !== id),
-        };
-      });
+      set(forgetHost(id));
       void cache.invalidateQueries({ queryKey: hostKeys.all });
     },
   });

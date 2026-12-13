@@ -8,7 +8,11 @@ import { unwrap } from "@core/transport";
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { useIsFocused } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { type PhoneSettings, usePhoneSettings } from "./phone-settings";
+import {
+  type PhoneSettings,
+  usePhoneSettings,
+  usePhoneSettingsActions,
+} from "./phone-settings";
 import { useIsDemo, usePhoneTransport } from "./transport-context";
 
 export function useHostsPairingState() {
@@ -72,7 +76,10 @@ export function arrangeHosts(
 /** The phone's hosts list from `listHosts`, arranged by the phone settings. */
 export function useHosts(): UseQueryResult<HostRecord[]> {
   const transport = usePhoneTransport();
-  const hostOrder = usePhoneSettings((s) => s.hostOrder);
+  const demo = useIsDemo();
+  const hostOrder = usePhoneSettings((s) =>
+    demo ? s.demoHostOrder : s.hostOrder
+  );
   const hostNames = usePhoneSettings((s) => s.hostNames);
   const removed = usePhoneSettings((s) => s.removed);
   const select = useCallback(
@@ -85,4 +92,15 @@ export function useHosts(): UseQueryResult<HostRecord[]> {
     queryFn: () => transport.listHosts(),
     select,
   });
+}
+
+/** Both ordering surfaces write the selected roster, including offscreen IDs. */
+export function useSaveHostOrder() {
+  const demo = useIsDemo();
+  const { set } = usePhoneSettingsActions();
+  return (ids: HostId[]) =>
+    set({
+      ...(demo ? { demoHostOrder: ids } : { hostOrder: ids }),
+      dismissedHostHint: true,
+    });
 }

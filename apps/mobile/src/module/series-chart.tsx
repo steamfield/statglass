@@ -12,6 +12,8 @@ import {
 } from "@/data/module-series";
 import { HistoryNotice } from "@/module/history-notice";
 import { ModuleFrameChartReporter } from "@/module/module-frame";
+import { ModuleNotice } from "./module-notice";
+import { PreviewPlot, useRangePreview } from "./range-preview";
 
 export type { HistoryNoticeError, SeriesView } from "@/data/module-series";
 
@@ -53,8 +55,8 @@ function shouldShowHistoryNote(
 
 /**
  * Picks the chart's points from `series` (`useSeriesView`) once per tick and reports
- * source and event-truncation state to `ModuleFrame`. The history notice, null unless
- * history is the chart's source, goes below what `render` draws; a page that draws two
+ * source and event-truncation state to `ModuleFrame`. History and refresh notices
+ * go below what `render` draws; a page that draws two
  * charts from the one view passes `layout` instead and places the notice itself.
  *
  * @param hostName - The host's display name for the notice's wording.
@@ -69,6 +71,22 @@ export function SeriesChart({
   hostName?: string | undefined;
 } & ChartDraw) {
   const view = useSeriesView(series);
+  const measured = hasSamples(view.grid);
+  const preview = useRangePreview({
+    host: series.host,
+    selection: series.read,
+    span: series.range.toMs - series.range.fromMs,
+    measuredWidth: series.measuredWidth,
+    enabled: series.connected && series.isEnabled,
+    pending: view.loading,
+    frame: measured
+      ? {
+          view,
+          gaps: series.data?.gaps ?? [],
+          nowMs: Math.max(view.displayedRange.toMs, series.range.toMs),
+        }
+      : null,
+  });
   const liveFlowing = useHostLive(
     series.host,
     (state) => state.lastFrame !== null && !state.stale
@@ -89,19 +107,22 @@ export function SeriesChart({
     },
     [reportChartState]
   );
-  const notice =
-    view.source === "history" ? (
-      <HistoryNotice
-        query={series}
-        hostName={hostName}
-        hasSamples={hasSamples(view.grid)}
-      />
-    ) : null;
-  if ("layout" in draw) return draw.layout(view, notice);
+  const notice = preview ? (
+    <ModuleNotice message={preview.label} />
+  ) : view.source === "history" || series.isRefetchError ? (
+    <HistoryNotice query={series} hostName={hostName} hasSamples={measured} />
+  ) : null;
+  const displayed = preview?.frame.view ?? view;
   return (
-    <>
-      {draw.render(view)}
-      {notice}
-    </>
+    <PreviewPlot.Provider value={preview?.frame ?? null}>
+      {"layout" in draw ? (
+        draw.layout(displayed, notice)
+      ) : (
+        <>
+          {draw.render(displayed)}
+          {notice}
+        </>
+      )}
+    </PreviewPlot.Provider>
   );
 }

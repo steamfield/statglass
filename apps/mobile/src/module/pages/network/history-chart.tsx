@@ -7,17 +7,17 @@ import { NETWORK_HERO } from "@core/module-hero";
 import { MINUTE_MS } from "@core/time-grid";
 import { annotationsModel } from "@core/widget-models/chart-annotation";
 import { gapBandsModel } from "@core/widget-models/gap-band";
-import { memo, useCallback, useMemo, useState } from "react";
+import { memo, useCallback, useContext, useMemo, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import type { HistoryRange } from "@/data/history";
 import type { SeriesGrid } from "@/data/module-series";
 import { useNiceCeiling } from "@/data/nice-ceiling";
 import { RangeTimeAxis } from "@/module/chart-axes";
-import { ChartReadout } from "@/module/chart-readout";
+import { useInspection } from "@/module/chart-inspection";
 import { usePinnedFrame } from "@/module/chart-scrub";
 import type { ChartSeries } from "@/module/chart-types";
-import { Text } from "@/ui/text";
+import { PreviewPlot } from "@/module/range-preview";
 import { ChartAnnotationBand } from "@/widgets/chart-annotations";
 import { GapBands } from "@/widgets/gap-bands";
 import { MirrorBarsPlot } from "@/widgets/mirror-bars";
@@ -32,9 +32,19 @@ const HEIGHT = UP_HEIGHT + DOWN_HEIGHT + 1;
 const SUBJECT = "Network history, upload above the line, download below";
 // Never written to; typed as the chart series' values so the readout can take it.
 const NO_VALUES: ChartSeries["values"] = [];
-// Rolling history refreshes once a minute, so a missed refresh breaks the hold.
-const REFRESH = { intervalMs: MINUTE_MS };
 const HistoryBars = memo(MirrorBarsPlot);
+
+function networkBars(grid: SeriesGrid | null) {
+  const up = grid?.values[upKey] ?? NO_VALUES;
+  const down = grid?.values[downKey] ?? NO_VALUES;
+  const measured =
+    up.some((value) => value !== null) || down.some((value) => value !== null);
+  return {
+    up,
+    down,
+    series: measured ? [{ values: up }, { values: down }] : [],
+  };
+}
 
 /** Render mirrored network history with one scale per direction. */
 export function NetworkHistoryChart({
@@ -55,31 +65,25 @@ export function NetworkHistoryChart({
   /** The network unit the axis captions and readout use. */
   rate: RateUnits;
 }) {
+  const preview = useContext(PreviewPlot);
+  const disabled = loading || preview !== null;
   const [width, setWidth] = useState(0);
   const { fontScale } = useWindowDimensions();
   const format = useCallback(
     (bytesPerSecond: number) => formatRate(bytesPerSecond, { units: rate }),
     [rate]
   );
-  const liveUp = grid?.values[upKey] ?? NO_VALUES;
-  const liveDown = grid?.values[downKey] ?? NO_VALUES;
-  const liveHasSamples = [...liveUp, ...liveDown].some(
-    (value) => value !== null
-  );
-  // Without samples the chart offers nothing to scrub, so it has no buckets to pin.
   const { frame, scrub } = usePinnedFrame(
     {
-      up: liveUp,
-      down: liveDown,
-      series: liveHasSamples ? [{ values: liveUp }, { values: liveDown }] : [],
+      ...networkBars(grid),
       grid,
       range,
-      nowMs,
-      gaps,
+      nowMs: preview?.nowMs ?? nowMs,
+      gaps: preview?.gaps ?? gaps,
       events,
     },
     width,
-    { barCenters: true }
+    { barCenters: true, disabled }
   );
   const { up, down } = frame;
   const { fromMs, toMs } = frame.range;
@@ -90,8 +94,10 @@ export function NetworkHistoryChart({
   const firstMs = frame.grid
     ? frame.grid.endMs - (count - 1) * intervalMs
     : fromMs;
-  const upMax = useNiceCeiling(up, toMs, minCeiling, REFRESH);
-  const downMax = useNiceCeiling(down, toMs, minCeiling, REFRESH);
+  // Carry the scale across minute refreshes only within the displayed window.
+  const refresh = { intervalMs: MINUTE_MS, scope: String(span) };
+  const upMax = useNiceCeiling(up, toMs, minCeiling, refresh);
+  const downMax = useNiceCeiling(down, toMs, minCeiling, refresh);
   const plotInset = (width * (firstMs - fromMs)) / span;
   const plotWidth = count > 0 ? (width * count * intervalMs) / span : width;
   const annotations = annotationsModel(
@@ -130,6 +136,14 @@ export function NetworkHistoryChart({
       gapSpecs,
       format,
     });
+  const inspection = useInspection({
+    scrub,
+    width,
+    height: HEIGHT,
+    reading: { time, resolution, values, gapNote, accent: "net" },
+    labels: [upLabel, downLabel],
+    enabled: hasSamples && !disabled,
+  });
   return (
     <View className="gap-1.5">
       <ChartAnnotationBand
@@ -155,12 +169,15 @@ export function NetworkHistoryChart({
             accessibilityRole="adjustable"
             accessibilityLabel={SUBJECT}
             accessibilityHint={
-              hasSamples
+              hasSamples && !disabled
                 ? "Swipe up or down to read samples. Double tap to pin or clear a reading."
                 : undefined
             }
             accessibilityValue={accessibilityValue}
-            accessibilityState={{ busy: loading, disabled: !hasSamples }}
+            accessibilityState={{
+              busy: disabled,
+              disabled: disabled || !hasSamples,
+            }}
             accessibilityActions={[
               { name: "increment" },
               { name: "decrement" },
@@ -201,7 +218,11 @@ export function NetworkHistoryChart({
               <View
                 accessible={false}
                 pointerEvents="none"
-                className="absolute inset-y-0 w-px bg-foreground"
+                className={
+                  scrub.isPinned
+                    ? "absolute inset-y-0 w-0.5 bg-foreground"
+                    : "absolute inset-y-0 w-px bg-foreground"
+                }
                 style={{
                   left: Math.max(0, Math.min(width - 1, scrub.x)),
                 }}
@@ -215,6 +236,7 @@ export function NetworkHistoryChart({
           height={HEIGHT}
           fontScale={fontScale}
         />
+        {inspection.overlay}
       </View>
       <DirectionCeiling
         arrow="↓"
@@ -229,19 +251,7 @@ export function NetworkHistoryChart({
         width={width}
         scale={Math.min(1.5, fontScale)}
       />
-      {time !== null && (
-        <ChartReadout
-          time={time}
-          resolution={resolution}
-          values={values}
-          gapNote={gapNote}
-          accent="net"
-          clear={scrub.isPinned ? scrub.clear : undefined}
-        />
-      )}
-      {time === null && hasSamples && (
-        <Text variant="caption">Drag to inspect. Touch and hold to pin.</Text>
-      )}
+      {inspection.footer}
     </View>
   );
 }

@@ -7,6 +7,7 @@ import type { ModuleCardProps } from "@/cards/types";
 import { themeColors } from "@/theme.generated";
 import { Card } from "@/ui/card";
 import { Icon } from "@/ui/icons";
+import { holdPress, ReorderBody } from "@/ui/reorder-row";
 import { Text } from "@/ui/text";
 import { WidgetAccent } from "@/widgets/accent";
 import { BarSwatch } from "@/widgets/stack-bar";
@@ -132,39 +133,45 @@ export function ModuleCard({
         onAccessibilityTap: onOpen,
       })}
     >
-      <Pressable
-        {...pressableAccessibility}
-        className="min-h-touch gap-1 px-3 pt-3 pb-2"
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityValue={value}
-        onPress={onOpen}
-      >
-        {({ pressed }) => (
-          <>
-            <CardGlow accent={accent} pressed={pressed} />
-            <View className="min-h-5 flex-row flex-wrap items-center justify-between gap-x-2 pr-9">
-              <View className="flex-row items-center gap-2">
-                <BarSwatch step={1} accent={accent} />
-                <Text variant={CARD_TITLE_ROLE} className="shrink">
-                  {title}
+      <ReorderBody>
+        <Pressable
+          {...(customActions && holdPress)}
+          {...pressableAccessibility}
+          className="min-h-touch gap-1 px-3 pt-3 pb-2"
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          accessibilityValue={value}
+          onPress={onOpen}
+        >
+          {({ pressed }) => (
+            <>
+              <CardGlow accent={accent} pressed={pressed} />
+              <View className="min-h-5 flex-row flex-wrap items-center justify-between gap-x-2 pr-9">
+                <View className="flex-row items-center gap-2">
+                  <BarSwatch step={1} accent={accent} />
+                  <Text variant={CARD_TITLE_ROLE} className="shrink">
+                    {title}
+                  </Text>
+                </View>
+                <Text
+                  variant="cardFigure"
+                  className="ml-auto shrink text-right"
+                >
+                  {headline}
+                  {unit && <Text variant="label"> {unit}</Text>}
                 </Text>
               </View>
-              <Text variant="cardFigure" className="ml-auto shrink text-right">
-                {headline}
-                {unit && <Text variant="label"> {unit}</Text>}
-              </Text>
-            </View>
-            <WidgetAccent value={accent}>{children}</WidgetAccent>
-            {historyNotice}
-            {notice && (
-              <Text variant="label" accessibilityLiveRegion="polite">
-                {notice}
-              </Text>
-            )}
-          </>
-        )}
-      </Pressable>
+              <WidgetAccent value={accent}>{children}</WidgetAccent>
+              {historyNotice}
+              {notice && (
+                <Text variant="label" accessibilityLiveRegion="polite">
+                  {notice}
+                </Text>
+              )}
+            </>
+          )}
+        </Pressable>
+      </ReorderBody>
       <Pressable
         {...pressableAccessibility}
         accessibilityRole="button"

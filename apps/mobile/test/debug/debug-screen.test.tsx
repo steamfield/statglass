@@ -87,7 +87,7 @@ function live(native: FakeNative, stream: number, msg: LiveMsg) {
   native.emit("onLive", { stream, message: JSON.stringify(msg) });
 }
 
-function pushCpu(native: FakeNative, stream: number, cpu: number) {
+function pushCpu(native: FakeNative, stream: number, cpu: number, ts = 1000) {
   live(native, stream, {
     kind: "layout",
     layout_no: 5,
@@ -97,7 +97,7 @@ function pushCpu(native: FakeNative, stream: number, cpu: number) {
   live(native, stream, {
     kind: "frame",
     layout_no: 5,
-    ts_ms: 1000,
+    ts_ms: ts,
     timeline: 0,
     values: [cpu],
     held: [cpu],
@@ -205,12 +205,14 @@ test("starts once, shows the key, then connects with the submitted Mac and displ
   await act(() => setRemotes([REMOTE]));
   expect(await screen.findByText("Timed out")).toBeOnTheScreen();
   expect(screen.queryByText("39%")).toBeNull();
-  await act(() => pushCpu(native, 1, 43));
+  await act(() => pushCpu(native, 1, 43, 2000));
   await act(() => setRemotes([CONNECTED]));
   expect(await screen.findByText("Live")).toBeOnTheScreen();
   expect(screen.queryByText("39%")).toBeNull();
   expect(screen.queryByText("43%")).toBeNull();
-  await act(() => pushCpu(native, 1, 45));
+  await act(() => pushCpu(native, 1, 44, 2000));
+  expect(screen.queryByText("44%")).toBeNull();
+  await act(() => pushCpu(native, 1, 45, 3000));
   expect(screen.getByText("45%")).toBeOnTheScreen();
   await act(() => setRemotes([CONNECTING]));
   expect(await screen.findByText("Connecting")).toBeOnTheScreen();
@@ -284,7 +286,10 @@ test("a silent live stream hides the last CPU reading and looks for a new frame"
     await act(() => jest.advanceTimersByTimeAsync(3000));
     expect(screen.getByText("Reconnecting")).toBeOnTheScreen();
     expect(screen.queryByText("39%")).toBeNull();
-    await act(() => pushCpu(native, 1, 40));
+    await act(() => pushCpu(native, 1, 38));
+    expect(screen.queryByText("38%")).toBeNull();
+    expect(screen.getByText("Reconnecting")).toBeOnTheScreen();
+    await act(() => pushCpu(native, 1, 40, 4000));
     expect(screen.getByText("40%")).toBeOnTheScreen();
   } finally {
     jest.useRealTimers();

@@ -16,6 +16,7 @@ interface ChartPlotProps {
   scrub: Scrub;
   label: string;
   loading: boolean;
+  preview: boolean;
   empty: boolean;
   /** Accessibility value text for the scrubbed reading. */
   reading: { text: string } | undefined;
@@ -42,6 +43,7 @@ export function ChartPlot({
   scrub,
   label,
   loading,
+  preview,
   empty,
   reading,
   markers,
@@ -68,9 +70,13 @@ export function ChartPlot({
         accessible
         accessibilityRole="adjustable"
         accessibilityLabel={label}
-        accessibilityHint="Swipe up or down to read samples. Double tap to pin or clear a reading."
+        accessibilityHint={
+          empty
+            ? undefined
+            : "Swipe up or down to read samples. Double tap to pin or clear a reading."
+        }
         accessibilityValue={reading}
-        accessibilityState={{ busy: loading, disabled: empty }}
+        accessibilityState={{ busy: loading || preview, disabled: empty }}
         accessibilityActions={[
           { name: "increment" },
           { name: "decrement" },
@@ -130,7 +136,11 @@ export function ChartPlot({
             <View
               accessible={false}
               pointerEvents="none"
-              className="absolute inset-y-0 w-px bg-foreground"
+              className={
+                scrub.isPinned
+                  ? "absolute inset-y-0 w-0.5 bg-foreground"
+                  : "absolute inset-y-0 w-px bg-foreground"
+              }
               // Runtime pixel coordinate of the scrubbed bucket.
               style={{ left: crosshairLeft }}
             />

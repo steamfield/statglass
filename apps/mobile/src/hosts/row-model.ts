@@ -5,6 +5,7 @@
  */
 import type { HostVitals } from "@core/generated/types";
 import type { StreamAreaData } from "@core/widget-models/stream-area";
+import type { UpdateReceipt } from "@/data/last-update";
 
 /** The CPU lane's plot height, the Mac card's lane height. */
 export const ROW_CPU_HEIGHT = 72;
@@ -27,6 +28,8 @@ export interface RowCharts {
   pending: boolean;
   /** Summaries stopped arriving for three periods. */
   stale: boolean;
+  retained: UpdateReceipt | null;
+  idle: boolean;
   /** The host reports its sampler paused. */
   paused: boolean;
   /** The history read failed (an old host without history is not an error); null otherwise. */

@@ -6,7 +6,9 @@ import {
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { useStatusAnnouncement } from "@/connection/use-status-announcement";
-import { type useConnection, useLastFrame } from "@/data/live";
+import { updateFigures, useLastUpdate } from "@/data/last-update";
+import { type useConnection, useHostLive, useLastFrame } from "@/data/live";
+import { Icon } from "@/ui/icons";
 import { Text } from "@/ui/text";
 
 function useConnectionAnnouncement(
@@ -56,17 +58,31 @@ function pillLabel(
 /** Show the connection and announce outages. Frame updates stop at this component. */
 export function ConnectionPill({
   host,
+  capacity,
   connection,
   status,
   active,
 }: {
   host: HostId;
+  capacity: number;
   connection: ReturnType<typeof useConnection>;
   status: PhoneRemoteHostStatus | undefined;
   active: boolean;
 }) {
   const { state } = connection;
   const lastFrame = useLastFrame(host);
+  const receipt = useHostLive(host, (s) => s.receipt);
+  const timeline = useHostLive(host, (s) => s.timeline);
+  const retained = useLastUpdate(
+    host,
+    receipt,
+    active &&
+      (state === "live" ||
+        (state === "reconnecting" && !connection.problemKind)),
+    state === "reconnecting",
+    timeline
+  );
+  const summary = retained ? updateFigures(retained, capacity) : null;
   const live = state === "live" && lastFrame !== null;
   const age = useFrameAge(
     live && active && status?.demand !== "compact" ? lastFrame : null
@@ -74,23 +90,37 @@ export function ConnectionPill({
   useConnectionAnnouncement(connection, active);
 
   return (
-    <View className="flex-row items-center gap-2 self-start rounded-full border border-border bg-card px-2.5 py-1">
-      <View
-        accessible={false}
-        className={
-          live
-            ? "size-1.5 rounded-full bg-live"
-            : "size-1.5 rounded-full border border-muted-foreground"
-        }
-      />
-      <Text
-        variant="caption"
-        accessibilityLiveRegion={active && state !== "live" ? "polite" : "none"}
-        tabular
-        className="shrink"
-      >
-        {pillLabel(connection, status, live, active, age)}
-      </Text>
+    <View className="gap-1">
+      <View className="max-w-full flex-row items-center gap-2 self-start rounded-full border border-border bg-card px-2.5 py-1">
+        {connection.label === "Paused" ? (
+          <Icon name="pause.fill" size={12} />
+        ) : (
+          <View
+            accessible={false}
+            className={
+              live
+                ? "size-1.5 rounded-full bg-live"
+                : "size-1.5 rounded-full border border-muted-foreground"
+            }
+          />
+        )}
+        <Text
+          variant="caption"
+          accessibilityLiveRegion={
+            active && state !== "live" ? "polite" : "none"
+          }
+          tabular
+          className="shrink"
+        >
+          {pillLabel(connection, status, live, active, age)}
+        </Text>
+      </View>
+      {summary && (
+        <Text
+          variant="caption"
+          tabular
+        >{`${summary.label} · CPU ${summary.cpu} · Memory ${summary.memory}`}</Text>
+      )}
     </View>
   );
 }

@@ -493,7 +493,13 @@ test("a minute refresh keeps plotted samples, event rows, and the pinned reading
       await fireEvent.press(
         screen.getByRole("button", { name: "Last 7 days" })
       );
+      // The watchdog replaced the silent subscription during that minute.
+      // A pin still describes its original frame, but a new range must start clean.
       expect(screen.getByText("Loading history…")).toBeOnTheScreen();
+      expect(screen.queryByRole("button", { name: "Clear pin" })).toBeNull();
+      expect(plot()).toBeDisabled();
+      expect(plot()).toBeBusy();
+      expect(plot().props.accessibilityValue).toBeUndefined();
       expect(screen.queryByText(eventLabel(record))).not.toBeOnTheScreen();
     } finally {
       await view.unmount();
@@ -899,4 +905,131 @@ test("a host that provides frames without processes shows their unavailable stat
   expect(
     await screen.findByText("Processes are not available from this host")
   ).toBeOnTheScreen();
+});
+
+test("a pending range keeps the old axes inert until the newest empty reply wins", async () => {
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+  const hour = Promise.withResolvers<Awaited<ReturnType<Read>>>();
+  const week = Promise.withResolvers<Awaited<ReturnType<Read>>>();
+  const history = observeHistory(transport, async (request) => {
+    const span = (request.to_ms ?? 0) - request.from_ms;
+    if (span === HOUR_MS) return hour.promise;
+    if (span === 7 * DAY_MS) return week.promise;
+    return { status: "ok", data: cpuPage(request) };
+  });
+  await openModule(transport, "cpu");
+  await layoutChart();
+  await layoutChart("history-chart-plot");
+  const plot = () => screen.getByRole("adjustable", { name: "CPU history" });
+  await waitFor(() => expect(plot()).toBeEnabled());
+  expect(screen.getByText("14:50")).toBeOnTheScreen();
+  expect(screen.getByText("Avg · 15m")).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole("tab", { name: "1h, History range" }));
+  expect(screen.getByText("Showing 15m · loading 1h")).toBeOnTheScreen();
+  expect(screen.getByText("Avg · 1h")).toBeOnTheScreen();
+  expect(screen.getByText("14:50")).toBeOnTheScreen();
+  await fireEvent(plot(), "accessibilityAction", {
+    nativeEvent: { actionName: "activate" },
+  });
+  expect(screen.queryByRole("button", { name: "Clear pin" })).toBeNull();
+  await selectMoreRange("Last 7 days");
+  expect(screen.getByText("Showing 15m · loading 7d")).toBeOnTheScreen();
+  const request = history.charts().at(-1);
+  if (!request) throw new Error("Expected a week request");
+  await act(() => week.resolve({ status: "ok", data: emptyPage(request) }));
+  await screen.findByText("No samples in this range");
+  await act(() => hour.resolve({ status: "ok", data: cpuPage(request) }));
+  expect(screen.queryByText(/Showing 15m/)).toBeNull();
+  expect(screen.queryByText("14:50")).toBeNull();
+  expect(plot()).toBeDisabled();
+  expect(screen.getByText("No events in this range")).toBeOnTheScreen();
+});
+
+test("backgrounding invalidates a pending chart preview, even on return", async () => {
+  const change = mockAppState();
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+  const history = observeHistory(transport, async (request) => ({
+    status: "ok",
+    data: cpuPage(request),
+  }));
+  await openModule(transport, "cpu");
+  await layoutChart();
+  await layoutChart("history-chart-plot");
+  await waitFor(() =>
+    expect(
+      screen.getByRole("adjustable", { name: "CPU history" })
+    ).toBeEnabled()
+  );
+  history.read.mockImplementation(() => new Promise<never>(() => {}));
+  await selectMoreRange("Last 7 days");
+  expect(screen.getByText("Showing 15m · loading 7d")).toBeOnTheScreen();
+  await change("background");
+  await change("active");
+  expect(screen.queryByText(/Showing 15m/)).toBeNull();
+  expect(screen.getByText("Loading history…")).toBeOnTheScreen();
+});
+
+test("resizing the measured plot abandons an incompatible preview", async () => {
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+  const history = observeHistory(transport, async (request) => ({
+    status: "ok",
+    data: cpuPage(request),
+  }));
+  await openModule(transport, "cpu");
+  await layoutChart();
+  const chart = () => screen.getByRole("adjustable", { name: "CPU history" });
+  await waitFor(() => expect(chart()).toBeEnabled());
+  history.read.mockImplementation(() => new Promise<never>(() => {}));
+  await selectMoreRange("Last 7 days");
+  expect(screen.getByText("Showing 15m · loading 7d")).toBeOnTheScreen();
+  await layoutChart("history-plot-layout", 460);
+  expect(screen.queryByText(/Showing 15m/)).toBeNull();
+  expect(screen.getByText("Loading history…")).toBeOnTheScreen();
+});
+
+test("a cached return stays interactive through a failed refresh and a late abandoned reply", async () => {
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+  const hour = Promise.withResolvers<Awaited<ReturnType<Read>>>();
+  const refresh = Promise.withResolvers<Awaited<ReturnType<Read>>>();
+  const history = observeHistory(transport, async (request) => ({
+    status: "ok",
+    data: cpuPage(request),
+  }));
+  await openModule(transport, "cpu");
+  await layoutChart();
+  await layoutChart("history-chart-plot");
+  const chart = () => screen.getByRole("adjustable", { name: "CPU history" });
+  await waitFor(() => expect(chart()).toBeEnabled());
+  history.read.mockImplementation((request) =>
+    (request.to_ms ?? 0) - request.from_ms === HOUR_MS
+      ? hour.promise
+      : refresh.promise
+  );
+  await fireEvent.press(screen.getByRole("tab", { name: "1h, History range" }));
+  expect(screen.getByText("Showing 15m · loading 1h")).toBeOnTheScreen();
+  await fireEvent.press(
+    screen.getByRole("tab", { name: "15m, History range" })
+  );
+  expect(screen.queryByText(/Showing 15m/)).toBeNull();
+  expect(chart()).toBeEnabled();
+  await fireEvent(chart(), "accessibilityAction", {
+    nativeEvent: { actionName: "increment" },
+  });
+  const reading = chart().props.accessibilityValue;
+  expect(reading.text).toMatch(/Total: 30%/);
+  await act(() =>
+    refresh.resolve({
+      status: "error",
+      error: { kind: "remote_unsupported", message: "Unsupported" },
+    })
+  );
+  await screen.findByText(
+    "Couldn’t refresh history. Update StatGlass on MacBook Pro to see history"
+  );
+  const request = history.charts().at(-1);
+  if (!request) throw new Error("Missing chart request");
+  await act(() => hour.resolve({ status: "ok", data: emptyPage(request) }));
+  expect(chart()).toHaveAccessibilityValue(reading);
+  expect(screen.getByText("14:50")).toBeOnTheScreen();
+  expect(screen.queryByText("No samples in this range")).toBeNull();
 });

@@ -323,8 +323,13 @@ test("releasing a hold without moving shows the native menu and applies each cho
     );
     expect(sheet).toHaveBeenCalledTimes(1);
     expect(sheet.mock.lastCall?.[0]).toEqual({
-      options: [density, "Open Memory", "Move to top", "Cancel"],
-      cancelButtonIndex: 3,
+      options: [
+        density,
+        "Open Memory",
+        ...(index > 0 ? ["Move to top"] : []),
+        "Cancel",
+      ],
+      cancelButtonIndex: index > 0 ? 3 : 2,
     });
     const choose = sheet.mock.lastCall?.[1];
     if (!choose) throw new Error("Expected an action sheet");
@@ -343,7 +348,7 @@ test("releasing a hold without moving shows the native menu and applies each cho
   expect(screen.getByText("Swap", cardContents)).toBeOnTheScreen();
   await release(1, "Compact", 2);
   expect(visibleCardTitles().slice(0, 2)).toEqual(["Memory", "CPU"]);
-  await release(0, "Compact", 3);
+  await release(0, "Compact", 2);
   expect(visibleCardTitles().slice(0, 2)).toEqual(["Memory", "CPU"]);
   expect(screen.getByText("Swap", cardContents)).toBeOnTheScreen();
   await release(0, "Compact", 1);
@@ -588,4 +593,103 @@ test("retrying a failed subscribe keeps the cards' failed shape", async () => {
     await view.unmount();
     transport.dispose();
   }
+});
+
+test("the editor keeps a draft, applies visibility and density together, and restores a hidden stack", async () => {
+  jest.useFakeTimers();
+  await openCards();
+  const press = async (name: string) =>
+    fireEvent.press(await screen.findByText(name));
+  const hide = async (name: string) =>
+    fireEvent(
+      screen.getByRole("switch", { name: `Show ${name}` }),
+      "valueChange",
+      false
+    );
+  const initial = ["CPU", "Memory", "GPU", "Power & battery", "Network"];
+  await press("Edit dashboard");
+  expect(screen.getByText("Shown in Power")).toBeOnTheScreen();
+  await hide("CPU");
+  await press("Cancel");
+  expect(visibleCardTitles()).toEqual(initial);
+  await press("Edit dashboard");
+  await hide("Power");
+  await fireEvent.press(screen.getByRole("tab", { name: "Compact, CPU" }));
+  await press("Done");
+  expect(visibleCardTitles()).toEqual([
+    "CPU",
+    "Memory",
+    "GPU",
+    "Network",
+    "Battery",
+  ]);
+  expect(
+    screen.getByLabelText("Expand CPU card", cardContents)
+  ).toBeOnTheScreen();
+  await press("Edit dashboard");
+  for (const name of ["CPU", "Memory", "GPU", "Network", "Battery"])
+    await hide(name);
+  await press("Done");
+  expect(
+    screen.queryByRole("button", {
+      name: /^(CPU|Memory|GPU|Power|Network|Battery),/,
+    })
+  ).toBeNull();
+  await press("Edit dashboard");
+  await press("Restore defaults");
+  await press("Done");
+  expect(visibleCardTitles()).toEqual(initial);
+  expect(
+    screen.getByLabelText("Compact CPU card", cardContents)
+  ).toBeOnTheScreen();
+});
+
+test("hiding only Battery removes the combined card and preserves hidden positions on a move", async () => {
+  jest.useFakeTimers();
+  const storage = storageFixture();
+  await openCards({ storage });
+  await fireEvent.press(screen.getByText("Edit dashboard"));
+  for (const name of ["Battery", "Memory"])
+    await fireEvent(
+      screen.getByRole("switch", { name: `Show ${name}` }),
+      "valueChange",
+      false
+    );
+  await fireEvent.press(screen.getByRole("button", { name: "Done" }));
+  expect(visibleCardTitles()).toEqual(["CPU", "GPU", "Power", "Network"]);
+  await fireEvent(
+    screen.getByRole("button", { name: /^Network,/ }),
+    "accessibilityAction",
+    { nativeEvent: { actionName: "moveToTop" } }
+  );
+  await act(() => jest.advanceTimersByTimeAsync(500));
+  expect(JSON.parse(storage.read() ?? "{}")).toMatchObject({
+    cardOrder: ["network", "memory", "cpu", "gpu", "power", "battery"],
+    hiddenCards: ["battery", "memory"],
+  });
+});
+
+test("an unavailable GPU can move without exposing Open or density", async () => {
+  jest.useFakeTimers();
+  await openCards({
+    transport: createMockTransport({
+      autoTick: false,
+      scenarios: ["linux"],
+      historyRows: 2,
+    }),
+  });
+  const gpu = await screen.findByLabelText("GPU, Not available on this host");
+  expect(
+    gpu.props.accessibilityActions.map(
+      (action: AccessibilityActionInfo) => action.label
+    )
+  ).toEqual(["Move up", "Move down", "Move to top"]);
+  await fireEvent(gpu, "accessibilityAction", {
+    nativeEvent: { actionName: "moveToTop" },
+  });
+  expect(
+    within(screen.getByLabelText("Module cards")).getAllByLabelText(
+      /^(GPU|Memory|CPU|Power|Network),/
+    )[0]
+  ).toHaveAccessibleName("GPU, Not available on this host");
 });

@@ -5,7 +5,6 @@ import {
   formatPercent,
   resolutionWords,
 } from "@core/format";
-import { historyGrid } from "@core/history-grid";
 import { gapBands } from "@core/history-state";
 import { selectCpuCores } from "@core/live-selectors";
 import { spanWords } from "@core/live-window";
@@ -25,7 +24,9 @@ import {
 import { useConnection, useHostLive } from "@/data/live";
 import { ChartCard } from "@/module/chart-card";
 import { HistoryNotice } from "@/module/history-notice";
+import { ModuleNotice } from "@/module/module-notice";
 import type { ModulePageProps } from "@/module/pages/index";
+import { useHistoryPlot } from "@/module/range-preview";
 import { Text } from "@/ui/text";
 import { type HeatColumns, HeatMatrix, scaled } from "@/widgets/heat-matrix";
 
@@ -103,23 +104,13 @@ export function CoreLoad({
   );
   const windowMs = range.toMs - range.fromMs;
   useRefreshOnRangeChange(windowMs, history);
-  const { data } = history;
-  const grid = useMemo(
-    () =>
-      data
-        ? historyGrid(
-            data.page,
-            cores.map(({ key }) => key),
-            data.range.fromMs,
-            data.range.toMs,
-            false
-          )
-        : null,
-    [cores, data]
-  );
+  const keys = useMemo(() => cores.map(({ key }) => key), [cores]);
+  const { grid, gaps, displayedRange, loading, preview, nowMs } =
+    useHistoryPlot(host, selection, range, width, history, keys);
+  const displayedMs = displayedRange.toMs - displayedRange.fromMs;
   const current = useHostLive(host, selectCpuCores, shallow);
   const live = useConnection(host, remote, null).state === "live";
-  const span = spanWords(windowMs, null);
+  const span = spanWords(displayedMs, null);
   const title = `Per-core load, ${span}`;
   const covered = useMemo(
     () =>
@@ -136,9 +127,9 @@ export function CoreLoad({
       current: live ? (current[id] ?? null) : null,
       values: grid?.values[key] ?? [],
     })),
-    loading: history.isPending,
+    loading,
     timeline: {
-      windowMs,
+      windowMs: displayedMs,
       // A single track per core reserves the row without mounting 60 empty cells.
       bucketMs: grid?.bucketMs ?? windowMs,
       endMs: grid?.endMs ?? null,
@@ -151,18 +142,18 @@ export function CoreLoad({
       : title,
   });
   const bands = useMemo(() => {
-    if (!data || !grid) return [];
+    if (!gaps || !grid) return [];
     const toMs = grid.endMs + grid.bucketMs;
     const fromMs = toMs - model.columns * grid.bucketMs;
     return gapBandsModel(
-      gapBands(data.page.gaps, data.range.fromMs, data.range.toMs, {
+      gapBands(gaps, displayedRange.fromMs, displayedRange.toMs, {
         module: "cpu",
         style: "duration",
       }),
       fromMs,
       toMs
     ).map((band) => ({ ...band, showCaption: false }));
-  }, [data, grid, model.columns]);
+  }, [gaps, displayedRange, grid, model.columns]);
   return (
     <ChartCard
       accent="cpu"
@@ -183,12 +174,13 @@ export function CoreLoad({
             showNotice={false}
           />
           <HeatmapTimeScale
-            windowMs={windowMs}
-            endMs={data?.range.toMs ?? range.toMs}
-            nowMs={range.toMs}
+            windowMs={displayedMs}
+            endMs={displayedRange.toMs}
+            nowMs={nowMs}
           />
         </>
       )}
+      {preview && <ModuleNotice message={preview.label} />}
       {laidOut && (
         <HistoryNotice
           query={history}

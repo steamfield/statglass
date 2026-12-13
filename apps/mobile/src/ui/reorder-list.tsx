@@ -1,12 +1,15 @@
+/** Coordinates lift, release and commit for nested cards and standalone lists. */
 import * as Haptics from "expo-haptics";
-import { type ReactElement, useLayoutEffect, useMemo, useRef } from "react";
 import {
-  type AccessibilityActionInfo,
-  View,
-  type ViewProps,
-} from "react-native";
-import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import { runOnJS, useSharedValue } from "react-native-reanimated";
+  type ReactElement,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { AccessibilityInfo, AppState } from "react-native";
+import { runOnJS } from "react-native-reanimated";
 import ReorderableList, {
   NestedReorderableList,
   type ReorderableListDragEndEvent,
@@ -14,20 +17,30 @@ import ReorderableList, {
   type ReorderableListProps,
   type ReorderableListReorderEvent,
   reorderItems,
-  useIsActive,
-  useReorderableDrag,
 } from "react-native-reorderable-list";
+import { useUnlocked } from "@/lock/unlocked";
 import { useMotion } from "./motion";
+import { useReorderPan } from "./reorder-pan";
+import { type ReorderAccessibility, ReorderRow } from "./reorder-row";
 
-const HOLD_MS = 400;
-const MOVE_SLOP = 6;
 const STILL_CELL = { opacity: 1, transform: [] };
-type PanGesture = ReturnType<typeof Gesture.Pan>;
-type ReorderAccessibility = Required<
-  Pick<ViewProps, "accessibilityActions" | "onAccessibilityAction">
->;
-
-export interface ReorderListProps<T> {
+/** Reorder controls plus the list chrome that Hosts already supplies. */
+export interface ReorderListProps<T>
+  extends Pick<
+    ReorderableListProps<T>,
+    | "accessibilityLabel"
+    | "style"
+    | "contentContainerStyle"
+    | "contentInsetAdjustmentBehavior"
+    | "onViewableItemsChanged"
+    | "ItemSeparatorComponent"
+    | "refreshControl"
+    | "ListHeaderComponent"
+    | "ListEmptyComponent"
+  > {
+  enabled?: boolean;
+  bodyOnly?: boolean;
+  onDraggingChange?(dragging: boolean): void;
   data: readonly T[];
   keyOf(item: T): string;
   itemLabel(item: T): string;
@@ -44,7 +57,11 @@ export interface ReorderListProps<T> {
   onReleaseWithoutMove?(id: string): void;
 }
 
+/** A drag saves only when it still refers to the same visible order. */
 export function ReorderList<T>({
+  enabled = true,
+  bodyOnly = false,
+  onDraggingChange,
   data,
   keyOf,
   itemLabel,
@@ -54,41 +71,23 @@ export function ReorderList<T>({
   renderItem,
   onReorder,
   onReleaseWithoutMove,
+  ...listProps
 }: ReorderListProps<T>) {
+  const unlocked = useUnlocked();
+  const [dragging, setDragging] = useState(false);
+  const [interrupted, interrupt] = useState(false);
   const { fast } = useMotion();
   const List = nested ? NestedReorderableList : ReorderableList;
   const items = useMemo(() => [...data], [data]);
-  const movable = useMemo(
-    () => items.map((item) => isItemMovable?.(item) ?? true),
-    [isItemMovable, items]
-  );
+  const movable = useMemo(() => {
+    const flags = items.map(
+      (item) => enabled && unlocked && (isItemMovable?.(item) ?? true)
+    );
+    return flags.filter(Boolean).length > 1 ? flags : flags.fill(false);
+  }, [enabled, unlocked, isItemMovable, items]);
+  const canDrag = !interrupted && movable.some(Boolean);
   const trackRelease = onReleaseWithoutMove !== undefined;
-  const touchOrigin = useSharedValue<{ x: number; y: number } | null>(null);
-  const moved = useSharedValue(false);
-  const pan = useMemo(() => {
-    const gesture = Gesture.Pan().activateAfterLongPress(HOLD_MS);
-    if (!trackRelease) return gesture;
-    return gesture
-      .onTouchesDown(({ allTouches }) => {
-        "worklet";
-        const touch = allTouches[0];
-        if (allTouches.length !== 1 || !touch) return;
-        touchOrigin.set({ x: touch.absoluteX, y: touch.absoluteY });
-        moved.set(false);
-      })
-      .onTouchesMove(({ allTouches }) => {
-        "worklet";
-        const touch = allTouches[0];
-        const origin = touchOrigin.get();
-        if (!touch || !origin || moved.get()) return;
-        if (
-          Math.hypot(touch.absoluteX - origin.x, touch.absoluteY - origin.y) >
-          MOVE_SLOP
-        ) {
-          moved.set(true);
-        }
-      });
-  }, [moved, touchOrigin, trackRelease]);
+  const { pan, moved } = useReorderPan(canDrag, trackRelease);
   const pickup = useRef<{
     index: number;
     id: string;
@@ -96,6 +95,8 @@ export function ReorderList<T>({
     destination: number | null;
   } | null>(null);
   const committed = useRef({
+    itemLabel,
+    onDraggingChange,
     items,
     keyOf,
     movable,
@@ -103,23 +104,76 @@ export function ReorderList<T>({
     onReleaseWithoutMove,
   });
 
+  const cancel = useCallback(() => {
+    if (!pickup.current) return;
+    // Disabling the native pan returns the displaced rows to their slots.
+    interrupt(true);
+    pickup.current = null;
+    setDragging(false);
+    committed.current.onDraggingChange?.(false);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!interrupted) return;
+    const frame = requestAnimationFrame(() => interrupt(false));
+    return () => cancelAnimationFrame(frame);
+  }, [interrupted]);
+
   // The native gesture can still call a callback from before the last reorder.
   useLayoutEffect(() => {
+    const lifted = pickup.current;
+    if (
+      lifted &&
+      (!movable[lifted.index] ||
+        items.length !== lifted.order.length ||
+        items.some((item, i) => keyOf(item) !== lifted.order[i]))
+    )
+      cancel();
     committed.current = {
+      itemLabel,
+      onDraggingChange,
       items,
       keyOf,
       movable,
       onReorder,
       onReleaseWithoutMove,
     };
-  }, [items, keyOf, movable, onReorder, onReleaseWithoutMove]);
+  }, [
+    cancel,
+    items,
+    keyOf,
+    movable,
+    onReorder,
+    onReleaseWithoutMove,
+    itemLabel,
+    onDraggingChange,
+  ]);
+
+  useLayoutEffect(() => {
+    const listener = AppState.addEventListener("change", (phase) => {
+      if (phase !== "active") cancel();
+    });
+    return () => {
+      listener.remove();
+      if (pickup.current) committed.current.onDraggingChange?.(false);
+      pickup.current = null;
+    };
+  }, [cancel]);
 
   function lift(index: number) {
     const { items, keyOf, movable } = committed.current;
     const order = items.map(keyOf);
     const id = order[index];
     if (id === undefined || !movable[index]) return;
+    if (
+      pickup.current ||
+      AppState.currentState === "background" ||
+      AppState.currentState === "inactive"
+    )
+      return;
     pickup.current = { index, id, order, destination: null };
+    setDragging(true);
+    committed.current.onDraggingChange?.(true);
     impact(Haptics.ImpactFeedbackStyle.Medium);
   }
 
@@ -129,7 +183,10 @@ export function ReorderList<T>({
   ) {
     const lifted = pickup.current;
     if (lifted?.index !== from) return;
-    impact(Haptics.ImpactFeedbackStyle.Light);
+    setDragging(false);
+    committed.current.onDraggingChange?.(false);
+    if (!accessibilityOnItem && !cancelled)
+      impact(Haptics.ImpactFeedbackStyle.Light);
     if (cancelled || from === to) {
       pickup.current = null;
       const { items, keyOf, onReleaseWithoutMove } = committed.current;
@@ -149,19 +206,10 @@ export function ReorderList<T>({
     const lifted = pickup.current;
     if (lifted?.index !== from || lifted.destination !== to) return;
     pickup.current = null;
-    // A drop's positions refer to the order at pickup, even if the data changed.
-    const { items, keyOf, movable } = committed.current;
-    const order = items.map(keyOf);
-    if (
-      movable[from] &&
-      order.length === lifted.order.length &&
-      order.every((id, index) => id === lifted.order[index])
-    ) {
-      move({ from, to });
-    }
+    move({ from, to }, true);
   }
 
-  function move({ from, to }: ReorderableListReorderEvent) {
+  function move({ from, to }: ReorderableListReorderEvent, drag = false) {
     const { items, keyOf, movable, onReorder } = committed.current;
     if (from === to || !movable[from] || items[to] === undefined) return;
     const order = items.map(keyOf);
@@ -172,11 +220,19 @@ export function ReorderList<T>({
     const next = order.map((id) =>
       movableIds.has(id) ? (reordered.next().value ?? id) : id
     );
-    if (next.some((id, index) => id !== order[index])) onReorder(next);
+    if (!next.some((id, index) => id !== order[index])) return;
+    onReorder(next);
+    if (drag && accessibilityOnItem) impact(Haptics.ImpactFeedbackStyle.Light);
+    const item = items[from];
+    if (!drag && accessibilityOnItem && item !== undefined)
+      AccessibilityInfo.announceForAccessibility(
+        `${committed.current.itemLabel(item)}, ${to + 1} of ${order.length}`
+      );
   }
 
   return (
     <List
+      {...listProps}
       data={items}
       keyExtractor={keyOf}
       scrollEnabled={!nested}
@@ -199,6 +255,8 @@ export function ReorderList<T>({
       onReorder={settle}
       renderItem={({ item, index }) => (
         <ReorderRow
+          dragging={dragging}
+          bodyOnly={bodyOnly}
           index={index}
           movable={movable}
           accessibilityOnItem={accessibilityOnItem}
@@ -223,79 +281,4 @@ function impact(style: Haptics.ImpactFeedbackStyle) {
   void Haptics.impactAsync(style).catch((error: unknown) => {
     console.warn("Couldn’t play reorder haptic", error);
   });
-}
-
-function ReorderRow({
-  index,
-  movable,
-  accessibilityOnItem,
-  label,
-  pan,
-  move,
-  render,
-}: {
-  index: number;
-  movable: readonly boolean[];
-  accessibilityOnItem: boolean;
-  label: string;
-  pan: PanGesture;
-  move(event: ReorderableListReorderEvent): void;
-  render(
-    isActive: boolean,
-    reorderAccessibility?: ReorderAccessibility
-  ): ReactElement;
-}) {
-  const drag = useReorderableDrag();
-  const isActive = useIsActive();
-  const canMove = movable[index] ?? false;
-  const hold = useMemo(
-    () =>
-      Gesture.LongPress()
-        .minDuration(HOLD_MS)
-        .simultaneousWithExternalGesture(pan)
-        .onStart(() => {
-          "worklet";
-          drag();
-        }),
-    [drag, pan]
-  );
-  if (!canMove) return render(isActive);
-
-  const previous = movable.lastIndexOf(true, index - 1);
-  const next = movable.indexOf(true, index + 1);
-  const actions: AccessibilityActionInfo[] = [];
-  if (index > 0 && previous >= 0)
-    actions.push({ name: "moveUp", label: "Move up" });
-  if (next >= 0) actions.push({ name: "moveDown", label: "Move down" });
-  const reorderAccessibility: ReorderAccessibility = {
-    accessibilityActions: actions,
-    onAccessibilityAction: ({ nativeEvent }) => {
-      if (nativeEvent.actionName === "moveUp" && index > 0 && previous >= 0) {
-        move({ from: index, to: previous });
-      } else if (nativeEvent.actionName === "moveDown" && next >= 0) {
-        move({ from: index, to: next });
-      }
-    },
-  };
-
-  return (
-    <GestureDetector gesture={hold}>
-      <View collapsable={false} className="min-h-touch justify-center">
-        {/* Keep the row's buttons reachable as separate VoiceOver targets. */}
-        {!accessibilityOnItem && actions.length > 0 && (
-          <View
-            className="absolute inset-0"
-            pointerEvents="none"
-            accessible
-            accessibilityLabel={label}
-            {...reorderAccessibility}
-          />
-        )}
-        {render(
-          isActive,
-          accessibilityOnItem ? reorderAccessibility : undefined
-        )}
-      </View>
-    </GestureDetector>
-  );
 }

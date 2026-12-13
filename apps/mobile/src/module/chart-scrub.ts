@@ -15,7 +15,8 @@ import type { HistoryRange } from "@/data/history";
 export function useChartScrub(
   times: readonly number[],
   range: HistoryRange,
-  width: number
+  width: number,
+  canPin = true
 ) {
   const [cursor, setCursor] = useState<number | null>(null);
   const [pinned, setPinned] = useState(false);
@@ -34,6 +35,7 @@ export function useChartScrub(
     setCursor(null);
   };
   const pin = (time: number) => {
+    if (!canPin) return;
     setCursor(time);
     setPinned(true);
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(
@@ -69,7 +71,7 @@ export function useChartScrub(
   });
   const longPress = useLongPressGesture({
     testID: "history-pin",
-    enabled: times.length > 0,
+    enabled: canPin && times.length > 0,
     disableReanimated: true,
     onActivate: ({ x }) => {
       const time = timeAt(x);
@@ -99,6 +101,7 @@ export function useChartScrub(
   return {
     gesture,
     selection,
+    hasCursor: cursor !== null,
     slot,
     isPinned,
     clear,
@@ -144,6 +147,8 @@ export interface PinnedFrameOptions {
    * Points (the default) are hit at the bucket's start.
    */
   barCenters?: boolean;
+  disabled?: boolean;
+  canPin?: boolean;
 }
 
 /**
@@ -172,11 +177,15 @@ function scrubDomain(
 export function usePinnedFrame<Frame extends PinnableFrame>(
   live: Frame,
   width: number,
-  { barCenters = false }: PinnedFrameOptions = {}
+  {
+    barCenters = false,
+    disabled = false,
+    canPin = true,
+  }: PinnedFrameOptions = {}
 ) {
   const [frozen, setFrozen] = useState<Frame | null>(null);
   const windowSwitched =
-    frozen !== null && windowChanged(frozen.range, live.range);
+    frozen !== null && (disabled || windowChanged(frozen.range, live.range));
   const frame = frozen !== null && !windowSwitched ? frozen : live;
   const timeGrid = chartTimeGrid(frame);
   const { count, firstMs, interval } = timeGrid;
@@ -192,11 +201,16 @@ export function usePinnedFrame<Frame extends PinnableFrame>(
   const domain = barCenters
     ? scrubDomain(times, frame.range, width)
     : { range: frame.range, width };
-  const scrub = useChartScrub(times, domain.range, domain.width);
+  const scrub = useChartScrub(
+    disabled ? [] : times,
+    domain.range,
+    domain.width,
+    canPin || frozen !== null
+  );
   // React re-renders at once when a component sets its own state while rendering.
   const frameToHold =
     scrub.isPinned && !windowSwitched ? (frozen ?? live) : null;
-  if (windowSwitched) scrub.clear();
+  if (windowSwitched || (disabled && scrub.hasCursor)) scrub.clear();
   if (frameToHold !== frozen) setFrozen(frameToHold);
   return { frame, timeGrid, times, scrub };
 }

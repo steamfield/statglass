@@ -10,6 +10,9 @@ import { useNativeCoreStarting } from "@/transport";
 import { screenOptions } from "@/ui/screen-options";
 import { useThemeColors } from "@/ui/theme-colors";
 
+/** Keep Hosts behind a machine opened directly after pairing or launch. */
+export const unstable_settings = { anchor: "index" };
+
 /** Stack for the hosts list and everything opened from it. */
 export default function HostsLayout() {
   const transport = useOptionalPhoneTransport();

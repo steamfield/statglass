@@ -7,10 +7,9 @@ import { hostClock } from "@core/host-clock";
 import { annotationsModel } from "@core/widget-models/chart-annotation";
 import { gapBandsModel } from "@core/widget-models/gap-band";
 import type { Accent } from "@core/widget-models/tokens";
-import { useMemo, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import type { HistoryRange } from "@/data/history";
-import { Text } from "@/ui/text";
 import { ChartAnnotationBand } from "@/widgets/chart-annotations";
 import { GapBands } from "@/widgets/gap-bands";
 import {
@@ -20,11 +19,13 @@ import {
   ValueAxis,
 } from "./chart-axes";
 import { chartCeiling } from "./chart-ceiling";
+import { useInspection } from "./chart-inspection";
 import { ChartPlot } from "./chart-plot";
-import { ChartLegend, ChartReadout } from "./chart-readout";
+import { ChartLegend } from "./chart-readout";
 import { buildChartReadout } from "./chart-readout-model";
 import { usePinnedFrame } from "./chart-scrub";
 import type { Ceiling, ChartGrid, ChartSeries } from "./chart-types";
+import { PreviewPlot } from "./range-preview";
 
 export type { Ceiling, ChartSeries };
 
@@ -69,9 +70,22 @@ export function ModuleChart({
   const [width, setWidth] = useState(0);
   const { fontScale } = useWindowDimensions();
   const axisScale = Math.min(1.5, fontScale);
+  const preview = useContext(PreviewPlot);
+  const disabled = loading || preview !== null;
+  const canPin = series.some((line) =>
+    (line.readings ?? line.values).some((value) => value !== null)
+  );
   const { frame, timeGrid, times, scrub } = usePinnedFrame(
-    { series, gaps, events, grid, range, nowMs },
-    width
+    {
+      series,
+      gaps: preview?.gaps ?? gaps,
+      events,
+      grid,
+      range,
+      nowMs: preview?.nowMs ?? nowMs,
+    },
+    width,
+    { disabled, canPin }
   );
   const { fromMs, toMs } = frame.range;
   const span = toMs - fromMs;
@@ -126,7 +140,14 @@ export function ModuleChart({
       drawSeries,
       format,
     });
-  const showHint = time === null && count > 0;
+  const inspection = useInspection({
+    scrub,
+    width,
+    height,
+    reading: { time, resolution, values, gapNote, accent },
+    labels: frame.series.map((line) => line.label),
+    enabled: canPin && !disabled,
+  });
 
   return (
     <View className="gap-2">
@@ -155,7 +176,8 @@ export function ModuleChart({
                 scrub={scrub}
                 label={label}
                 loading={loading}
-                empty={times.length === 0}
+                preview={preview !== null}
+                empty={disabled || times.length === 0 || !canPin}
                 reading={reading}
                 markers={markers}
                 series={frame.series}
@@ -188,23 +210,12 @@ export function ModuleChart({
                 height={height}
                 fontScale={fontScale}
               />
+              {inspection.overlay}
             </View>
           </View>
         </View>
       </View>
-      {time && (
-        <ChartReadout
-          time={time}
-          resolution={resolution}
-          values={values}
-          gapNote={gapNote}
-          accent={accent}
-          clear={scrub.isPinned ? scrub.clear : undefined}
-        />
-      )}
-      {showHint && (
-        <Text variant="caption">Drag to inspect. Touch and hold to pin.</Text>
-      )}
+      {inspection.footer}
     </View>
   );
 }

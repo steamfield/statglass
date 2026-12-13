@@ -1,143 +1,102 @@
-import type { HostId, HostRecord } from "@core/generated/types";
 import { failureReason } from "@core/remote-errors";
+import * as Haptics from "expo-haptics";
 import {
   Stack,
   useIsFocused,
   useLocalSearchParams,
   useRouter,
 } from "expo-router";
-import { type ComponentRef, useLayoutEffect, useRef, useState } from "react";
-import {
-  FlatList,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
-  type ScrollView,
-  useWindowDimensions,
-} from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useEffect, useRef, useState } from "react";
+import { useWindowDimensions, View } from "react-native";
 import { PagerHost } from "@/data/demand";
+import { useRosterUpdates } from "@/data/hosts";
 import { useHosts } from "@/data/hosts-list";
-import { useHostLiveSubscription } from "@/data/live";
 import {
+  forgetHost,
   usePhoneSettings,
   usePhoneSettingsActions,
 } from "@/data/phone-settings";
-import { rangeHeaderOptions } from "@/module/range-control";
+import { usePhoneTransport } from "@/data/transport-context";
+import { useUnlocked } from "@/lock/unlocked";
+import { RangeControl } from "@/module/range-control";
+import { isNativeTransport } from "@/transport";
+import { HeaderButton } from "@/ui/header-button";
 import { screenOptions } from "@/ui/screen-options";
 import { ScreenScroll } from "@/ui/screen-scroll";
 import { Text } from "@/ui/text";
 import { useThemeColors } from "@/ui/theme-colors";
-import { HostPage } from "./host-page";
-
-function HostPager({
-  host,
-  hosts,
-  index,
-}: {
-  host: HostId;
-  hosts: HostRecord[];
-  index: number;
-}) {
-  const router = useRouter();
-  const dimensions = useWindowDimensions();
-  const { left, right } = useSafeAreaInsets();
-  const width = dimensions.width - left - right;
-  const focused = useIsFocused();
-  const list = useRef<FlatList<HostRecord>>(null);
-  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
-  const offsets = useRef(new Map<HostId, number>());
-  function rememberOffset(event: NativeSyntheticEvent<NativeScrollEvent>) {
-    if (!focused || event.target !== event.currentTarget) return;
-    offsets.current.set(host, event.nativeEvent.contentOffset.y);
-  }
-  const previousHost = useRef(host);
-  const position = useRef({ index, width });
-  const [heights, setHeights] = useState<Record<HostId, number>>({});
-  const height = heights[host];
-  useHostLiveSubscription(host);
-  useLayoutEffect(() => {
-    if (position.current.index !== index || position.current.width !== width) {
-      list.current?.scrollToOffset({ offset: index * width, animated: false });
-      position.current = { index, width };
-    }
-    if (previousHost.current !== host) {
-      previousHost.current = host;
-      // A negative offset is clamped to the top of UIKit's automatic inset.
-      scroll.current?.scrollTo({
-        y: offsets.current.get(host) ?? -dimensions.height,
-        animated: false,
-      });
-    }
-  }, [dimensions.height, host, index, width]);
-
-  return (
-    // UIKit attaches the collapsible title to the first scroll view.
-    <ScreenScroll
-      ref={scroll}
-      reorderable
-      onScrollToTop={rememberOffset}
-      onScrollEndDrag={rememberOffset}
-      onMomentumScrollEnd={rememberOffset}
-      directionalLockEnabled
-      contentContainerStyle={{ paddingLeft: left, paddingRight: right }}
-    >
-      <FlatList
-        ref={list}
-        data={hosts}
-        extraData={host}
-        style={height === undefined ? null : { height }}
-        contentContainerStyle={{ alignItems: "flex-start" }}
-        keyExtractor={(record) => record.id}
-        renderItem={({ item }) => (
-          <HostPage
-            host={item}
-            width={width}
-            active={focused && item.id === host}
-            onLayout={({ nativeEvent: { layout } }) => {
-              setHeights((previous) =>
-                previous[item.id] === layout.height
-                  ? previous
-                  : { ...previous, [item.id]: layout.height }
-              );
-            }}
-          />
-        )}
-        accessibilityLabel="Hosts pager"
-        horizontal
-        pagingEnabled
-        directionalLockEnabled
-        contentInsetAdjustmentBehavior="never"
-        showsHorizontalScrollIndicator={false}
-        initialNumToRender={3}
-        windowSize={3}
-        initialScrollIndex={index}
-        getItemLayout={(_, i) => ({
-          index: i,
-          length: width,
-          offset: width * i,
-        })}
-        onMomentumScrollEnd={({ nativeEvent }) => {
-          const next = Math.round(nativeEvent.contentOffset.x / width);
-          const page = hosts[next];
-          if (page) {
-            position.current = { index: next, width };
-            if (page.id !== host) router.setParams({ host: page.id });
-          }
-        }}
-      />
-    </ScreenScroll>
-  );
-}
+import { HostPager } from "./host-pager";
+import { MachineMenu } from "./machine-menu";
 
 /** The host route keeps its URL in step with the selected page. */
 export function HostScreen() {
   const { host } = useLocalSearchParams<{ host: string }>();
+  useRosterUpdates();
   const hosts = useHosts();
   const index = hosts.data?.findIndex((record) => record.id === host) ?? -1;
   const name = hosts.data?.[index]?.display_name;
+  const [menu, setMenu] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const focused = useIsFocused();
+  const unlocked = useUnlocked();
+  const router = useRouter();
+  const transport = usePhoneTransport();
+  const multiple = (hosts.data?.length ?? 0) > 1;
+  const lastSeen = useRef<string | null>(null);
   const windowMs = usePhoneSettings((settings) => settings.chartWindowMs);
   const { set } = usePhoneSettingsActions();
   const colors = useThemeColors();
+  useEffect(() => {
+    if (!focused || !unlocked) {
+      setMenu(false);
+      setEditing(false);
+      setDragging(false);
+    }
+  }, [focused, unlocked]);
+  useEffect(() => {
+    if (focused && unlocked && index < 0) {
+      if (!hosts.isSuccess || lastSeen.current !== host) return;
+      lastSeen.current = null;
+      if (isNativeTransport(transport)) set(forgetHost(host));
+      router.dismissTo("/(hosts)");
+    }
+  }, [focused, unlocked, host, index, hosts.isSuccess, router, set, transport]);
+  useEffect(() => {
+    if (!focused || !unlocked || index < 0 || lastSeen.current === host) return;
+    lastSeen.current = host;
+    if (isNativeTransport(transport))
+      set((s) => (s.lastHost === host ? s : { lastHost: host }));
+  }, [focused, unlocked, host, index, set, transport]);
+  function choose(id: string) {
+    setMenu(false);
+    if (
+      !focused ||
+      !unlocked ||
+      dragging ||
+      id === host ||
+      !hosts.data?.some((h) => h.id === id)
+    )
+      return;
+    router.setParams({ host: id });
+    set((s) => (s.dismissedSwitchHint ? s : { dismissedSwitchHint: true }));
+    void Haptics.selectionAsync().catch((error: unknown) =>
+      console.warn("Couldn’t play machine selection", error)
+    );
+  }
+  const right = () => (
+    <View className="flex-row items-center gap-1">
+      <RangeControl
+        value={windowMs}
+        onChange={(chartWindowMs) => set({ chartWindowMs })}
+      />
+      <HeaderButton
+        icon={multiple ? "rectangle.stack" : "ellipsis"}
+        accessibilityLabel={multiple ? "Switch machine" : "Edit dashboard"}
+        onPress={() => (multiple ? setMenu(true) : setEditing(true))}
+      />
+    </View>
+  );
   // React to Dynamic Type changes while this header is already mounted.
   const { fontScale } = useWindowDimensions();
   const header = screenOptions(colors, { largeTitle: true });
@@ -146,9 +105,11 @@ export function HostScreen() {
       <Stack.Screen
         options={{
           ...header,
-          ...rangeHeaderOptions(windowMs, (chartWindowMs) =>
-            set({ chartWindowMs })
-          ),
+          headerRight: right,
+          unstable_headerRightItems: () => [
+            { type: "custom", hidesSharedBackground: true, element: right() },
+          ],
+          gestureEnabled: !dragging,
           title: name ?? "Host",
           headerLargeStyle: { backgroundColor: "transparent" },
           headerLargeTitleStyle: {
@@ -159,7 +120,28 @@ export function HostScreen() {
       />
       {hosts.data && index >= 0 ? (
         <PagerHost.Provider value={host}>
-          <HostPager host={host} hosts={hosts.data} index={index} />
+          <HostPager
+            host={host}
+            hosts={hosts.data}
+            index={index}
+            choose={choose}
+            editing={editing}
+            setEditing={setEditing}
+            dragging={dragging}
+            setDragging={setDragging}
+          />
+          {menu && (
+            <MachineMenu
+              hosts={hosts.data}
+              current={host}
+              close={() => setMenu(false)}
+              choose={choose}
+              edit={() => {
+                setMenu(false);
+                setEditing(true);
+              }}
+            />
+          )}
         </PagerHost.Provider>
       ) : (
         <ScreenScroll>

@@ -96,7 +96,6 @@ export function CpuPage({ host, remote }: ModulePageProps) {
               hostName={record?.display_name}
               render={({ grid, displayedRange, loading }) => (
                 <ModuleChart
-                  key={windowMs}
                   series={cpuLines(grid)}
                   gaps={data?.gaps ?? []}
                   ceiling={100}

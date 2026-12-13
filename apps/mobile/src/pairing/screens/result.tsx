@@ -36,12 +36,20 @@ export function PairingFailure({
   );
 }
 
-export function PairingSuccess({ host, done }: { host: string; done(): void }) {
+export function PairingSuccess({
+  host,
+  label,
+  done,
+}: {
+  host: string;
+  label: string;
+  done(): void;
+}) {
   return (
     <PairingStep
       title={`${host} is paired`}
       explanation="You can now view this host’s live metrics and history."
-      actions={<Button label="View hosts" onPress={done} />}
+      actions={<Button label={label} onPress={done} />}
     />
   );
 }

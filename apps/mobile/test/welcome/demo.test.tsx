@@ -151,7 +151,7 @@ test("exit restores the ready native transport and opens welcome for an empty ro
   await exitDemo();
   expect(router.getSegments()).toEqual([]);
   expect(
-    await screen.findByRole("button", { name: "Add a host" })
+    await screen.findByRole("button", { name: "Connect a machine" })
   ).toBeOnTheScreen();
   const restored = report.mock.lastCall?.[0];
   expect(restored).toBeDefined();

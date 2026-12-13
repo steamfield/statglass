@@ -99,7 +99,9 @@ test("shows one accessible example and stops delivering frames while blurred", a
   expect(frames).toHaveBeenCalledTimes(1);
   expect(screen.queryByLabelText(initialLabel)).toBeNull();
 
-  await fireEvent.press(screen.getByRole("button", { name: "Add a host" }));
+  await fireEvent.press(
+    screen.getByRole("button", { name: "Connect a machine" })
+  );
   expect(screen.getByRole("header", { name: "Pairing" })).toBeOnTheScreen();
   expect(subscribers()).toBe(0);
   await act(() => jest.advanceTimersByTimeAsync(5000));

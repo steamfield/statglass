@@ -1,7 +1,7 @@
 import type { HostRecord, OsKind } from "@core/generated/types";
 import { hostStatusSummary } from "@core/phone-connection";
 import { failureReason } from "@core/remote-errors";
-import { useRouter } from "expo-router";
+import { useIsFocused, useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 import { ScrollViewContainer } from "react-native-reorderable-list";
 import {
@@ -9,8 +9,7 @@ import {
   useHostListUpdates,
   useHostStatus,
 } from "@/data/hosts";
-import { useHosts } from "@/data/hosts-list";
-import { usePhoneSettingsActions } from "@/data/phone-settings";
+import { useHosts, useSaveHostOrder } from "@/data/hosts-list";
 import { GroupedList } from "@/ui/grouped-list";
 import type { IconName } from "@/ui/icons";
 import { ListRow } from "@/ui/list-row";
@@ -36,7 +35,8 @@ export function HostSettings() {
   const hosts = useHosts();
   const hasHosts = !!hosts.data?.length;
   const removedOnMac = useControllerRemovedHosts(hasHosts);
-  const { set } = usePhoneSettingsActions();
+  const saveOrder = useSaveHostOrder();
+  const focused = useIsFocused();
   const confirm = useHostRemoval();
 
   return (
@@ -72,7 +72,8 @@ export function HostSettings() {
               keyOf={(host) => host.id}
               itemLabel={(host) => `Reorder ${host.display_name}`}
               nested
-              onReorder={(hostOrder) => set({ hostOrder })}
+              enabled={focused}
+              onReorder={saveOrder}
               renderItem={({ item, index }) => (
                 <View
                   style={

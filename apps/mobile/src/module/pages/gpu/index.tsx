@@ -83,19 +83,16 @@ type ChartCommon = Pick<
 function GpuPowerChart({
   view,
   loaded,
-  windowMs,
   chartProps,
 }: {
   view: SeriesView;
   loaded: boolean;
-  windowMs: number;
   chartProps: (view: SeriesView) => ChartCommon;
 }) {
   return (
     <>
       <ModuleChart
         {...chartProps(view)}
-        key={windowMs}
         events={[]}
         series={powerLines(view.grid)}
         ceiling={powerCeiling}
@@ -215,7 +212,6 @@ export function GpuPage({ host, remote }: ModulePageProps) {
                   >
                     <ModuleChart
                       {...chartProps(view)}
-                      key={windowMs}
                       series={utilizationLines(view.grid)}
                       ceiling={100}
                       format={formatPercent}
@@ -233,7 +229,6 @@ export function GpuPage({ host, remote }: ModulePageProps) {
                     <GpuPowerChart
                       view={view}
                       loaded={history.isSuccess}
-                      windowMs={windowMs}
                       chartProps={chartProps}
                     />
                   </ChartCard>

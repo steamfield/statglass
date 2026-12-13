@@ -2,6 +2,7 @@
 import { createContext } from "react";
 
 export const DashboardControls = createContext({
+  active: true,
   setDragging(_dragging: boolean) {},
   editing: false,
   setEditing(_editing: boolean) {},

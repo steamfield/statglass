@@ -111,8 +111,8 @@ export function MemoryComposition({
       { units }
     );
   items.push(
-    { label: "Peak used", value: peak("mem.used") },
-    { label: "Peak swap", value: peak("mem.swap_used") }
+    { label: "Peak used", period: true, value: peak("mem.used") },
+    { label: "Peak swap", period: true, value: peak("mem.swap_used") }
   );
   return (
     <View className="gap-3">

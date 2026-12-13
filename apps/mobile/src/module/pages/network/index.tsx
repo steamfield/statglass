@@ -117,7 +117,6 @@ export function NetworkPage({ host, remote }: ModulePageProps) {
               hostName={record?.display_name}
               render={(view) => (
                 <NetworkHistoryChart
-                  key={windowMs}
                   grid={view.grid}
                   range={view.displayedRange}
                   nowMs={Math.max(range.toMs, view.displayedRange.toMs)}

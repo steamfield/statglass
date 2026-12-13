@@ -2,7 +2,7 @@ import type { PairedHost } from "@core/generated/types";
 import { hostKeys } from "@core/query-keys";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { useCallback, useEffect, useEffectEvent } from "react";
+import { useCallback, useState } from "react";
 import { ActivityIndicator } from "react-native";
 import { usePhoneSettingsActions } from "@/data/phone-settings";
 import { useSelectNativeCore } from "@/session/selection";
@@ -11,8 +11,9 @@ import { Button } from "@/ui/button";
 import { ScreenScroll } from "@/ui/screen-scroll";
 import { StartupFailurePanel } from "@/ui/startup-failure";
 import { Text } from "@/ui/text";
-import { afterPair } from "./after-pair";
+import { afterPair, hasOffer } from "./after-pair";
 import { usePairingFlow } from "./flow";
+import { PairedDestination } from "./paired-destination";
 import { ChooseMethod } from "./screens/choose-method";
 import { PairingStep } from "./screens/pairing-step";
 import { Paste } from "./screens/paste";
@@ -23,6 +24,7 @@ import { Waiting } from "./screens/waiting";
 
 export function PairScreen() {
   const router = useRouter();
+  const [destination, setDestination] = useState<PairedHost | null>(null);
   const { core, error } = useNativeCore();
   const starting = useNativeCoreStarting();
   const selectNativeCore = useSelectNativeCore();
@@ -44,7 +46,7 @@ export function PairScreen() {
         );
         void cache.invalidateQueries({ queryKey: hostKeys.all });
       }
-      afterPair(router, result);
+      if (core) afterPair(router, result, core, setDestination);
     },
     [cache, core, router, selectNativeCore, set]
   );
@@ -72,6 +74,12 @@ export function PairScreen() {
       </ScreenScroll>
     );
   }
+  if (destination)
+    return (
+      <ScreenScroll contentContainerClassName="px-6 pt-4">
+        <PairedDestination host={destination} />
+      </ScreenScroll>
+    );
   return <PairingFlow onPaired={complete} onDone={done} />;
 }
 
@@ -85,13 +93,6 @@ export function PairingFlow({
 }) {
   const { step, choose, inspect, confirm, setCamera, cancel } =
     usePairingFlow();
-
-  const finishNativePairing = useEffectEvent((host: PairedHost) =>
-    onPaired(host, false)
-  );
-  useEffect(() => {
-    if (step.kind === "paired" && !step.demo) finishNativePairing(step.result);
-  }, [step]);
 
   function renderStep() {
     switch (step.kind) {
@@ -146,6 +147,13 @@ export function PairingFlow({
         return (
           <PairingSuccess
             host={step.result.name}
+            label={
+              step.demo
+                ? "View hosts"
+                : hasOffer(step.result)
+                  ? "Continue"
+                  : `View ${step.result.name}`
+            }
             done={() => onPaired(step.result, step.demo)}
           />
         );

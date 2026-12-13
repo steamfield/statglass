@@ -84,6 +84,19 @@ export const DEFAULT_PHONE_SETTINGS: PhoneSettings = {
   appLock: false,
 };
 
+/** Forget phone-local references only after a native removal succeeds. */
+export function forgetHost(id: HostId) {
+  return (settings: PhoneSettings) => {
+    const hostNames = { ...settings.hostNames };
+    delete hostNames[id];
+    return {
+      hostNames,
+      hostOrder: settings.hostOrder.filter((host) => host !== id),
+      lastHost: settings.lastHost === id ? null : settings.lastHost,
+    };
+  };
+}
+
 /** Writes to the settings. */
 export interface PhoneSettingsActions {
   set(

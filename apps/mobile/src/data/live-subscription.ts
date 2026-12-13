@@ -10,7 +10,12 @@ import type { PhoneTransport } from "./seam";
 // connection, so a window opened on a fresh connection starts full.
 const PHONE_BACKFILL_MS = 5 * MINUTE_MS;
 
-function applyPhoneState(store: LiveStore, host: HostId, next: PhoneLive) {
+function applyPhoneState(
+  store: LiveStore,
+  host: HostId,
+  next: PhoneLive,
+  frameTs: number | null = null
+) {
   const previous = store.getState();
   if (
     next.subscribeFailure?.first &&
@@ -29,17 +34,48 @@ function applyPhoneState(store: LiveStore, host: HostId, next: PhoneLive) {
       attempt: next.watchdogAttempt,
     });
   }
+  const received =
+    next.frameVersion !== previous.frameVersion &&
+    (previous.receipt === null ||
+      previous.receipt.timeline !== next.timeline ||
+      previous.receipt.ts !== frameTs);
+  const lastFrame = received ? performance.now() : previous.lastFrame;
+  const receipt =
+    next.frameVersion !== previous.frameVersion &&
+    lastFrame !== null &&
+    frameTs !== null &&
+    next.timeline !== null
+      ? {
+          receivedMs: lastFrame,
+          ts: frameTs,
+          timeline: next.timeline,
+          cpu: next.held["cpu.total"] ?? null,
+          memoryBytes: next.held["mem.used"] ?? null,
+        }
+      : previous.receipt;
   store.setState(
     {
       ...next,
       stream: previous.stream,
       connection: next.awaitingFrame ? "reconnecting" : next.connection,
-      lastFrame:
-        next.frameVersion === previous.frameVersion
-          ? previous.lastFrame
-          : performance.now(),
+      lastFrame,
+      receipt:
+        receipt?.timeline === next.timeline &&
+        !next.subscribeFailure?.terminal &&
+        !next.terminal
+          ? receipt
+          : null,
     },
     true
+  );
+}
+
+// A same-tick correction may change the headline but never revive a lost stream.
+function obsoleteFrame(state: PhoneLive, timeline: number, ts: number) {
+  const last = state.receipt;
+  if (last?.timeline !== timeline) return false;
+  return (
+    ts < last.ts || (ts === last.ts && (state.stale || state.awaitingFrame))
   );
 }
 
@@ -57,6 +93,7 @@ export function subscribeHostLive(
   let notifyVisible: ((visible: boolean) => void) | undefined;
   const start = () => {
     const held = store.getState();
+    let frameTs: number | null = null;
     if (held.frameVersion > 0)
       applyPhoneState(store, host, { ...held, awaitingFrame: true });
     return createLiveSession(
@@ -83,7 +120,13 @@ export function subscribeHostLive(
             const sub = await transport.subscribeLive(
               id,
               (msg) => {
-                if (!stopped) onMessage(msg);
+                if (stopped) return;
+                if (msg.kind === "frame") {
+                  if (obsoleteFrame(store.getState(), msg.timeline, msg.ts_ms))
+                    return;
+                  frameTs = msg.ts_ms;
+                }
+                onMessage(msg);
               },
               options
             );
@@ -101,7 +144,7 @@ export function subscribeHostLive(
             throw error;
           }
         },
-        apply: (next) => applyPhoneState(store, host, next),
+        apply: (next) => applyPhoneState(store, host, next, frameTs),
         clock: {
           now: () => Date.now() + (status()?.clock_offset_ms ?? 0),
           setTimeout,
@@ -119,6 +162,13 @@ export function subscribeHostLive(
     );
   };
   let session = visible ? start() : undefined;
+  function park() {
+    store.setState({ receipt: null });
+    if (release) {
+      parked = "background";
+      release();
+    }
+  }
   const appState = AppState.addEventListener("change", (state) => {
     const active = state === "active";
     if (active === visible) return;
@@ -127,11 +177,8 @@ export function subscribeHostLive(
       session = start();
       return;
     }
-    if (!active && release) {
-      parked = "background";
-      release();
-    }
-    if (active && parked) {
+    if (!active) park();
+    else if (parked) {
       const shouldRetry =
         parked === "host-changed" ||
         !store.getState().subscribeFailure?.terminal;
@@ -150,5 +197,6 @@ export function subscribeHostLive(
     stopHostsChanged();
     release?.();
     session?.stop();
+    store.setState({ receipt: null });
   };
 }

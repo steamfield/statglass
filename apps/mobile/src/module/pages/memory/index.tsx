@@ -117,7 +117,6 @@ export function MemoryPage({ host, remote }: ModulePageProps) {
             stats={history.data?.stats ?? NO_STATS}
           />
           <MemoryCharts
-            key={windowMs}
             host={host}
             clockOffsetMs={range.offsetMs}
             live={live}
@@ -167,12 +166,7 @@ function MemoryCharts({
     [bytes]
   );
   const pressureReported = usePressureReported(host);
-  const pressure =
-    pressureReported ??
-    page?.series.some(({ key }) => key.metric === "mem.pressure") === true;
-  const plot = pressure
-    ? MEMORY_PRESSURE_HERO
-    : memoryUsedHero(total ?? 0, formatMemory);
+
   const chartProps = (view: SeriesView): ChartCommon => ({
     gaps: page?.gaps ?? NO_GAPS,
     range: view.displayedRange,
@@ -190,6 +184,14 @@ function MemoryCharts({
       series={history}
       hostName={hostName}
       layout={(view, notice) => {
+        const pressure =
+          pressureReported ??
+          (view.grid?.values["mem.pressure"]?.some((value) => value !== null) ||
+            page?.series.some(({ key }) => key.metric === "mem.pressure") ===
+              true);
+        const plot = pressure
+          ? MEMORY_PRESSURE_HERO
+          : memoryUsedHero(total ?? 0, formatMemory);
         const series = usedLines(plot, view.grid);
         return (
           <>

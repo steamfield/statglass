@@ -26,14 +26,14 @@ export function WelcomeScreen(): JSX.Element {
         <Text variant="onboardingTitle">StatGlass</Text>
         <ExamplePreview focused={focused} />
       </View>
-      <Text variant="body">
-        StatGlass shows your Macs&apos; and servers&apos; CPU, memory, power and
-        network, live, from this iPhone.
-      </Text>
+      <Text variant="body">Check your Macs and servers from your iPhone.</Text>
       {error && <StartupFailurePanel />}
       <View className="gap-2">
         {!error && (
-          <Button label="Add a host" onPress={() => router.push("/pair")} />
+          <Button
+            label="Connect a machine"
+            onPress={() => router.push("/pair")}
+          />
         )}
         <Button
           label="Try demo hosts"

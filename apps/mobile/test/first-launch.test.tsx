@@ -21,20 +21,22 @@ test("offers one host pairing action and the demo", async () => {
 
   expect(screen.getByRole("header", { name: "StatGlass" })).toBeOnTheScreen();
   expect(
-    screen.getByText(/StatGlass shows your Macs' and servers' CPU/)
+    screen.getByText("Check your Macs and servers from your iPhone.")
   ).toBeOnTheScreen();
   expect(screen.getAllByLabelText(/Example host/)).toHaveLength(1);
   const buttons = screen.getAllByRole("button");
   expect(buttons).toEqual([
-    screen.getByRole("button", { name: "Add a host" }),
+    screen.getByRole("button", { name: "Connect a machine" }),
     screen.getByRole("button", { name: "Try demo hosts" }),
   ]);
 });
 
-test("Add a host opens the scan and paste choices for both sources", async () => {
+test("Connect a machine opens the scan and paste choices for both sources", async () => {
   const router = await renderRouter(APP_DIR, { initialUrl: "/" });
 
-  await fireEvent.press(screen.getByRole("button", { name: "Add a host" }));
+  await fireEvent.press(
+    screen.getByRole("button", { name: "Connect a machine" })
+  );
 
   expect(router.getPathname()).toBe("/pair");
   expect(
@@ -55,7 +57,9 @@ test("waits for the restored roster and opens the native hosts", async () => {
   installNative(native);
   const view = await renderRouter(APP_DIR, { initialUrl: "/" });
 
-  expect(screen.queryByRole("button", { name: "Add a host" })).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Connect a machine" })
+  ).toBeNull();
   const hosts = await createMockTransport().listHosts();
   await act(() => roster.resolve(ok(hosts)));
   expect(
@@ -100,7 +104,7 @@ test("a direct pairing link waits for startup and offers retry when it fails", a
 test("Done on a failed pairing returns to the screen that opened it", async () => {
   const view = await renderRouter(APP_DIR, { initialUrl: "/" });
   await fireEvent.press(
-    await screen.findByRole("button", { name: "Add a host" })
+    await screen.findByRole("button", { name: "Connect a machine" })
   );
   await fireEvent.press(screen.getByRole("button", { name: "Paste code" }));
   await fireEvent.changeText(
@@ -110,7 +114,9 @@ test("Done on a failed pairing returns to the screen that opened it", async () =
   await fireEvent.press(screen.getByRole("button", { name: "Preview host" }));
   await fireEvent.press(await screen.findByRole("button", { name: "Done" }));
   expect(view.getSegments()).toEqual([]);
-  expect(screen.getByRole("button", { name: "Add a host" })).toBeOnTheScreen();
+  expect(
+    screen.getByRole("button", { name: "Connect a machine" })
+  ).toBeOnTheScreen();
 });
 
 test("approval takes a fresh install to the paired host on the native transport", async () => {
@@ -152,7 +158,7 @@ test("approval takes a fresh install to the paired host on the native transport"
   const router = await renderRouter(APP_DIR, { initialUrl: "/" });
 
   await fireEvent.press(
-    await screen.findByRole("button", { name: "Add a host" })
+    await screen.findByRole("button", { name: "Connect a machine" })
   );
   await fireEvent.press(screen.getByRole("button", { name: "Paste code" }));
   await fireEvent.changeText(
@@ -162,6 +168,11 @@ test("approval takes a fresh install to the paired host on the native transport"
   await fireEvent.press(screen.getByRole("button", { name: "Preview host" }));
   await fireEvent.press(await screen.findByRole("button", { name: "Confirm" }));
 
+  await fireEvent.press(
+    await screen.findByRole("button", { name: "View Paired host" })
+  );
+  await waitFor(() => expect(router.getPathname()).toBe(`/${host.id}`));
+  await testRouter.back(`/?host=${host.id}`);
   expect(
     await screen.findByRole("button", { name: /^Paired host,/ })
   ).toBeOnTheScreen();

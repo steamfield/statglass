@@ -403,3 +403,47 @@ describe("Truncated events list", () => {
     ).not.toBeOnTheScreen();
   });
 });
+
+test.each([
+  { module: "cpu", id: "core-heatmap-layout" },
+  { module: "power", id: "battery-charge-layout" },
+  { module: "power", id: "thermal-heatmap-layout" },
+])(
+  "$id preserves its own fifteen-minute scale while an hour loads",
+  async ({ module, id }) => {
+    const transport = createMockTransport({ autoTick: false, historyRows: 2 });
+    const history = watchHistory(transport);
+    await openModule(transport, module);
+    await waitForLiveSubscriber(transport);
+    await act(() => transport.tick());
+    await layoutChart(id, 340);
+    const card = () => within(screen.getByTestId(id));
+    if (id === "core-heatmap-layout") {
+      await card().findByRole("image", { name: /cores with history/ });
+    } else if (id === "battery-charge-layout") {
+      await waitFor(() =>
+        expect(
+          card().getByRole("adjustable", { name: "Battery charge history" })
+        ).toBeEnabled()
+      );
+    } else {
+      await waitFor(() =>
+        expect(
+          card().getByRole("image", { name: /SoC thermal zones/ })
+        ).not.toBeBusy()
+      );
+    }
+    history.read.mockImplementation(() => new Promise<never>(() => {}));
+    await fireEvent.press(
+      screen.getByRole("tab", { name: "1h, History range" })
+    );
+    expect(card().getByText("Showing 15m · loading 1h")).toBeOnTheScreen();
+    if (id === "battery-charge-layout") {
+      expect(
+        card().getByRole("adjustable", { name: "Battery charge history" })
+      ).toBeDisabled();
+    }
+    await layoutChart(id, 420);
+    expect(card().queryByText(/Showing 15m/)).toBeNull();
+  }
+);

@@ -9,13 +9,15 @@ import { hostKeys } from "@core/query-keys";
 import { expect, test } from "@jest/globals";
 import { renderWithProviders } from "@test/render";
 import { FakeNative, installNative, ok } from "@test/transport/fake-native";
-import { ExpoRoot, Stack } from "expo-router";
+import { ExpoRoot, router, Stack, useLocalSearchParams } from "expo-router";
 import {
+  act,
   fireEvent,
   getMockContext,
   screen,
   waitFor,
 } from "expo-router/testing-library";
+import { Text } from "react-native";
 import HostsLayout from "@/app/(hosts)/_layout";
 import HostsRoute from "@/app/(hosts)/index";
 import FirstLaunch from "@/app/index";
@@ -31,6 +33,9 @@ const routes = getMockContext({
   index: FirstLaunch,
   "(hosts)/_layout": HostsLayout,
   "(hosts)/index": HostsRoute,
+  "(hosts)/[host]/index": function Destination() {
+    return <Text>{useLocalSearchParams().host}</Text>;
+  },
   pair: PairRoute,
   "pair-hosts": PairHostsRoute,
 });
@@ -125,6 +130,9 @@ test("re-pairing on the selected native core restores the host and refreshes its
   expect(screen.queryByRole("button", { name: /^Studio,/ })).toBeNull();
 
   await confirmPairing();
+  await fireEvent.press(
+    await screen.findByRole("button", { name: "Continue" })
+  );
   expect(
     await screen.findByRole("header", { name: "Also on Studio" })
   ).toBeOnTheScreen();
@@ -134,6 +142,8 @@ test("re-pairing on the selected native core restores the host and refreshes its
   )?.isInvalidated;
   await fireEvent.press(screen.getByRole("button", { name: "Skip" }));
 
+  expect(await screen.findByText(REMOVED_HOST_ID)).toBeOnTheScreen();
+  await act(() => router.back());
   expect(
     await screen.findByRole("button", { name: /^Studio,/ })
   ).toBeOnTheScreen();

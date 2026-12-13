@@ -1,5 +1,6 @@
 import "react-native-gesture-handler/jestSetup";
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+import { mockAppState } from "@test/helpers/mock-app-state";
 import { renderWithProviders } from "@test/render";
 import { act, fireEvent } from "@testing-library/react-native";
 import * as Battery from "expo-battery";
@@ -401,4 +402,29 @@ it("leaves a single row tappable with no adjacent moves", async () => {
   await fireEvent.press(button);
   expect(open.mock.calls).toEqual([["cpu"]]);
   expect(reorder).not.toHaveBeenCalled();
+});
+
+it("abandons a pending pickup on background and suppresses late drops and feedback", async () => {
+  const change = mockAppState();
+  const { callbacks, impact, reorder, release } = await renderList();
+  await act(() => callbacks?.onDragStart?.({ index: 0 }));
+  await change("background");
+  await change("active");
+  await act(() => {
+    callbacks?.onDragEnd?.({ from: 0, to: 2, cancelled: false });
+    callbacks?.onReorder({ from: 0, to: 2 });
+  });
+  expect(reorder.mock.calls).toEqual([]);
+  expect(release.mock.calls).toEqual([]);
+  expect(impact.mock.calls).toEqual([[Haptics.ImpactFeedbackStyle.Medium]]);
+});
+
+it("does not lift the only movable item", async () => {
+  const { callbacks, impact, release } = await renderList({ ids: ["cpu"] });
+  await act(() => {
+    callbacks?.onDragStart?.({ index: 0 });
+    callbacks?.onDragEnd?.({ from: 0, to: 0, cancelled: false });
+  });
+  expect(impact.mock.calls).toEqual([]);
+  expect(release.mock.calls).toEqual([]);
 });

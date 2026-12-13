@@ -7,13 +7,16 @@ import {
 } from "@core/live-selectors";
 import { powerCard } from "@core/popover/cards";
 import type { StreamAreaData } from "@core/widget-models/stream-area";
-import { shallow } from "zustand/shallow";
 import { PowerCard } from "@/cards/power-card";
 import type { ModuleCardProps, PowerCardProps } from "@/cards/types";
 import { useHostLive } from "@/data/live";
 import { useCompactStream, type WithHistoryFailure } from "@/data/live-stream";
 import { historyNoticeFor, useReadNotice } from "./card-notices";
-import { type LiveProps, selectAwaiting } from "./live-card-props";
+import {
+  type LiveProps,
+  selectAwaiting,
+  useCardReading,
+} from "./live-card-props";
 
 const noBattery = () => null;
 
@@ -49,15 +52,15 @@ function PowerBody({
 }: PowerLiveProps & {
   stream: WithHistoryFailure<StreamAreaData> | null;
 }) {
-  const reading = useHostLive(host, selectPower, shallow);
+  const reading = useCardReading(host, chrome.stale, selectPower);
   const awaiting = useHostLive(host, selectAwaiting);
   // A Mac reports power by component; keep those rails while the layout loads.
   const power = awaiting && macOs ? { ...reading, components: true } : reading;
-  const source = useHostLive(host, selectPowerSource);
-  const battery = useHostLive(
+  const source = useCardReading(host, chrome.stale, selectPowerSource);
+  const battery = useCardReading(
     host,
-    includeBattery ? selectBattery : noBattery,
-    shallow
+    chrome.stale,
+    includeBattery ? selectBattery : noBattery
   );
   // As on the Mac, the card's notice is system power's; the battery's sits by its meter.
   const notice = useReadNotice(host, "power.system");

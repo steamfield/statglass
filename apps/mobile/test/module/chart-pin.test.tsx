@@ -23,6 +23,7 @@ import {
   within,
 } from "@testing-library/react-native";
 import * as Haptics from "expo-haptics";
+import { Dimensions } from "react-native";
 import { createGestureController } from "react-native-gesture-handler/jest-utils";
 import { ModuleChart } from "@/module/module-chart";
 
@@ -291,4 +292,92 @@ test("a pinned Network bar holds still while the ring moves past a bucket", asyn
 
   expect(chart().props.accessibilityValue?.text).toBe(pinned);
   expect(screen.getByRole("button", CLEAR_PIN)).toBeOnTheScreen();
+});
+
+test("inspection retires the teaching hint and marks a pinned reading until cleared", async () => {
+  jest
+    .spyOn(Dimensions, "get")
+    .mockReturnValue({ width: 390, height: 844, scale: 3, fontScale: 1 });
+  await openCpuChart();
+  expect(screen.getByText(/Drag to inspect/)).toBeOnTheScreen();
+  await pinAt(300);
+  expect(screen.getByText("Pinned")).toBeOnTheScreen();
+  expect(screen.getByTestId("chart-overlay")).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole("button", CLEAR_PIN));
+  expect(screen.queryByText("Pinned")).toBeNull();
+  expect(screen.queryByText(/Drag to inspect/)).toBeNull();
+});
+
+test("empty and pending series refuse a pin even when buckets exist", async () => {
+  const view = (loading: boolean) => (
+    <ModuleChart
+      series={[
+        {
+          key: "total",
+          label: "Total",
+          step: 1,
+          values: loading ? [1, 2] : [null, null],
+        },
+      ]}
+      gaps={[]}
+      ceiling={100}
+      format={formatPercent}
+      range={{ fromMs: 0, toMs: 60000, rolling: false }}
+      events={[]}
+      clockOffsetMs={0}
+      height={160}
+      loading={loading}
+      label="Pending"
+    />
+  );
+  const { rerender } = await renderWithProviders(view(true));
+  for (const loading of [true, false]) {
+    if (!loading) await rerender(view(false));
+    const chart = screen.getByRole("adjustable", { name: "Pending" });
+    await fireEvent(chart, "accessibilityAction", {
+      nativeEvent: { actionName: "activate" },
+    });
+    expect(screen.queryByRole("button", CLEAR_PIN)).toBeNull();
+    expect(Haptics.impactAsync).not.toHaveBeenCalled();
+  }
+});
+
+test("the measured readout stays beside the selected point at both plot edges", async () => {
+  jest
+    .spyOn(Dimensions, "get")
+    .mockReturnValue({ width: 390, height: 844, scale: 3, fontScale: 1 });
+  await renderWithProviders(
+    <ChartAt windowMs={15 * MINUTE_MS} endMs={MODULE_TEST_NOW} />
+  );
+  await layoutChart("history-chart-plot", 300);
+  for (const [x, left] of [
+    [0, 18],
+    [300, 142],
+  ] as const) {
+    await pinAt(x);
+    await layoutChart("chart-overlay", 140, 68);
+    expect(screen.getByTestId("chart-overlay")).toHaveStyle({
+      transform: [{ translateX: left }],
+    });
+    await fireEvent.press(screen.getByRole("button", CLEAR_PIN));
+  }
+});
+
+test("large text reserves the readout before the first selection and keeps it after Escape", async () => {
+  jest
+    .spyOn(Dimensions, "get")
+    .mockReturnValue({ width: 375, height: 667, scale: 2, fontScale: 2 });
+  await openCpuChart();
+  expect(screen.getByTestId("reserved-chart-readout")).toBeOnTheScreen();
+  await pinAt(0);
+  expect(screen.queryByTestId("chart-overlay")).toBeNull();
+  expect(
+    within(screen.getByTestId("reserved-chart-readout")).getByText("No samples")
+  ).toBeOnTheScreen();
+  await fireEvent(
+    screen.getByRole("adjustable", { name: "CPU history" }),
+    "accessibilityEscape"
+  );
+  expect(screen.getByTestId("reserved-chart-readout")).toBeOnTheScreen();
+  expect(screen.queryByRole("button", CLEAR_PIN)).toBeNull();
 });

@@ -100,6 +100,9 @@ test("pager demand follows the current host, clears in Settings and returns with
     expect(transport.demand()).toEqual([{ host: first.id, level: "full" }])
   );
   expect(send.mock.calls).toEqual([[[{ host: first.id, level: "full" }]]]);
+  await fireEvent(screen.getByLabelText("Hosts pager"), "scrollBeginDrag", {
+    nativeEvent: { contentOffset: { x: 0, y: 0 } },
+  });
   await fireEvent(screen.getByLabelText("Hosts pager"), "momentumScrollEnd", {
     nativeEvent: { contentOffset: { x: Dimensions.get("window").width, y: 0 } },
   });

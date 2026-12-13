@@ -10,17 +10,15 @@ import { useWindowDimensions, View } from "react-native";
 import { Text } from "@/ui/text";
 import { InlineBar } from "@/widgets/inline-bar";
 import { BarSwatch } from "@/widgets/stack-bar";
-import { StatList } from "@/widgets/stat-list";
 import { StreamArea } from "@/widgets/stream-area";
 import { ROW_CPU_HEIGHT, type RowCharts, type RowLatest } from "./row-model";
 
-const FOUR_COLUMN_MIN_WIDTH = 360;
-const LARGE_TYPE_SCALE = 1.35;
+const FOUR_COLUMN_MIN_WIDTH = 560;
+const LARGE_TYPE_SCALE = 1.5;
 
 function currentVitals(
   vitals: HostVitals | null,
-  latest: RowLatest | undefined,
-  memoryKnown: boolean
+  latest: RowLatest | undefined
 ): HostVitals | null {
   if (!latest) return vitals;
   // A compact frame can precede the first vitals response.
@@ -35,8 +33,6 @@ function currentVitals(
     disk_low: false,
     ...vitals,
     ...latest,
-    // Until the roster has capacity the summary cannot convert bytes to percent.
-    memory_pct: memoryKnown ? latest.memory_pct : (vitals?.memory_pct ?? null),
   };
 }
 
@@ -47,17 +43,28 @@ function currentVitals(
 export function rowReadings(
   vitals: HostVitals | null,
   latest: RowLatest | undefined,
-  memoryKnown: boolean,
   live: boolean,
   units: HostReadingUnits
 ) {
-  const current = currentVitals(vitals, latest, memoryKnown);
+  const current = currentVitals(vitals, latest);
   const memory = live ? current?.memory_pct : null;
+  const readings = hostReadings(current, live, units);
+  const pressure =
+    live && current?.memory_pressure?.kind === "level"
+      ? current.memory_pressure.level
+      : null;
+  const warning =
+    pressure === 2
+      ? "Critical memory pressure"
+      : (readings.diskWarning ??
+        (pressure === 1 ? "Memory pressure warning" : null));
   return {
+    warning,
+    pressure,
     cpu: formatPercent(live ? current?.cpu_pct : null),
     memory: formatPercent(memory),
     fraction: memory == null ? null : memory / 100,
-    ...hostReadings(current, live, units),
+    ...readings,
   };
 }
 
@@ -96,7 +103,7 @@ export function RowContext({
         fraction={readings.fraction}
         accent="mem"
       />
-      <ReadingsGrid items={readings.vitals} />
+      <ReadingsGrid readings={readings} />
     </View>
   );
 }
@@ -125,19 +132,43 @@ function WindowTicks({ ticks }: { ticks: readonly string[] }) {
   );
 }
 
-function ReadingsGrid({ items }: { items: HostReading[] }) {
-  const { fontScale, width } = useWindowDimensions();
-  if (fontScale < LARGE_TYPE_SCALE && width >= FOUR_COLUMN_MIN_WIDTH)
-    return <StatList layout="grid" items={items} />;
+function readingTone(item: HostReading, readings: Readings) {
+  if (item.label === "Disk" && readings.diskWarning) return "warning";
+  if (item.label === "Mem pressure") {
+    if (readings.pressure === 2) return "destructive";
+    if (readings.pressure === 1) return "warning";
+  }
+  return "muted";
+}
 
-  // StatList itself stacks at accessibility sizes. Give each cell half a row.
+function ReadingsGrid({ readings }: { readings: Readings }) {
+  const { fontScale, width } = useWindowDimensions();
+  const span =
+    fontScale >= LARGE_TYPE_SCALE
+      ? "w-full"
+      : width / fontScale >= FOUR_COLUMN_MIN_WIDTH
+        ? "w-1/4"
+        : "w-1/2";
   return (
     <View className="flex-row flex-wrap gap-y-2">
-      {items.map((item) => (
-        <View key={item.label} className="w-1/2 pr-2">
-          <StatList layout="grid" items={[item]} />
-        </View>
-      ))}
+      {readings.vitals.map((item) => {
+        const tone = readingTone(item, readings);
+        return (
+          <View key={item.label} className={`${span} gap-0.5 pr-2`}>
+            <Text
+              variant="caption"
+              tone={tone}
+              weight={tone === "muted" ? "regular" : "semibold"}
+            >
+              {item.label}
+            </Text>
+            <Text variant="value">
+              {item.value}
+              {item.secondary && <Text variant="label"> {item.secondary}</Text>}
+            </Text>
+          </View>
+        );
+      })}
     </View>
   );
 }

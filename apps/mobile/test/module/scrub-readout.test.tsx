@@ -151,7 +151,9 @@ describe("ModuleChart scrub readout", () => {
     await selectMoreRange("Last 7 days");
     await layoutChart("history-chart-plot", 300);
     await waitFor(() =>
-      expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen()
+      expect(
+        screen.getByRole("adjustable", { name: "CPU history" })
+      ).not.toBeBusy()
     );
     const chart7d = await stepChart("CPU history", "increment");
     expect(screen.getByText("15 min avg")).toBeOnTheScreen();

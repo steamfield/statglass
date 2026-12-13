@@ -39,6 +39,8 @@ const SYMBOLS: Record<IconName, IconName> = {
   gearshape: "gearshape",
   xmark: "xmark",
   ellipsis: "ellipsis",
+  "rectangle.stack": "rectangle.stack",
+  "pause.fill": "pause.fill",
   checkmark: "checkmark",
   "line.3.horizontal": "line.3.horizontal",
   "apple.logo": "apple.logo",

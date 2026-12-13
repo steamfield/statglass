@@ -4,7 +4,7 @@ import { hostKeys } from "@core/query-keys";
 import { failureReason, remoteErrorText } from "@core/remote-errors";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { ActionSheetIOS, Alert } from "react-native";
-import { usePhoneSettingsActions } from "@/data/phone-settings";
+import { forgetHost, usePhoneSettingsActions } from "@/data/phone-settings";
 import { usePhoneTransport } from "@/data/transport-context";
 import { isNativeTransport } from "@/transport";
 
@@ -47,14 +47,7 @@ export function useHostRemoval() {
           Alert.alert(`Couldn’t remove ${name}`, remoteErrorText(result.error));
           return;
         }
-        set((current) => {
-          const hostNames = { ...current.hostNames };
-          delete hostNames[id];
-          return {
-            hostNames,
-            hostOrder: current.hostOrder.filter((host) => host !== id),
-          };
-        });
+        set(forgetHost(id));
         cache.setQueryData<HostRecord[]>(hostKeys.list(), (current) =>
           current?.filter((host) => host.id !== id)
         );

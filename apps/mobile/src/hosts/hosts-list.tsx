@@ -3,7 +3,8 @@ import { PHONE_OFFLINE_TITLE } from "@core/phone-connection";
 import { failureReason } from "@core/remote-errors";
 import { useIsFocused } from "expo-router";
 import { useEffect, useState } from "react";
-import { FlatList, Pressable, RefreshControl, View } from "react-native";
+import { Pressable, RefreshControl, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStatusAnnouncement } from "@/connection/use-status-announcement";
 import { RowVisibility, useVisibleHosts } from "@/data/demand";
 import {
@@ -16,15 +17,25 @@ import {
   useHosts,
   useHostsPairingState,
   useNativeRosterEmptied,
+  useSaveHostOrder,
 } from "@/data/hosts-list";
-import { usePhoneSettingsActions } from "@/data/phone-settings";
+import {
+  usePhoneSettings,
+  usePhoneSettingsActions,
+} from "@/data/phone-settings";
 import { usePhoneTransport } from "@/data/transport-context";
 import { useClearTransport } from "@/session/selection";
 import { Button } from "@/ui/button";
+import { LiftedCard } from "@/ui/card";
 import { Entrance, EntranceProvider } from "@/ui/entrance";
+import { MoveHint } from "@/ui/move-hint";
+import { ReorderList } from "@/ui/reorder-list";
+import { holdPress } from "@/ui/reorder-row";
 import { Text } from "@/ui/text";
+import { useThemeColors } from "@/ui/theme-colors";
 import { RestoreNotice } from "@/welcome/restore-notice";
 import { useReplaceWithWelcome } from "./first-launch-redirect";
+import { HostDrag } from "./host-drag";
 import { HostRow } from "./host-row";
 
 /** Lists the visible local and remote hosts in the user's order. */
@@ -49,6 +60,11 @@ export function HostsList({
     replaceWithWelcome();
   }, [clearTransport, focused, replaceWithWelcome, rosterEmptied, transport]);
   const hosts = useHosts();
+  const [dragging, setDragging] = useState(false);
+  const saveOrder = useSaveHostOrder();
+  const dismissed = usePhoneSettings((s) => s.dismissedHostHint);
+  const insets = useSafeAreaInsets();
+  const colors = useThemeColors();
   const pairing = useHostsPairingState();
   const waitingForNetwork = useHostsWaitingForNetwork(hosts.data ?? []);
   useStatusAnnouncement(waitingForNetwork ? PHONE_OFFLINE_TITLE : null);
@@ -60,7 +76,7 @@ export function HostsList({
   const { visible, onViewableItemsChanged } = useVisibleHosts();
 
   async function onRefresh() {
-    if (refreshing) return;
+    if (refreshing || dragging) return;
     setRefreshing(true);
     setRetryErrors([]);
     try {
@@ -80,41 +96,68 @@ export function HostsList({
 
   return (
     <EntranceProvider>
-      <FlatList<HostRecord>
-        className="flex-1 bg-background"
-        contentContainerClassName="px-4 pt-2 pb-safe-or-4"
+      <ReorderList<HostRecord>
+        enabled={focused}
+        onDraggingChange={setDragging}
+        accessibilityOnItem
+        itemLabel={(item) => item.display_name}
+        onReorder={saveOrder}
+        style={{ flex: 1, backgroundColor: colors.background }}
+        contentContainerStyle={{
+          paddingHorizontal: 14,
+          paddingTop: 7,
+          paddingBottom: Math.max(insets.bottom, 14),
+        }}
         contentInsetAdjustmentBehavior="automatic"
         accessibilityLabel="Hosts list"
-        data={hosts.data}
-        keyExtractor={({ id }) => id}
+        data={hosts.data ?? []}
+        keyOf={({ id }) => id}
         onViewableItemsChanged={onViewableItemsChanged}
         ItemSeparatorComponent={RowGap}
-        renderItem={({ item }) => (
-          <RowVisibility.Provider
-            value={{
-              visible: visible.has(item.id),
-              refresh: refreshVersion,
-            }}
-          >
-            <Entrance>
-              <HostRow
-                host={item}
-                needsPairing={pairing.data?.key_changed === true}
-                onOpen={() => onOpen(item.id)}
-              />
-            </Entrance>
-          </RowVisibility.Provider>
+        renderItem={({ item, isActive, reorderAccessibility }) => (
+          <LiftedCard.Provider value={isActive}>
+            <HostDrag.Provider
+              value={
+                reorderAccessibility
+                  ? { ...reorderAccessibility, ...holdPress }
+                  : {}
+              }
+            >
+              <RowVisibility.Provider
+                value={{
+                  visible: visible.has(item.id),
+                  refresh: refreshVersion,
+                }}
+              >
+                <Entrance>
+                  <HostRow
+                    host={item}
+                    needsPairing={pairing.data?.key_changed === true}
+                    onOpen={() => onOpen(item.id)}
+                  />
+                </Entrance>
+              </RowVisibility.Provider>
+            </HostDrag.Provider>
+          </LiftedCard.Provider>
         )}
         refreshControl={
-          <RefreshControl
-            accessibilityLabel="Refresh hosts"
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-          />
+          dragging ? undefined : (
+            <RefreshControl
+              accessibilityLabel="Refresh hosts"
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+            />
+          )
         }
         ListHeaderComponent={
           <View className="gap-2">
             <RestoreNotice />
+            {!dismissed && (hosts.data?.length ?? 0) > 1 && (
+              <MoveHint
+                message="Touch and hold a machine to move it"
+                dismiss={() => set({ dismissedHostHint: true })}
+              />
+            )}
             {pairing.isError && (
               <Text variant="body" accessibilityRole="alert" tone="destructive">
                 Couldn’t check pairing.{" "}

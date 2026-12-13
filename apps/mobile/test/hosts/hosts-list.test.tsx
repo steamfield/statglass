@@ -147,7 +147,7 @@ test("shows local and remote hosts in phone order with OS, statuses and headline
     clock_offset_ms: PHONE_CLOCK_OFFSET_MS,
   });
   await renderHosts(transport, {
-    hostOrder: ["remote-build"],
+    demoHostOrder: ["remote-build"],
     hostNames: { "remote-build": "Build server" },
   });
 
@@ -449,16 +449,16 @@ test("connected rows dim when summaries stop and brighten when they resume", asy
   const live = /^MacBook Pro, macOS, Live, CPU 18%/;
   await screen.findByRole("button", { name: live });
   await act(() => jest.advanceTimersByTimeAsync(15_000));
-  const stale = await screen.findByRole("button", {
-    name: /^MacBook Pro, macOS, Stale, CPU 18%/,
+  await screen.findByRole("button", {
+    name: "MacBook Pro, macOS, Reconnecting, CPU —, Memory —",
   });
-  // The fade is on the animated wrapper around the row's button.
-  expect(stale.parent).toHaveStyle({ opacity: 0.5 });
+  // Connection and failure text stay legible while the readings fade.
+  expect(screen.getByTestId("host-readings")).toHaveStyle({ opacity: 0.5 });
   await act(() => transport.tick());
-  const resumed = await screen.findByRole("button", {
+  await screen.findByRole("button", {
     name: /^MacBook Pro, macOS, Live, CPU \d+%/,
   });
-  expect(resumed.parent).not.toHaveStyle({ opacity: 0.5 });
+  expect(screen.getByTestId("host-readings")).not.toHaveStyle({ opacity: 0.5 });
 });
 
 test("a history sleep gap is announced on the live host row", async () => {
@@ -476,7 +476,7 @@ test("a history sleep gap is announced on the live host row", async () => {
   ).toBeOnTheScreen();
 });
 
-test("a host whose sampler falls silent announces Stale on its row", async () => {
+test("a host with no received frame announces Reconnecting without cached vitals", async () => {
   const transport = createMockTransport(
     phoneDemoOptions({ scenarios: ["stale"], autoTick: false, historyRows: 2 })
   );
@@ -488,10 +488,10 @@ test("a host whose sampler falls silent announces Stale on its row", async () =>
     await act(() => jest.advanceTimersByTimeAsync(2 * SUMMARY_MS));
     expect(screen.getByText("Live")).toBeOnTheScreen();
     await act(() => jest.advanceTimersByTimeAsync(SUMMARY_MS));
-    expect(screen.getByText("Stale")).toBeOnTheScreen();
+    expect(screen.getByText("Reconnecting")).toBeOnTheScreen();
     expect(
       screen.getByRole("button", {
-        name: /^MacBook Pro, macOS, Stale, CPU 22%.*CPU history/,
+        name: "MacBook Pro, macOS, Reconnecting, CPU —, Memory —",
       })
     ).not.toHaveAccessibleName(/gaps in history/);
   } finally {

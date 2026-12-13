@@ -50,3 +50,8 @@ export const useSharedValue = <T>(initial: T) =>
 export const withDelay = (_delay: number, target: number) => target;
 export const withRepeat = (target: number) => target;
 export const withTiming = (target: number) => target;
+
+// The native list schedules its measurement reset when the roster changes.
+export const runOnUI = <T extends (...args: never[]) => unknown>(callback: T) =>
+  callback;
+export const runOnJS = runOnUI;

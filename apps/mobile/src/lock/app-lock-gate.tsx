@@ -13,6 +13,7 @@ import {
   type UnlockResult,
 } from "./lock-state";
 import { useSnapshotCover } from "./snapshot-cover";
+import { Unlocked } from "./unlocked";
 
 async function authenticateToUnlock(): Promise<UnlockResult> {
   try {
@@ -80,7 +81,7 @@ export function AppLockGate({ children }: { children: ReactNode }) {
         accessibilityElementsHidden={covered}
         importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
       >
-        {children}
+        <Unlocked.Provider value={!covered}>{children}</Unlocked.Provider>
       </View>
       {covered && (
         <View

@@ -4,6 +4,7 @@ import { type LayoutChangeEvent, StyleSheet, View } from "react-native";
 import { ProblemBanner } from "@/connection/problem-banner";
 import { useHostConnection } from "@/data/hosts";
 import { connectionStatusError, useConnection } from "@/data/live";
+import { Button } from "@/ui/button";
 import { Entrance, EntranceProvider } from "@/ui/entrance";
 import { CardStack } from "./card-stack";
 import { ConnectionPill } from "./connection-pill";
@@ -49,11 +50,22 @@ export function HostPage({
         <Entrance>
           <ConnectionPill
             host={host.id}
+            capacity={host.info.mem_total_bytes}
             connection={connection}
             status={record?.status}
             active={active}
           />
         </Entrance>
+        {!host.is_local && status.isError && (
+          <Button
+            label="Retry"
+            accessibilityLabel="Retry connection status"
+            variant="link"
+            className="self-start"
+            busy={status.isFetching}
+            onPress={() => void status.refetch()}
+          />
+        )}
         {problem && (
           <Entrance key={`${host.id}:${problem.kind}`}>
             <ProblemBanner host={host.id} problem={problem} />

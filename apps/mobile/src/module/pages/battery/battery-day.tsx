@@ -8,7 +8,6 @@ import {
 } from "@core/format";
 import { batteryTime } from "@core/format/battery";
 import type { Event, Gap, HostId } from "@core/generated/types";
-import { historyGrid } from "@core/history-grid";
 import { held, selectBattery, selectPowerSource } from "@core/live-selectors";
 import type { HostLive } from "@core/live-state";
 import { BATTERY_HERO } from "@core/module-hero";
@@ -24,6 +23,8 @@ import { useHostLive } from "@/data/live";
 import { ChartCard } from "@/module/chart-card";
 import { HistoryNotice } from "@/module/history-notice";
 import { ModuleChart } from "@/module/module-chart";
+import { ModuleNotice } from "@/module/module-notice";
+import { PreviewPlot, useHistoryPlot } from "@/module/range-preview";
 import type { SeriesView } from "@/module/series-chart";
 import { ListRow } from "@/ui/list-row";
 import { Text } from "@/ui/text";
@@ -103,7 +104,6 @@ export function ChargeChart({
   );
   return (
     <ModuleChart
-      key={displayedRange.toMs - displayedRange.fromMs}
       series={series}
       gaps={gaps}
       ceiling={100}
@@ -215,42 +215,41 @@ export const EmbeddedBatteryDay = memo(function EmbeddedBatteryDay({
   const windowMs = range.toMs - range.fromMs;
   const query = useHostHistory(host, SELECTION, range, width);
   useRefreshOnRangeChange(windowMs, query);
-  const displayedRange = query.data?.range ?? range;
-  const data = query.data?.page;
-  const grid = useMemo(
-    () =>
-      data
-        ? historyGrid(
-            data,
-            BATTERY_HERO.keys,
-            displayedRange.fromMs,
-            displayedRange.toMs
-          )
-        : null,
-    [data, displayedRange]
+  const { grid, gaps, displayedRange, preview, loading } = useHistoryPlot(
+    host,
+    SELECTION,
+    range,
+    width ?? 0,
+    query,
+    BATTERY_HERO.keys,
+    true
   );
   return (
     <BatteryDayCard
       chart={
-        <>
+        <PreviewPlot.Provider value={preview?.frame ?? null}>
           <ChargeChart
             view={{
               grid,
               displayedRange,
               source: "history",
-              loading: query.isPending,
+              loading,
               error: query.error,
             }}
-            gaps={data?.gaps ?? []}
+            gaps={gaps ?? []}
             requestedTo={range.toMs}
             clockOffset={clockOffset}
           />
-          <HistoryNotice
-            query={query}
-            hostName={hostName}
-            hasSamples={hasChargeSamples(grid)}
-          />
-        </>
+          {preview ? (
+            <ModuleNotice message={preview.label} />
+          ) : (
+            <HistoryNotice
+              query={query}
+              hostName={hostName}
+              hasSamples={hasChargeSamples(grid)}
+            />
+          )}
+        </PreviewPlot.Provider>
       }
       onWidth={setWidth}
       units={units}

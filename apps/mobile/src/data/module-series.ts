@@ -52,6 +52,7 @@ export type ModuleSeries = ReturnType<typeof useModuleHistory> & {
   range: HistoryRange;
   connected: boolean;
   buckets: BucketLadder;
+  measuredWidth: number;
 };
 
 /** A failed history read, as `HistoryNotice` explains it. */
@@ -195,7 +196,9 @@ export function useModuleSeries(
     moduleHistoryWidth(width, HISTORY_POINTS[buckets]),
     connected
   );
-  return { ...history, host, read, range, connected, buckets };
+  const measuredWidth =
+    typeof width === "number" ? width : (width?.columns ?? 0);
+  return { ...history, host, read, range, connected, buckets, measuredWidth };
 }
 
 /**

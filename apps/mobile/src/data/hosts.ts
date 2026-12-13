@@ -27,27 +27,20 @@ export const ROW_METRICS = [
 /** Unlabeled series requested for the row sparkline. */
 export const ROW_SERIES = ROW_METRICS.map((metric) => ({ metric, labels: [] }));
 
-/** Refresh the shared host queries from one subscription per focused list. */
-export function useHostListUpdates() {
+/** Keep a focused picker or list in sync without subscribing to extra streams. */
+export function useRosterUpdates() {
   const transport = usePhoneTransport();
-  const demo = useIsDemo();
   const cache = useQueryClient();
   useFocusEffect(
     useCallback(() => {
+      let active = true;
       const stopHosts = transport.onHostsChanged(({ hosts }) => {
         void cache
           .cancelQueries({ queryKey: hostKeys.list(), exact: true })
           .then(() => {
+            if (!active) return;
             cache.setQueryData(hostKeys.list(), hosts);
             void cache.invalidateQueries({ queryKey: hostKeys.pairing() });
-          });
-      });
-      const stopRemote = transport.onRemoteHostsChanged(() => {
-        void cache.invalidateQueries({ queryKey: hostKeys.remote() });
-        if (!demo)
-          void cache.invalidateQueries({
-            queryKey: hostKeys.list(),
-            exact: true,
           });
       });
       if (cache.getQueryData(hostKeys.list()) !== undefined) {
@@ -58,9 +51,30 @@ export function useHostListUpdates() {
         );
       }
       return () => {
+        active = false;
         stopHosts();
-        stopRemote();
       };
+    }, [cache, transport])
+  );
+}
+
+/** Refresh the shared host queries from one subscription per focused list. */
+export function useHostListUpdates() {
+  useRosterUpdates();
+  const transport = usePhoneTransport();
+  const demo = useIsDemo();
+  const cache = useQueryClient();
+  useFocusEffect(
+    useCallback(() => {
+      const stopRemote = transport.onRemoteHostsChanged(() => {
+        void cache.invalidateQueries({ queryKey: hostKeys.remote() });
+        if (!demo)
+          void cache.invalidateQueries({
+            queryKey: hostKeys.list(),
+            exact: true,
+          });
+      });
+      return stopRemote;
     }, [cache, demo, transport])
   );
 }

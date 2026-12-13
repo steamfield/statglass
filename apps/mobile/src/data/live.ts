@@ -16,6 +16,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -25,6 +26,7 @@ import { useStore } from "zustand";
 import { shallow } from "zustand/shallow";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { PagerHost, useFocusDemand } from "./demand";
+import type { UpdateReceipt } from "./last-update";
 import { subscribeHostLive } from "./live-subscription";
 import type { PhoneTransport } from "./seam";
 import { usePhoneTransport } from "./transport-context";
@@ -33,6 +35,7 @@ import { usePhoneTransport } from "./transport-context";
 export interface PhoneLive extends LiveSessionState {
   /** Monotonic receipt time. Backfill alone does not make a frame fresh. */
   lastFrame: number | null;
+  receipt: UpdateReceipt | null;
   stream: number | null;
 }
 
@@ -50,6 +53,7 @@ function hostStore(transport: PhoneTransport, host: HostId): LiveStore {
     store = createStore<PhoneLive>(() => ({
       ...initialLiveSessionState(host),
       lastFrame: null,
+      receipt: null,
       stream: null,
     }));
     hosts.set(host, store);
@@ -200,25 +204,51 @@ export function remoteStatusLine(remote: PhoneRemoteHostStatus | undefined) {
     : null;
 }
 
-/** Connection state shared by the pill and the module's current readings. */
-export function useConnection(
-  host: HostId,
-  remote: PhoneRemoteHostStatus | undefined,
-  statusError: string | null
-) {
-  const { connection, stale, paused, idle } = useHostLive(
+function useStreamConnection(host: HostId, blocked: boolean) {
+  // A status recovery can precede the first measurement on the new connection.
+  // Only subscribe to the frame identity during an outage, never on normal ticks.
+  const [barrier, setBarrier] = useState<{
+    host: HostId;
+    timeline: number;
+    ts: number;
+  } | null>(null);
+  const { connection, stale, paused, idle, interrupted, waiting } = useHostLive(
     host,
     (s) => ({
       connection: s.connection,
       stale: s.stale,
       paused: s.status?.paused,
       idle: s.status?.display_idle,
+      interrupted: blocked ? s.receipt : null,
+      waiting:
+        barrier?.host === host &&
+        (s.receipt === null ||
+          (s.receipt.timeline === barrier.timeline &&
+            s.receipt.ts === barrier.ts)),
     }),
     shallow
   );
-  const failure = useLiveFailure(host, remote);
+  useLayoutEffect(() => {
+    if (interrupted)
+      setBarrier({ host, timeline: interrupted.timeline, ts: interrupted.ts });
+    else if (!waiting) setBarrier(null);
+  }, [host, interrupted, waiting]);
+  return { connection, stale: stale || waiting, paused, idle };
+}
+
+/** Connection state shared by the pill and the module's current readings. */
+export function useConnection(
+  host: HostId,
+  remote: PhoneRemoteHostStatus | undefined,
+  statusError: string | null
+) {
   const remoteLine = remoteStatusLine(remote);
+  const failure = useLiveFailure(host, remote);
   const statusLine = statusError ?? remoteLine?.label ?? failure;
+  const { connection, stale, paused, idle } = useStreamConnection(
+    host,
+    Boolean(statusLine)
+  );
 
   if (statusLine) {
     return {

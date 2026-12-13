@@ -1,7 +1,6 @@
 /** History and live readings for the host's temperature sensors. */
 import { formatTemperature, type TemperatureUnits } from "@core/format";
 import type { HostId } from "@core/generated/types";
-import { historyGrid } from "@core/history-grid";
 import { gapBands } from "@core/history-state";
 import { currentLayout, held } from "@core/live-selectors";
 import { labelOf, seriesKeyString } from "@core/series-key";
@@ -21,6 +20,7 @@ import { RangeTimeAxis } from "@/module/chart-axes";
 import { ChartCard } from "@/module/chart-card";
 import { HistoryNotice } from "@/module/history-notice";
 import { ModuleNotice } from "@/module/module-notice";
+import { useHistoryPlot } from "@/module/range-preview";
 import { Text } from "@/ui/text";
 import { type HeatColumns, HeatMatrix, scaled } from "@/widgets/heat-matrix";
 import { StatList } from "@/widgets/stat-list";
@@ -123,32 +123,27 @@ export const ThermalHistory = memo(function ThermalHistory({
     width > 0 && rows.length > 0 ? HEATMAP_WIDTH : null
   );
   useRefreshOnRangeChange(windowMs, history);
-  const data = history.data;
-  const grid = useMemo(
-    () =>
-      data
-        ? historyGrid(
-            data.page,
-            rows.map(({ key }) => key),
-            data.range.fromMs,
-            data.range.toMs,
-            false
-          )
-        : null,
-    [data, rows]
-  );
+  const keys = useMemo(() => rows.map(({ key }) => key), [rows]);
+  const {
+    grid,
+    gaps: intervals,
+    displayedRange,
+    nowMs,
+    loading,
+    preview,
+  } = useHistoryPlot(host, selection, range, width, history, keys);
   const gaps = useMemo(() => {
     const values = grid?.values[rows[0]?.key ?? ""];
-    if (!data || !grid || !values) return [];
+    if (!intervals || !grid || !values) return [];
     const to = grid.endMs + grid.bucketMs;
     const from = to - values.length * grid.bucketMs;
     return gapBandsModel(
-      gapBands(data.page.gaps, from, to, { module: "sensors" }),
+      gapBands(intervals, from, to, { module: "sensors" }),
       from,
       to
       // Rows are too short for captions; VoiceOver still reads each band.
     ).map((band) => ({ ...band, showCaption: false }));
-  }, [data, grid, rows]);
+  }, [intervals, grid, rows]);
   const temperatures = useHostLive(
     host,
     (s) => rows.map(({ key }) => (live ? held(s, key) : null)),
@@ -176,7 +171,7 @@ export const ThermalHistory = memo(function ThermalHistory({
     format,
     accent: "temp",
     ariaLabel: title,
-    loading: history.isPending,
+    loading,
   });
   const display = zones
     ? {
@@ -188,11 +183,10 @@ export const ThermalHistory = memo(function ThermalHistory({
           .join(", "),
       }
     : model;
-  const clamped = data?.page.clamped.some(
+  const clamped = history.data?.page.clamped.some(
     ({ kind }) => kind === "series" || kind === "bytes"
   );
-  const displayedRange = data?.range ?? range;
-  const nowMs = Math.max(range.toMs, displayedRange.toMs);
+
   return (
     <ChartCard
       accent="power"
@@ -213,6 +207,7 @@ export const ThermalHistory = memo(function ThermalHistory({
           sides={sides}
         />
       )}
+      {preview && <ModuleNotice message={preview.label} />}
       {clamped && (
         <ModuleNotice message="History is available for only some temperature sensors." />
       )}

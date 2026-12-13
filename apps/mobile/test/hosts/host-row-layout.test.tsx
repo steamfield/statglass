@@ -237,3 +237,178 @@ test("accessibility text keeps both rates and disk free with zero capacity and n
     /Load 0\.72 of 8 cores, Mem pressure —, Disk — 220 GB free, Network ↓ 1\.3 MB\/s ↑ 148 KB\/s/
   );
 });
+
+test.each([
+  [2, true, "Critical memory pressure", "critical"],
+  [1, true, "Disk 93%", "warning"],
+  [1, false, "Memory pressure warning", "warning"],
+] as const)(
+  "pressure level %i and disk low %s promote only the highest priority exception",
+  async (level, disk_low, headline, glyph) => {
+    const transport = demo();
+    const vitals = await unwrap(transport.hostVitals("remote-nas"));
+    transport.pushRemoteStatus("remote-nas", {
+      vitals: {
+        ...vitals,
+        memory_pressure: { kind: "level", level },
+        disk_low,
+      },
+    });
+    await renderRow(transport, "remote-nas");
+    expect(await screen.findByText(headline)).toBeOnTheScreen();
+    expect(screen.getByTestId(`status-${glyph}`, hidden)).toBeOnTheScreen();
+    expect(screen.getByRole("button")).toHaveAccessibleName(
+      new RegExp(
+        `^nas, Linux, Live, ${headline}, CPU 18%, Memory 42%, Load 0.72 of 8 cores, Mem pressure ${level === 2 ? "Critical" : "Warn"}, Disk 93% 35.0 GB free${level === 2 ? ", Low disk space" : ""}, Network`
+      )
+    );
+    expect(
+      screen
+        .queryAllByText(
+          /^(Critical memory pressure|Memory pressure warning|Disk 93%)$/
+        )
+        .map((node) => node.props.children)
+    ).toEqual([headline]);
+  }
+);
+
+test("a silent summary keeps only the labeled frame for thirty seconds from receipt, even after a duplicate", async () => {
+  const transport = demo();
+  const { host } = await renderRow(transport, MOCK_HOST_ID);
+  await screen.findByRole("image", { name: /^CPU history(?!.*loading)/ });
+  const frame = {
+    kind: "frame" as const,
+    layout_no: 99,
+    timeline: 1,
+    ts_ms: NOW,
+    values: [],
+    held: [37, host.info.mem_total_bytes / 4, 100, 200],
+  };
+  await act(() => {
+    transport.push({
+      kind: "layout",
+      layout_no: 99,
+      series: ["cpu.total", "mem.used", "net.rx_total", "net.tx_total"].map(
+        (metric) => ({ metric, labels: [] })
+      ),
+      kinds: ["gauge", "gauge", "gauge", "gauge"],
+    });
+    transport.push(frame);
+  });
+  expect(screen.getByText("37%")).toBeOnTheScreen();
+  await act(() => jest.advanceTimersByTimeAsync(15_000));
+  const historical =
+    "MacBook Pro, macOS, Reconnecting, Last update 14:00, CPU 37%, Memory 25%";
+  expect(screen.getByRole("button")).toHaveAccessibleName(historical);
+  expect(screen.getByText("Last update 14:00")).toBeOnTheScreen();
+  expect(screen.queryByText("2.40 of 14 cores")).toBeNull();
+  await act(() => transport.push({ ...frame, held: [99, null, null, null] }));
+  await act(() => jest.advanceTimersByTimeAsync(14_999));
+  expect(screen.getByRole("button")).toHaveAccessibleName(historical);
+  await act(() => jest.advanceTimersByTimeAsync(1));
+  expect(screen.getByRole("button")).toHaveAccessibleName(
+    "MacBook Pro, macOS, Reconnecting, CPU —, Memory —"
+  );
+  expect(screen.queryByText("37%")).toBeNull();
+  await act(() =>
+    transport.push({
+      ...frame,
+      ts_ms: NOW + 31000,
+      held: [0, null, null, null],
+    })
+  );
+  expect(screen.getByRole("button")).toHaveAccessibleName(
+    /^MacBook Pro, macOS, Live, CPU 0%, Memory —/
+  );
+});
+
+test("a status-only reconnect cannot revive the last summary or its disk warning", async () => {
+  const transport = demo();
+  const subscribe = jest.spyOn(transport, "subscribeLive");
+  const { host } = await renderRow(transport, "remote-nas");
+  await screen.findByText("Disk 93%");
+  await screen.findByRole("image", { name: /^CPU history(?!.*loading)/ });
+  const receive = subscribe.mock.calls.find(([id]) => id === host.id)?.[1];
+  if (!receive) throw new Error("Expected a remote subscription");
+  await act(() => {
+    receive({
+      kind: "layout",
+      layout_no: 77,
+      series: [{ metric: "cpu.total", labels: [] }],
+      kinds: ["gauge"],
+    });
+    receive({
+      kind: "frame",
+      layout_no: 77,
+      timeline: 1,
+      ts_ms: NOW,
+      values: [37],
+      held: [37],
+    });
+  });
+  expect(screen.getByText("37%")).toBeOnTheScreen();
+  await act(() =>
+    transport.pushRemoteStatus(host.id, { state: "connecting", dialing: true })
+  );
+  await screen.findByText(/^Last update /);
+  expect(screen.queryByText("Disk 93%")).toBeNull();
+  await act(() =>
+    transport.pushRemoteStatus(host.id, { state: "connected", dialing: false })
+  );
+  await act(() => jest.advanceTimersByTimeAsync(100));
+  expect(screen.getByRole("button")).toHaveAccessibleName(
+    /^nas, Linux, Reconnecting, Last update /
+  );
+  await act(() => transport.pushRemoteStatus(host.id, { state: "disabled" }));
+  expect(
+    await screen.findByRole("button", { name: "nas, Linux, Connection off" })
+  ).toBeOnTheScreen();
+  expect(screen.queryByText(/^Last update /)).toBeNull();
+});
+
+test("normal pressure stays neutral at high memory use and a failed summary field never falls back to polling", async () => {
+  const transport = demo();
+  const vitals = await unwrap(transport.hostVitals("remote-build"));
+  transport.pushRemoteStatus("remote-build", {
+    vitals: {
+      ...vitals,
+      memory_pct: 96,
+      memory_pressure: { kind: "level", level: 0 },
+      disk_low: false,
+    },
+  });
+  const subscribe = jest.spyOn(transport, "subscribeLive");
+  await renderRow(transport, "remote-build");
+  await screen.findByRole("image", { name: /^CPU history(?!.*loading)/ });
+  expect(screen.getByRole("button")).toHaveAccessibleName(
+    /^build, Linux, Live, CPU 18%, Memory 96%, Load 0.72 of 8 cores, Mem pressure Normal/
+  );
+  expect(screen.queryByTestId("status-warning", hidden)).toBeNull();
+  const receive = subscribe.mock.calls.find(
+    ([id]) => id === "remote-build"
+  )?.[1];
+  if (!receive) throw new Error("Expected a remote subscription");
+  await act(() => {
+    receive({
+      kind: "layout",
+      layout_no: 77,
+      series: [
+        { metric: "cpu.total", labels: [] },
+        { metric: "mem.used", labels: [] },
+      ],
+      kinds: ["gauge", "gauge"],
+    });
+    receive({
+      kind: "frame",
+      layout_no: 77,
+      timeline: 1,
+      ts_ms: NOW,
+      values: [72, null],
+      held: [72, null],
+    });
+  });
+  await act(() => jest.advanceTimersByTimeAsync(15_000));
+  expect(screen.getByRole("button")).toHaveAccessibleName(
+    "build, Linux, Reconnecting, Last update 14:00, CPU 72%, Memory —"
+  );
+});
