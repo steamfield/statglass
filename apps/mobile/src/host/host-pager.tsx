@@ -147,21 +147,26 @@ export function HostPager({
         onMomentumScrollEnd={({ nativeEvent }) => {
           const started = swipe.current;
           swipe.current = null;
+          if (!started) return;
+          const next = Math.round(nativeEvent.contentOffset.x / width);
+          const page = hosts[next];
           if (
             !focused ||
             dragging ||
-            !started ||
+            !page ||
             started.width !== width ||
             started.ids.length !== hosts.length ||
             started.ids.some((id, i) => id !== hosts[i]?.id)
-          )
+          ) {
+            // UIKit has already moved even when the old selection kept its index.
+            list.current?.scrollToOffset({
+              offset: index * width,
+              animated: false,
+            });
             return;
-          const next = Math.round(nativeEvent.contentOffset.x / width);
-          const page = hosts[next];
-          if (page) {
-            position.current = { index: next, width };
-            choose(page.id);
           }
+          position.current = { index: next, width };
+          choose(page.id);
         }}
       />
     </ScreenScroll>

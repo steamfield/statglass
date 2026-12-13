@@ -27,7 +27,7 @@ import {
   setModuleClock,
   waitForLiveSubscriber,
 } from "@test/helpers/module-screen";
-import { act, fireEvent, screen } from "@testing-library/react-native";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 
 beforeEach(setModuleClock);
 afterEach(() => {
@@ -235,6 +235,7 @@ test("a 7-day Network chart reads 120 stored bars even with a full ring", async 
   const history = storeHistory(transport);
   await openNetwork(transport, 7 * 24 * HOUR_MS);
   await startRing(transport, 900);
+  await waitFor(() => expect(networkChart()).not.toBeBusy());
 
   await chartAction("activate");
   expect(networkChart()).toHaveAccessibilityValue({

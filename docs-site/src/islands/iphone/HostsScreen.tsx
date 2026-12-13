@@ -20,27 +20,21 @@ function HostCard({
   tEndMs: number;
   onOpen: () => void;
 }) {
-  const cpu = data?.cpu.slice(-60) ?? [];
+  const cpu = data?.cpu ?? [];
   const now = cpu.at(-1) ?? 0;
   const memory = Math.round(data?.memory.at(-1) ?? 0);
   const max = percentCeiling(cpu);
   const low = host.id === "build";
   const facts = [
-    [
-      "Load (1m)",
-      ((now / 100) * (host.cores.p + host.cores.e) * 0.3).toFixed(2),
-    ],
-    [
-      host.kind === "mac" ? "Memory pressure" : "Memory stall",
-      host.kind === "mac" ? "Normal" : "0.2%",
-    ],
+    ["Load", ((now / 100) * (host.cores.p + host.cores.e) * 0.3).toFixed(2)],
+    ["Mem pressure", host.kind === "mac" ? "Normal" : "Some 0.2%"],
     [
       "Disk",
       low ? "4 GB free" : host.kind === "mac" ? "182 GB free" : "1.2 TB free",
     ],
     [
       "Network",
-      `↑ ${formatRate(data?.up.at(-1) ?? 0)} ↓ ${formatRate(data?.down.at(-1) ?? 0)}`,
+      `↓ ${formatRate(data?.down.at(-1) ?? 0)} ↑ ${formatRate(data?.up.at(-1) ?? 0)}`,
     ],
   ];
   const summary = data
@@ -63,7 +57,7 @@ function HostCard({
           type="button"
           onClick={onOpen}
           aria-label={summary}
-          className="flex-1 truncate text-left text-[17px] leading-[22px] font-semibold outline-none after:absolute after:inset-0 after:rounded-card focus-visible:after:ring-2 focus-visible:after:ring-ring"
+          className="flex-1 truncate text-left text-[15px] leading-[22px] font-semibold outline-none after:absolute after:inset-0 after:rounded-card focus-visible:after:ring-2 focus-visible:after:ring-ring"
         >
           {host.name}
         </button>
@@ -83,6 +77,7 @@ function HostCard({
           aria-hidden="true"
           className="flex flex-col gap-3 text-[13px] leading-4 text-muted-foreground"
         >
+          {!low && <p>{host.kind === "mac" ? "macOS" : "Linux"}</p>}
           {low && (
             <p className="flex items-center gap-1 text-warning">
               <svg
@@ -98,10 +93,10 @@ function HostCard({
               Low disk space
             </p>
           )}
-          <div className="grid grid-cols-[72px_1fr] items-center gap-x-3 gap-y-2">
-            <p>
-              CPU
-              <strong className="figures-display block text-[18px] leading-6 text-foreground">
+          <div className="flex flex-col gap-1">
+            <p className="flex items-center gap-2">
+              <span className="size-2 rounded-xs bg-cpu" /> CPU
+              <strong className="figures-display ml-auto text-[18px] leading-6 text-foreground">
                 {Math.round(now)}%
               </strong>
             </p>
@@ -111,13 +106,14 @@ function HostCard({
               intervalMs={1000}
               yMax={max}
               accent="cpu"
-              height={52}
+              height={70}
               ceilingLabel={`${max}%`}
-              windowLabel="60s"
+              xTicks={["−15m", "−8m", "now"]}
             />
-            <p>
+            <p className="mt-2 flex items-center justify-between">
+              {" "}
               Memory
-              <strong className="figures-display block text-[18px] leading-6 text-foreground">
+              <strong className="figures text-[15px] leading-5 text-foreground">
                 {memory}%
               </strong>
             </p>

@@ -20,7 +20,6 @@ import {
 } from "./phone-data";
 import styles from "./phone.module.css";
 
-const WINDOW = 60;
 const LABEL = "text-[13px] leading-4 font-normal text-muted-foreground";
 
 interface ModuleProps {
@@ -107,7 +106,7 @@ function CpuCard({
   data: HostSeries;
   tEndMs: number;
 }) {
-  const cpu = data.cpu.slice(-WINDOW);
+  const cpu = data.cpu;
   const now = cpu.at(-1) ?? 0;
   const yMax = percentCeiling(cpu);
   return (
@@ -125,7 +124,7 @@ function CpuCard({
         accent="cpu"
         height={64}
         ceilingLabel={`${yMax}%`}
-        windowLabel="60s"
+        xTicks={["−15m", "−8m", "now"]}
         ariaLabel={`CPU, last minute, now ${Math.round(now)}%`}
       />
       <div className="flex flex-col gap-1.5">
@@ -216,7 +215,7 @@ function GpuCard({
   data: HostSeries;
   tEndMs: number;
 }) {
-  const gpu = data.gpu.slice(-WINDOW);
+  const gpu = data.gpu;
   const now = gpu.at(-1) ?? 0;
   const stats = [
     ["Freq", `${(0.4 + now / 70).toFixed(1)} GHz`],
@@ -238,7 +237,7 @@ function GpuCard({
         accent="gpu"
         height={44}
         ceilingLabel="100%"
-        windowLabel="60s"
+        xTicks={["−15m", "−8m", "now"]}
         ariaLabel={`GPU, last minute, now ${Math.round(now)}%`}
       />
       <dl className="grid grid-cols-3 gap-2">
@@ -261,8 +260,8 @@ function NetworkCard({
   data: HostSeries;
   tEndMs: number;
 }) {
-  const up = data.up.slice(-WINDOW);
-  const down = data.down.slice(-WINDOW);
+  const up = data.up;
+  const down = data.down;
   return (
     <ModuleCard
       accent="net"

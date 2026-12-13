@@ -81,7 +81,8 @@ function streamSummaries(
     const sampling =
       !message.paused && !message.display_idle && message.frame_period_ms > 0;
     handlers.onStatus(period, message.paused, message.display_idle);
-    if (!sampling) handlers.onStale(false);
+    // A resume status cannot make the pre-pause summary current.
+    if (!sampling) handlers.onStale(true);
     if (period === periodMs && sampling === expecting) return;
     periodMs = period;
     expecting = sampling;
@@ -98,7 +99,11 @@ function streamSummaries(
           (key) => key.metric === metric && !key.labels.length
         )
       );
-    } else if (message.kind === "frame" && message.layout_no === layout) {
+    } else if (
+      expecting &&
+      message.kind === "frame" &&
+      message.layout_no === layout
+    ) {
       if (!handlers.acceptFrame(message.ts_ms, message.timeline)) return;
       handlers.onStale(false);
       expectSummary();

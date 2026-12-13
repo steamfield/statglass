@@ -412,3 +412,58 @@ test("normal pressure stays neutral at high memory use and a failed summary fiel
     "build, Linux, Reconnecting, Last update 14:00, CPU 72%, Memory —"
   );
 });
+
+test.each(["paused", "display_idle"])(
+  "a %s summary waits for a new frame on resume",
+  async (reason) => {
+    const transport = demo();
+    await renderRow(transport, MOCK_HOST_ID);
+    await screen.findByRole("image", { name: /^CPU history(?!.*loading)/ });
+    const status = (paused: boolean) =>
+      act(() =>
+        transport.push({
+          kind: "status",
+          interval_ms: 1000,
+          frame_period_ms: 1000,
+          paused: paused && reason === "paused",
+          display_idle: paused && reason === "display_idle",
+          on_battery: false,
+          performance: "off",
+          power_source: "adapter",
+          primary_iface: null,
+        })
+      );
+    const send = (ts_ms: number) =>
+      act(() => {
+        transport.push({
+          kind: "layout",
+          layout_no: 77,
+          series: [{ metric: "cpu.total", labels: [] }],
+          kinds: ["gauge"],
+        });
+        transport.push({
+          kind: "frame",
+          layout_no: 77,
+          timeline: 1,
+          ts_ms,
+          held: [37],
+          values: [37],
+        });
+      });
+    await send(NOW);
+    expect(screen.getByText("37%")).toBeOnTheScreen();
+    await status(true);
+    expect(
+      screen.getByText(reason === "paused" ? "Paused" : "Display asleep")
+    ).toBeOnTheScreen();
+    await status(false);
+    await send(NOW);
+    expect(screen.getByRole("button")).toHaveAccessibleName(
+      "MacBook Pro, macOS, Reconnecting, CPU —, Memory —"
+    );
+    await send(NOW + 1000);
+    expect(screen.getByRole("button")).toHaveAccessibleName(
+      /^MacBook Pro, macOS, Live, CPU 37%, Memory —/
+    );
+  }
+);

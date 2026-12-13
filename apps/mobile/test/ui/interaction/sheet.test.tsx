@@ -2,7 +2,7 @@ import { expect, it, jest } from "@jest/globals";
 import { renderWithProviders } from "@test/render";
 import { fireEvent } from "@testing-library/react-native";
 import { useState } from "react";
-import { Text } from "react-native";
+import { Dimensions, Text } from "react-native";
 import { Sheet } from "@/ui/sheet";
 
 async function renderSheet() {
@@ -58,3 +58,34 @@ it("closes on the VoiceOver escape gesture", async () => {
   expect(close).toHaveBeenCalledTimes(1);
   expect(queryByRole("header", { name: "History range" })).toBeNull();
 });
+
+it.each([
+  [1, ["Cancel", "Edit dashboard", "Done"]],
+  [2.35, ["Edit dashboard", "Cancel", "Done"]],
+] as const)(
+  "keeps the editor title clear of actions at scale %s",
+  async (fontScale, order) => {
+    const dimensions = jest
+      .spyOn(Dimensions, "get")
+      .mockReturnValue({ width: 390, height: 844, scale: 3, fontScale });
+    try {
+      const view = await renderWithProviders(
+        <Sheet
+          title="Edit dashboard"
+          visible
+          onDone={jest.fn()}
+          onClose={jest.fn()}
+        >
+          <Text>Cards</Text>
+        </Sheet>
+      );
+      expect(
+        view
+          .getAllByText(/^(Edit dashboard|Cancel|Done)$/)
+          .map((node) => node.props.children)
+      ).toEqual(order);
+    } finally {
+      dimensions.mockRestore();
+    }
+  }
+);

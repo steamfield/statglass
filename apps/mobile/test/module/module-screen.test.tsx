@@ -719,6 +719,10 @@ test("the stat strip keys Avg and Peak to the unlabelled lead series in the host
     text: "91%",
   });
   expect(screen.getByLabelText("Total")).toHaveAccessibilityValue({
+    text: "—",
+  });
+  await act(() => transport.tick());
+  expect(screen.getByLabelText("Total")).toHaveAccessibilityValue({
     text: "18%",
   });
   await selectMoreRange("Last 5 minutes");

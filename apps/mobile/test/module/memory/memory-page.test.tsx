@@ -229,7 +229,7 @@ test("Memory tells the reader when the host is too old to answer history", async
     kind: "remote_unsupported",
     message: "No history feature",
   });
-  // The notice shows only on the history source; the 15-minute ring hides it.
+  // Read history for a range outside the ring.
   await openModule(transport, "memory");
   await screen.findByRole("tab", { name: "More, History range" });
   await selectMoreRange("Last 7 days");
@@ -238,6 +238,10 @@ test("Memory tells the reader when the host is too old to answer history", async
     await screen.findByText(/^Update StatGlass on .+ to see history$/)
   ).toBeOnTheScreen();
   expect(screen.queryByRole("button", { name: "Retry" })).not.toBeOnTheScreen();
+  expect(screen.getByLabelText("Used")).toHaveAccessibilityValue({
+    text: MISSING,
+  });
+  await act(() => transport.tick());
   expect(screen.getByLabelText("Used")).toHaveAccessibilityValue({
     text: /GB$/,
   });

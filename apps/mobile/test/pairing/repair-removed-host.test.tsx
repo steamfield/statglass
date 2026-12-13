@@ -33,6 +33,7 @@ const routes = getMockContext({
   index: FirstLaunch,
   "(hosts)/_layout": HostsLayout,
   "(hosts)/index": HostsRoute,
+  "(hosts)/[host]/[module]": () => null,
   "(hosts)/[host]/index": function Destination() {
     return <Text>{useLocalSearchParams().host}</Text>;
   },
@@ -57,7 +58,7 @@ function pairingPreview(host: HostRecord): PairingPreview {
  * Installs a restored native core with one visible host and one hidden host.
  * @throws If the shared transport provides no host fixture.
  */
-async function installRestoredCore() {
+async function installRestoredCore(delayed: boolean) {
   const [fixture] = await createMockTransport({ historyRows: 2 }).listHosts();
   if (!fixture) throw new Error("Expected a host fixture");
   const existing = {
@@ -66,7 +67,7 @@ async function installRestoredCore() {
     display_name: "Existing server",
   };
   const studio = { ...existing, id: REMOVED_HOST_ID, display_name: "Studio" };
-  const roster = [existing, studio];
+  let roster = delayed ? [existing] : [existing, studio];
   const offer: PairedHost = {
     id: studio.id,
     name: studio.display_name,
@@ -97,6 +98,12 @@ async function installRestoredCore() {
     }
   });
   installNative(native);
+  return (present: boolean) => {
+    roster = present ? [existing, studio] : [existing];
+    native.emit("onCoreEvent", {
+      event: JSON.stringify({ kind: "hosts_changed", hosts: roster }),
+    });
+  };
 }
 
 async function confirmPairing() {
@@ -112,8 +119,8 @@ async function confirmPairing() {
   await fireEvent.press(await screen.findByRole("button", { name: "Confirm" }));
 }
 
-test("re-pairing on the selected native core restores the host and refreshes its pairing status", async () => {
-  await installRestoredCore();
+async function rePair(delayed = false) {
+  const setPresent = await installRestoredCore(delayed);
   const { client } = await renderWithProviders(
     <CoreProvider>
       <PairingProvider>
@@ -130,6 +137,34 @@ test("re-pairing on the selected native core restores the host and refreshes its
   expect(screen.queryByRole("button", { name: /^Studio,/ })).toBeNull();
 
   await confirmPairing();
+  await screen.findByRole("button", { name: "Continue" });
+  return { client, setPresent };
+}
+
+test("Back from success keeps a re-paired machine visible", async () => {
+  await rePair();
+  await act(() => router.back());
+  expect(
+    await screen.findByRole("button", { name: /^Studio,/ })
+  ).toBeOnTheScreen();
+  expect(screen.queryByRole("button", { name: "Pair again" })).toBeNull();
+});
+
+test("removal during handover abandons the destination even if the machine returns", async () => {
+  const { setPresent } = await rePair();
+  await fireEvent.press(screen.getByRole("button", { name: "Continue" }));
+  await screen.findByRole("header", { name: "Also on Studio" });
+  await act(() => setPresent(false));
+  await act(() => setPresent(true));
+  await fireEvent.press(screen.getByRole("button", { name: "Skip" }));
+  expect(
+    await screen.findByRole("button", { name: /^Studio,/ })
+  ).toBeOnTheScreen();
+  expect(screen.queryByText(REMOVED_HOST_ID)).toBeNull();
+});
+
+test("re-pairing on the selected native core restores the host and refreshes its pairing status", async () => {
+  const { client } = await rePair();
   await fireEvent.press(
     await screen.findByRole("button", { name: "Continue" })
   );
@@ -151,4 +186,15 @@ test("re-pairing on the selected native core restores the host and refreshes its
   await waitFor(() =>
     expect(screen.queryByRole("button", { name: "Pair again" })).toBeNull()
   );
+});
+
+test("a delayed initial roster opens the paired machine when it first appears", async () => {
+  const { setPresent } = await rePair(true);
+  await fireEvent.press(screen.getByRole("button", { name: "Continue" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Skip" }));
+  expect(
+    await screen.findByText("Waiting for the machine to appear in Hosts.")
+  ).toBeOnTheScreen();
+  await act(() => setPresent(true));
+  expect(await screen.findByText(REMOVED_HOST_ID)).toBeOnTheScreen();
 });

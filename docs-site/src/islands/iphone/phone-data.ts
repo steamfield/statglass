@@ -92,8 +92,8 @@ export const DEMO_HOSTS: readonly DemoHost[] = [
   },
 ];
 
-/** Samples kept at 1 s: the CPU page's 5-minute window. */
-export const LIVE_LENGTH = 300;
+/** Samples kept at 1 s: the CPU page's 15-minute window. */
+export const LIVE_LENGTH = 900;
 /** Samples kept at 10 s: the CPU page's 1-hour window. */
 export const HOUR_LENGTH = 360;
 /** Columns in the per-core heat matrix, 2 minutes each over the hour. */

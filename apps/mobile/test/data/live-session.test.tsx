@@ -440,3 +440,89 @@ test("a fresh connection does not relabel the previous machine frame as live", a
     jest.useRealTimers();
   }
 });
+
+test.each(["background", "blur", "duplicate", "backfill", "older"])(
+  "old CPU data stays historical (%s)",
+  async (scenario) => {
+    jest.useFakeTimers();
+    const appState = mockAppState();
+    const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+    const view = await renderWithProviders(
+      <ExpoRoot
+        context={context}
+        location={new URL(`statglass:///${MOCK_HOST_ID}`)}
+      />,
+      { transport }
+    );
+    try {
+      await waitFor(() => expect(transport.subscriberCount()).toBe(1));
+      const ts = Date.now();
+      const layout = () =>
+        transport.push({
+          kind: "layout",
+          layout_no: 77,
+          series: [{ metric: "cpu.total", labels: [] }],
+          kinds: ["gauge"],
+        });
+      const send = (ts_ms: number) =>
+        act(() => {
+          layout();
+          transport.push({
+            kind: "frame",
+            layout_no: 77,
+            timeline: 0,
+            ts_ms,
+            values: [42],
+            held: [42],
+          });
+        });
+      if (scenario === "backfill") {
+        await act(() => {
+          layout();
+          transport.push({
+            kind: "backfill",
+            layout_no: 77,
+            timeline: 0,
+            start_ms: ts - 1000,
+            interval_ms: 1000,
+            holds_ms: [1000],
+            rows: [[42]],
+          });
+        });
+        expect(screen.getByText("Connecting")).toBeOnTheScreen();
+      } else {
+        await send(ts);
+        expect(screen.getByText("Live · 1s")).toBeOnTheScreen();
+        if (scenario === "background") {
+          await appState("background");
+          await appState("active");
+        } else if (scenario === "blur") {
+          await act(() =>
+            router.push({
+              pathname: "/(hosts)/[host]/[module]",
+              params: { host: MOCK_HOST_ID, module: "cpu" },
+            })
+          );
+          await act(() => router.back());
+        } else await advance(2000);
+        await waitFor(() => expect(transport.subscriberCount()).toBe(1));
+        await send(scenario === "older" ? ts - 1000 : ts);
+        if (scenario === "duplicate" || scenario === "older")
+          await advance(1000);
+        expect(screen.getByText("Reconnecting")).toBeOnTheScreen();
+      }
+      const cpu = screen.getByRole("button", { name: "CPU, —" });
+      expect(cpu).toBeOnTheScreen();
+      expect(cpu).toHaveAccessibilityValue({ text: /now —/ });
+      await send(ts + 4000);
+      expect(screen.getByText("Live · 1s")).toBeOnTheScreen();
+      expect(
+        screen.getByRole("button", { name: "CPU, 42%" })
+      ).toBeOnTheScreen();
+    } finally {
+      await view.unmount();
+      transport.dispose();
+      jest.useRealTimers();
+    }
+  }
+);

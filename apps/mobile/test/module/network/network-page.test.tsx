@@ -218,10 +218,29 @@ test("a host without the address query falls back to the live interface and link
     scenarios: ["hosts-outdated"],
   });
   const read = jest.spyOn(transport, "networkAddresses");
+  const subscribe = jest.spyOn(transport, "subscribeLive");
   await openModule(transport, "network", "remote-nas");
-  await act(() => transport.tick());
+  await waitFor(() => expect(read).toHaveBeenCalledWith("remote-nas"));
+  // A local mock tick doesn't advance the remote peer.
+  const receive = subscribe.mock.calls.find(([id]) => id === "remote-nas")?.[1];
+  if (!receive) throw new Error("Expected a remote Network subscription");
+  await act(() => {
+    receive({
+      kind: "layout",
+      layout_no: 77,
+      series: [{ metric: "net.link_rate", labels: [["iface", "end0"]] }],
+      kinds: ["gauge"],
+    });
+    receive({
+      kind: "frame",
+      layout_no: 77,
+      timeline: 0,
+      ts_ms: now + 1000,
+      values: [1e9],
+      held: [1e9],
+    });
+  });
   expect(await screen.findByText("end0 · 1.0 Gb/s link")).toBeOnTheScreen();
-  expect(read).toHaveBeenCalledWith("remote-nas");
   expect(screen.queryByText("Addresses")).not.toBeOnTheScreen();
 });
 

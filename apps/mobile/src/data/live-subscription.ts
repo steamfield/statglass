@@ -10,12 +10,7 @@ import type { PhoneTransport } from "./seam";
 // connection, so a window opened on a fresh connection starts full.
 const PHONE_BACKFILL_MS = 5 * MINUTE_MS;
 
-function applyPhoneState(
-  store: LiveStore,
-  host: HostId,
-  next: PhoneLive,
-  frameTs: number | null = null
-) {
+function applyPhoneState(store: LiveStore, host: HostId, next: PhoneLive) {
   const previous = store.getState();
   if (
     next.subscribeFailure?.first &&
@@ -34,21 +29,14 @@ function applyPhoneState(
       attempt: next.watchdogAttempt,
     });
   }
-  const received =
-    next.frameVersion !== previous.frameVersion &&
-    (previous.receipt === null ||
-      previous.receipt.timeline !== next.timeline ||
-      previous.receipt.ts !== frameTs);
+  const frame = next.lastFrameKey;
+  const received = frame !== previous.lastFrameKey;
   const lastFrame = received ? performance.now() : previous.lastFrame;
   const receipt =
-    next.frameVersion !== previous.frameVersion &&
-    lastFrame !== null &&
-    frameTs !== null &&
-    next.timeline !== null
+    next.frameVersion !== previous.frameVersion && lastFrame !== null && frame
       ? {
           receivedMs: lastFrame,
-          ts: frameTs,
-          timeline: next.timeline,
+          ...frame,
           cpu: next.held["cpu.total"] ?? null,
           memoryBytes: next.held["mem.used"] ?? null,
         }
@@ -70,15 +58,6 @@ function applyPhoneState(
   );
 }
 
-// A same-tick correction may change the headline but never revive a lost stream.
-function obsoleteFrame(state: PhoneLive, timeline: number, ts: number) {
-  const last = state.receipt;
-  if (last?.timeline !== timeline) return false;
-  return (
-    ts < last.ts || (ts === last.ts && (state.stale || state.awaitingFrame))
-  );
-}
-
 /** Own a stream while the screen is focused. iOS releases it in the background. */
 export function subscribeHostLive(
   store: LiveStore,
@@ -93,7 +72,6 @@ export function subscribeHostLive(
   let notifyVisible: ((visible: boolean) => void) | undefined;
   const start = () => {
     const held = store.getState();
-    let frameTs: number | null = null;
     if (held.frameVersion > 0)
       applyPhoneState(store, host, { ...held, awaitingFrame: true });
     return createLiveSession(
@@ -122,9 +100,9 @@ export function subscribeHostLive(
               (msg) => {
                 if (stopped) return;
                 if (msg.kind === "frame") {
-                  if (obsoleteFrame(store.getState(), msg.timeline, msg.ts_ms))
+                  const last = store.getState().lastFrameKey;
+                  if (last?.timeline === msg.timeline && msg.ts_ms < last.ts)
                     return;
-                  frameTs = msg.ts_ms;
                 }
                 onMessage(msg);
               },
@@ -144,7 +122,7 @@ export function subscribeHostLive(
             throw error;
           }
         },
-        apply: (next) => applyPhoneState(store, host, next, frameTs),
+        apply: (next) => applyPhoneState(store, host, next),
         clock: {
           now: () => Date.now() + (status()?.clock_offset_ms ?? 0),
           setTimeout,

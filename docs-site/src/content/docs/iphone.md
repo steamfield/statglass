@@ -21,7 +21,7 @@ See [how to install StatGlass on a Mac](/docs/install) or [set up a Linux host](
 
 ### Hosts from your Mac
 
-When you pair with a Mac, StatGlass offers to add the Mac's saved remote hosts that have **Connect automatically** turned on in the Mac's host settings. To add hosts you save later, click **Add to iPhone** on the Mac's Hosts page, or open **Settings → Paired devices → Update iPhone**. On the iPhone, open **Settings → Hosts → Update from Mac**, scan the code, then review the list and tap **Apply updates**.
+When you pair with a Mac, StatGlass offers to add the Mac's saved remote hosts that have **Connect automatically** turned on in the Mac's host settings. To add hosts you save later, click **Add to iPhone** on the Mac's Hosts page, or open **Settings → Access → iPhones → Update iPhone**. On the iPhone, open **Settings → Hosts → Update from Mac**, scan the code, then review the list and tap **Apply updates**.
 
 The Mac can only share hosts the iPhone can connect to and verify over SSH. It skips hosts in these cases.
 

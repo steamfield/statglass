@@ -39,7 +39,7 @@ function useLiveChartLabel(
   const held = useRef({ key, now, stream });
   if (
     stream === null ||
-    now === null ||
+    !hasChartReading(now) ||
     held.current.key !== key ||
     !hasChartReading(held.current.now) ||
     shouldRefreshFigures(held.current.stream, stream)

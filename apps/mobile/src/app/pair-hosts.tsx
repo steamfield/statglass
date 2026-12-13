@@ -34,11 +34,9 @@ export default function PairHosts() {
       contentContainerClassName="gap-4 px-6 pt-4 pb-safe-or-6"
     >
       {offer && isNativeTransport(core) && pairOffer(core, host) === offer ? (
-        finished ? (
-          <PairedDestination host={offer} />
-        ) : (
-          <PairSelection core={core} offer={offer} done={done} />
-        )
+        <PairedDestination host={offer}>
+          {!finished && <PairSelection core={core} offer={offer} done={done} />}
+        </PairedDestination>
       ) : (
         <>
           <Text variant="body">No host offer to review.</Text>

@@ -16,6 +16,7 @@ import { useState } from "react";
 import {
   AccessibilityInfo,
   Dimensions,
+  FlatList,
   Pressable,
   Text,
   View,
@@ -197,6 +198,7 @@ test("pushing a module stops the host stream and going back resumes it", async (
   expect(transport.subscriberCount()).toBe(1);
   expect(await screen.findByText("Reconnecting")).toBeOnTheScreen();
   expect(screen.getByLabelText("Module cards")).toHaveStyle({ opacity: 0.5 });
+  await act(() => jest.advanceTimersByTimeAsync(1000));
   await act(() => transport.tick());
   expect(await screen.findByText("Live · 1s")).toBeOnTheScreen();
 });
@@ -678,4 +680,45 @@ test("an open picker follows roster changes and ignores layout-only scroll event
     ).toBeNull()
   );
   expect(screen.getByRole("button", { name: "MacBook Pro" })).toBeSelected();
+});
+
+test("a roster change during a swipe restores the original page without switching", async () => {
+  const transport = createMockTransport({
+    autoTick: false,
+    scenarios: ["hosts-dashboard"],
+    historyRows: 2,
+  });
+  const hosts = await transport.listHosts();
+  const removed = hosts.at(-1);
+  if (!removed || removed.is_local || hosts.length < 3)
+    throw new Error("Expected three machines");
+  await renderWithProviders(
+    <ExpoRoot
+      context={context}
+      location={new URL(`statglass:///${MOCK_HOST_ID}`)}
+    />,
+    { transport, settings: { hostOrder: [MOCK_HOST_ID] } }
+  );
+  const pager = await screen.findByLabelText("Hosts pager");
+  await fireEvent(pager, "scrollBeginDrag", {
+    nativeEvent: { contentOffset: { x: 0, y: 0 } },
+  });
+  await act(async () => {
+    await transport.removeRemoteHost(removed.id, false, false, false, false);
+  });
+  expect(await screen.findByText(`1 of ${hosts.length - 1}`)).toBeOnTheScreen();
+  const scroll = jest.spyOn(FlatList.prototype, "scrollToOffset");
+  try {
+    await fireEvent(pager, "momentumScrollEnd", {
+      nativeEvent: {
+        contentOffset: { x: Dimensions.get("window").width, y: 0 },
+      },
+    });
+    expect(scroll).toHaveBeenLastCalledWith({ offset: 0, animated: false });
+    expect(screen.getByLabelText("Current route")).toHaveTextContent(
+      `/${MOCK_HOST_ID}`
+    );
+  } finally {
+    scroll.mockRestore();
+  }
 });

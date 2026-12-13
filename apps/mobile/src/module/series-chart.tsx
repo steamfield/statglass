@@ -109,7 +109,7 @@ export function SeriesChart({
   );
   const notice = preview ? (
     <ModuleNotice message={preview.label} />
-  ) : view.source === "history" || series.isRefetchError ? (
+  ) : view.source === "history" || series.isError ? (
     <HistoryNotice query={series} hostName={hostName} hasSamples={measured} />
   ) : null;
   const displayed = preview?.frame.view ?? view;

@@ -129,9 +129,6 @@ export function Screen({
     const view = ref.current;
     if (!view || !scrollKey) return;
     view.scrollTop = offsets.current.get(scrollKey) ?? 0;
-    return () => {
-      offsets.current.set(scrollKey, view.scrollTop);
-    };
   }, [scrollKey]);
   const [scrolled, setScrolled] = useState(false);
   return (
@@ -160,7 +157,10 @@ export function Screen({
           onPage?.(dx < 0 ? 1 : -1);
       }}
       onScroll={(event) => {
-        const next = event.currentTarget.scrollTop > (largeTitle ? 40 : 2);
+        // Once a shorter host renders, the previous offset is already clamped.
+        const offset = event.currentTarget.scrollTop;
+        if (scrollKey) offsets.current.set(scrollKey, offset);
+        const next = offset > (largeTitle ? 40 : 2);
         if (next !== scrolled) setScrolled(next);
       }}
     >

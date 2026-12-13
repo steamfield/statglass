@@ -13,6 +13,7 @@ import { HistoryNotice } from "@/module/history-notice";
  */
 function selectReadFailure(keys: readonly string[]) {
   return (state: PhoneLive) => {
+    if (!state.receipt) return undefined;
     for (const key of keys) {
       const lastGoodMs = readFailureMs(state, key);
       if (lastGoodMs !== undefined) return lastGoodMs;

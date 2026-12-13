@@ -78,6 +78,8 @@ export function MovableList({
       let y = event.clientY;
       let frame = 0;
       const scroll = view.scrollTop;
+      // The lifted row's transform can extend scrollHeight on every frame.
+      const maxScroll = Math.max(0, view.scrollHeight - view.clientHeight);
       const draw = () => {
         const dy = (y - event.clientY) / scale + view.scrollTop - scroll;
         const center = item.offsetTop + item.offsetHeight / 2 + dy;
@@ -98,7 +100,7 @@ export function MovableList({
               : 0;
         if (speed && moved) {
           const before = view.scrollTop;
-          view.scrollTop += speed;
+          view.scrollTop = Math.max(0, Math.min(maxScroll, before + speed));
           if (view.scrollTop !== before) frame = requestAnimationFrame(draw);
         }
       };

@@ -116,17 +116,17 @@ it("keeps keyboard focus inside the phone as screens change", () => {
   ).toHaveFocus();
 });
 
-it("switches the CPU chart between the last five minutes and the hour", () => {
+it("switches the CPU chart between the last fifteen minutes and the hour", () => {
   render(<IPhoneDemo />);
   fireEvent.click(within(top()).getByRole("button", { name: /^build, live/ }));
   fireEvent.click(within(top()).getByRole("button", { name: "CPU" }));
   const phone = within(top());
-  expect(phone.getByRole("button", { name: "5m" })).toHaveAttribute(
+  expect(phone.getByRole("button", { name: "15m" })).toHaveAttribute(
     "aria-pressed",
     "true"
   );
   expect(
-    phone.getByRole("img", { name: "CPU total, last 5 minutes" })
+    phone.getByRole("img", { name: "CPU total, last 15 minutes" })
   ).toBeInTheDocument();
   fireEvent.click(phone.getByRole("button", { name: "1h" }));
   expect(phone.getByRole("button", { name: "1h" })).toHaveAttribute(
@@ -225,7 +225,7 @@ it("freezes the inspected sample until cleared and resets the pin when changing 
   act(() => vi.advanceTimersByTime(3000));
   expect(plot).toHaveAttribute("aria-valuetext", held);
   tap("Clear pin");
-  expect(plot).toHaveAttribute("aria-valuenow", "299");
+  expect(plot).toHaveAttribute("aria-valuenow", "899");
   fireEvent.keyDown(plot, { key: "Enter" });
   tap("1h");
   expect(within(top()).queryByText("Clear pin")).toBeNull();
@@ -238,7 +238,16 @@ it("freezes the inspected sample until cleared and resets the pin when changing 
 
 it("drags a machine and a module without opening them, then swipes through a disconnected host", () => {
   render(<IPhoneDemo />);
-  const dragUp = (node: HTMLElement) => {
+  const drag = (node: HTMLElement, dy: number) => {
+    // happy-dom has no layout. Give each row a distinct midpoint.
+    within(top())
+      .getAllByRole("button", { name: /^Move / })
+      .forEach((row, i) => {
+        Object.defineProperties(row.closest("li")!, {
+          offsetTop: { value: i * 100 },
+          offsetHeight: { value: 90 },
+        });
+      });
     const event = {
       isPrimary: true,
       button: 0,
@@ -248,23 +257,23 @@ it("drags a machine and a module without opening them, then swipes through a dis
     };
     fireEvent.pointerDown(node, event);
     act(() => vi.advanceTimersByTime(400));
-    fireEvent.pointerMove(node, { ...event, clientY: 20 });
-    fireEvent.pointerUp(node, { ...event, clientY: 20 });
+    fireEvent.pointerMove(node, { ...event, clientY: 300 + dy });
+    fireEvent.pointerUp(node, { ...event, clientY: 300 + dy });
   };
   const order = () =>
     within(top())
       .getAllByRole("button", { name: /^Move / })
       .map((b) => b.getAttribute("aria-label"));
-  dragUp(button(/^build, live/));
+  drag(button(/^MacBook Pro, live/), 140);
   expect(order()).toEqual([
-    "Move build",
-    "Move MacBook Pro",
     "Move studio",
+    "Move MacBook Pro",
+    "Move build",
     "Move nas",
   ]);
   tap(/^build, live/);
-  dragUp(within(top()).getByText("Network"));
-  expect(order()).toEqual(["Move Network", "Move CPU", "Move Memory"]);
+  drag(within(top()).getByText("Network"), -140);
+  expect(order()).toEqual(["Move CPU", "Move Network", "Move Memory"]);
   fireEvent.change(picker(), { target: { value: "studio" } });
   const off = within(top()).getByText("Connection off");
   fireEvent.pointerDown(off, {
@@ -279,6 +288,62 @@ it("drags a machine and a module without opening them, then swipes through a dis
     clientX: 50,
     clientY: 70,
   });
-  expect(picker()).toHaveValue("nas");
-  expect(order()).toEqual(["Move Network", "Move CPU", "Move Memory"]);
+  expect(picker()).toHaveValue("macbook-pro");
+  expect(order()).toEqual([
+    "Move CPU",
+    "Move Network",
+    "Move GPU",
+    "Move Power & battery",
+    "Move Memory",
+  ]);
+});
+
+it("retains a machine's scroll position across a disconnected machine", () => {
+  render(<IPhoneDemo />);
+  tap(/^MacBook Pro, live/);
+  const view = top().firstElementChild as HTMLElement;
+  // A browser clamps the offset as soon as the tall list disappears.
+  let offset = 0;
+  Object.defineProperty(view, "scrollTop", {
+    get: () => (view.querySelector("ul") ? offset : 0),
+    set: (value: number) => {
+      offset = value;
+    },
+  });
+  view.scrollTop = 140;
+  fireEvent.scroll(view);
+  fireEvent.change(picker(), { target: { value: "studio" } });
+  expect(view.scrollTop).toBe(0);
+  fireEvent.change(picker(), { target: { value: "macbook-pro" } });
+  expect(view.scrollTop).toBe(140);
+});
+
+it("stops edge scrolling at the original bottom even when the dragged card adds overflow", () => {
+  render(<IPhoneDemo />);
+  tap(/^MacBook Pro, live/);
+  const view = top().firstElementChild as HTMLElement;
+  Object.defineProperties(view, {
+    scrollHeight: {
+      get: () => (view.querySelector("[data-lifted]") ? 1500 : 900),
+    },
+    clientHeight: { value: 874 },
+    offsetHeight: { value: 874 },
+  });
+  vi.spyOn(view, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 402, 874)
+  );
+  const card = within(top()).getByText("Network");
+  const event = {
+    button: 0,
+    isPrimary: true,
+    pointerId: 1,
+    clientX: 180,
+    clientY: 720,
+  };
+  fireEvent.pointerDown(card, event);
+  act(() => vi.advanceTimersByTime(400));
+  fireEvent.pointerMove(card, { ...event, clientY: 860 });
+  act(() => vi.advanceTimersByTime(500));
+  expect(view.scrollTop).toBe(26);
+  fireEvent.pointerCancel(card, event);
 });

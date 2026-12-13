@@ -23,6 +23,10 @@ import {
   Text,
 } from "react-native";
 import {
+  fireGestureHandler,
+  getByGestureTestId,
+} from "react-native-gesture-handler/jest-utils";
+import {
   NestedReorderableList,
   type ReorderableListProps,
 } from "react-native-reorderable-list";
@@ -102,6 +106,8 @@ test("the host shows saved card order and density", async () => {
     }
   );
   try {
+    await waitFor(() => expect(transport.subscriberCount()).toBe(1));
+    await act(() => transport.tick());
     await screen.findByRole("button", { name: /^Power & battery,/ });
     const cards = within(screen.getByLabelText("Module cards"));
     const buttons = cards.getAllByRole("button", {
@@ -597,7 +603,9 @@ test("retrying a failed subscribe keeps the cards' failed shape", async () => {
 
 test("the editor keeps a draft, applies visibility and density together, and restores a hidden stack", async () => {
   jest.useFakeTimers();
-  await openCards();
+  const transport = createMockTransport({ autoTick: false, historyRows: 2 });
+  await openCards({ transport });
+  await act(() => transport.tick());
   const press = async (name: string) =>
     fireEvent.press(await screen.findByText(name));
   const hide = async (name: string) =>
@@ -692,4 +700,27 @@ test("an unavailable GPU can move without exposing Open or density", async () =>
       /^(GPU|Memory|CPU|Power|Network),/
     )[0]
   ).toHaveAccessibleName("GPU, Not available on this host");
+});
+
+test("a single card retains stationary quick actions without lift or move hints", async () => {
+  jest.useFakeTimers();
+  const storage = storageFixture();
+  storage.write(
+    JSON.stringify({
+      hiddenCards: ["memory", "gpu", "battery", "power", "network"],
+    })
+  );
+  const sheet = jest
+    .spyOn(ActionSheetIOS, "showActionSheetWithOptions")
+    .mockImplementation(() => {});
+  const impact = jest.spyOn(Haptics, "impactAsync").mockResolvedValue();
+  await openCards({ storage });
+  expect(visibleCardTitles()).toEqual(["CPU"]);
+  expect(screen.queryByText("Touch and hold a card to move it")).toBeNull();
+  await act(() => fireGestureHandler(getByGestureTestId("quick-actions-CPU")));
+  expect(sheet.mock.lastCall?.[0]).toEqual({
+    options: ["Compact", "Open CPU", "Cancel"],
+    cancelButtonIndex: 2,
+  });
+  expect(impact).not.toHaveBeenCalled();
 });

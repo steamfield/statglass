@@ -260,6 +260,11 @@ export function ReorderList<T>({
           index={index}
           movable={movable}
           accessibilityOnItem={accessibilityOnItem}
+          stationaryRelease={
+            items.length === 1 && enabled && unlocked && onReleaseWithoutMove
+              ? () => onReleaseWithoutMove(keyOf(item))
+              : undefined
+          }
           label={itemLabel(item)}
           pan={pan}
           move={move}

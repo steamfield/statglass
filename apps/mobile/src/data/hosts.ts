@@ -28,13 +28,17 @@ export const ROW_METRICS = [
 export const ROW_SERIES = ROW_METRICS.map((metric) => ({ metric, labels: [] }));
 
 /** Keep a focused picker or list in sync without subscribing to extra streams. */
-export function useRosterUpdates() {
+export function useRosterUpdates(
+  onRoster?: (hosts: readonly HostRecord[]) => void
+) {
   const transport = usePhoneTransport();
   const cache = useQueryClient();
   useFocusEffect(
     useCallback(() => {
       let active = true;
       const stopHosts = transport.onHostsChanged(({ hosts }) => {
+        // A removal and re-addition can be batched into a single query render.
+        onRoster?.(hosts);
         void cache
           .cancelQueries({ queryKey: hostKeys.list(), exact: true })
           .then(() => {
@@ -54,13 +58,15 @@ export function useRosterUpdates() {
         active = false;
         stopHosts();
       };
-    }, [cache, transport])
+    }, [cache, transport, onRoster])
   );
 }
 
 /** Refresh the shared host queries from one subscription per focused list. */
-export function useHostListUpdates() {
-  useRosterUpdates();
+export function useHostListUpdates(
+  onRoster?: (hosts: readonly HostRecord[]) => void
+) {
+  useRosterUpdates(onRoster);
   const transport = usePhoneTransport();
   const demo = useIsDemo();
   const cache = useQueryClient();

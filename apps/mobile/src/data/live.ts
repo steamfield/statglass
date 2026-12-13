@@ -215,7 +215,9 @@ function useStreamConnection(host: HostId, blocked: boolean) {
   const { connection, stale, paused, idle, interrupted, waiting } = useHostLive(
     host,
     (s) => ({
-      connection: s.connection,
+      // Backfill can open the history channel before any live measurements.
+      connection:
+        s.connection === "live" && !s.receipt ? "connecting" : s.connection,
       stale: s.stale,
       paused: s.status?.paused,
       idle: s.status?.display_idle,

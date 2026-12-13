@@ -2,9 +2,7 @@
 import { useMemo } from "react";
 import { Gesture } from "react-native-gesture-handler";
 import { useSharedValue } from "react-native-reanimated";
-import { HOLD_MS } from "./reorder-row";
-
-const MOVE_SLOP = 6;
+import { HOLD_MS, MOVE_SLOP } from "./reorder-row";
 
 /** Track absolute movement on the UI thread, even before the item crosses a boundary. */
 export function useReorderPan(canDrag: boolean, trackRelease: boolean) {

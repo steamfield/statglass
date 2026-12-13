@@ -21,6 +21,8 @@ import {
 
 /** Time before a stationary finger owns the row. */
 export const HOLD_MS = 400;
+/** Maximum finger travel for a stationary release, in points. */
+export const MOVE_SLOP = 6;
 type PanGesture = ReturnType<typeof Gesture.Pan>;
 /** Moves supplied to the accessible element within a row. */
 export type ReorderAccessibility = Required<
@@ -45,6 +47,7 @@ export const holdPress = { delayLongPress: HOLD_MS, onLongPress() {} };
 
 /** Retains a measured slot while live content may expand or disappear. */
 export function ReorderRow({
+  stationaryRelease,
   bodyOnly,
   dragging,
   index,
@@ -56,6 +59,7 @@ export function ReorderRow({
   render,
 }: {
   dragging: boolean;
+  stationaryRelease: (() => void) | undefined;
   bodyOnly: boolean;
   index: number;
   movable: readonly boolean[];
@@ -74,15 +78,24 @@ export function ReorderRow({
   const canMove = movable[index] ?? false;
   const hold = useMemo(
     () =>
-      Gesture.LongPress()
-        .enabled(canMove)
-        .minDuration(HOLD_MS)
-        .simultaneousWithExternalGesture(pan)
-        .onStart(() => {
-          "worklet";
-          drag();
-        }),
-    [canMove, drag, pan]
+      stationaryRelease
+        ? Gesture.LongPress()
+            .withTestId(`quick-actions-${label}`)
+            .minDuration(HOLD_MS)
+            .maxDistance(MOVE_SLOP)
+            .runOnJS(true)
+            .onEnd((_, success) => {
+              if (success) stationaryRelease();
+            })
+        : Gesture.LongPress()
+            .enabled(canMove)
+            .minDuration(HOLD_MS)
+            .simultaneousWithExternalGesture(pan)
+            .onStart(() => {
+              "worklet";
+              drag();
+            }),
+    [canMove, drag, pan, stationaryRelease, label]
   );
 
   const previous = movable.lastIndexOf(true, index - 1);

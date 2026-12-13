@@ -651,6 +651,7 @@ test("a six-hour card stays on stored history even with a live reading", async (
     ...Array<null>(85).fill(null),
     90,
   ]);
+  await cpuFrame(transport, 1000, 20);
   expect(screen.getByText("20%", child)).toBeOnTheScreen();
 });
 

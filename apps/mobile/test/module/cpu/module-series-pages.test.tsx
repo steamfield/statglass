@@ -12,7 +12,7 @@ import {
   waitForLiveSubscriber,
   watchHistory,
 } from "@test/helpers/module-screen";
-import { act, fireEvent, screen } from "@testing-library/react-native";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 
 beforeEach(setModuleClock);
 afterEach(() => {
@@ -146,6 +146,8 @@ test.each(PAGES)("$module reads stored history at 7 days", async (page) => {
   );
   const request = history.read.mock.calls.at(-1)?.[0];
   expect((request?.to_ms ?? 0) - (request?.from_ms ?? 0)).toBe(LONG_RANGE_MS);
+  // Ring backfill no longer publishes live readings or forces a page render.
+  await waitFor(() => expect(mainChart(page)).not.toBeBusy());
   expect(await secondsBetweenNewestReadings(page)).toBeGreaterThan(SECOND);
 });
 
@@ -181,3 +183,29 @@ test.each(PAGES)(
     ).toBeOnTheScreen();
   }
 );
+
+test("a failed first history read leaves the ring interactive with a retry for events and statistics", async () => {
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+  const page = PAGES[0];
+  await openModule(transport, page.module);
+  await screen.findByRole("tab", { name: "More, History range" });
+  await selectMoreRange("Last 7 days");
+  await layoutChart();
+  await fillRing(transport, page.keys);
+  await waitFor(() => expect(mainChart(page)).not.toBeBusy());
+  transport.failNext("hostHistory", {
+    kind: "remote_unreachable",
+    message: "Connection interrupted",
+  });
+  await fireEvent.press(
+    screen.getByRole("tab", { name: "15m, History range" })
+  );
+  expect(await secondsBetweenNewestReadings(page)).toBe(1);
+  await screen.findByText(
+    "This host isn't connected, so its history can't be read now."
+  );
+  const retry = await screen.findByRole("button", { name: "Retry" });
+  await fireEvent.press(retry);
+  expect(await screen.findByText("No events in this range")).toBeOnTheScreen();
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+});

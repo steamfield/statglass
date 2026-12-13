@@ -9,7 +9,9 @@ import type {
   PairingPreview,
 } from "@core/generated/types";
 import { isNativeError, type NativeError } from "@core/native-errors";
+import { hostKeys } from "@core/query-keys";
 import type { CommandResult } from "@core/transport";
+import { useQueryClient } from "@tanstack/react-query";
 import { deviceName, modelName } from "expo-device";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePhoneSettingsActions } from "@/data/phone-settings";
@@ -51,6 +53,7 @@ function pairingError(error: unknown): PairingError {
 /** Local state for one offer. Leaving a step abandons its pending reply. */
 export function usePairingFlow() {
   const pairing = usePhonePairing();
+  const cache = useQueryClient();
   const { set: setPhoneSettings } = usePhoneSettingsActions();
   const [step, setStep] = useState<PairingStep>(IDLE);
   const inFlight = useRef<AbortController | null>(null);
@@ -122,11 +125,21 @@ export function usePairingFlow() {
     if (step.kind !== "previewing") return;
     const { method, text, preview } = step;
     const demo = isDemoPairingCode(text);
-    // Rust persists the host once the native call starts, even if the user cancelled
-    // while waiting, so the Mac's units are kept wherever an ok reply lands.
-    const storeMacUnits = (result: CommandResult<PairedHost>) => {
-      if (result.status === "ok" && !demo && result.data.units) {
-        setPhoneSettings({ units: result.data.units });
+    // Rust has persisted the host even if the success screen is dismissed.
+    const reconcilePairing = (result: CommandResult<PairedHost>) => {
+      if (result.status === "ok" && !demo) {
+        const { id, units } = result.data;
+        setPhoneSettings((settings) => {
+          const hidden = settings.removed.includes(id);
+          if (!hidden && !units) return settings;
+          return {
+            ...(units && { units }),
+            ...(hidden && {
+              removed: settings.removed.filter((host) => host !== id),
+            }),
+          };
+        });
+        void cache.invalidateQueries({ queryKey: hostKeys.all });
       }
       return result;
     };
@@ -139,7 +152,7 @@ export function usePairingFlow() {
             })
           : pairing
               .pair(text, deviceName ?? "iPhone", modelName ?? "iPhone", signal)
-              .then(storeMacUnits),
+              .then(reconcilePairing),
       { ...step, kind: "waiting" },
       { method, host: preview.name },
       (paired) => ({ kind: "paired", result: paired, demo })

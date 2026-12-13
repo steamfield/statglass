@@ -434,7 +434,7 @@ test("older ring rows arriving later replace the history head", async () => {
   expectReading(EDGE - 11 * SECOND, 40, 4);
 });
 
-test("a failed history read keeps drawing the live ring with no history notice", async () => {
+test("a failed history read keeps drawing the live ring and explains missing history", async () => {
   setModuleClock();
   const transport = createMockTransport({ autoTick: false, historyRows: 0 });
   const original = transport.hostHistory.bind(transport);
@@ -454,9 +454,10 @@ test("a failed history read keeps drawing the live ring with no history notice",
 
   await readFromNewest();
   expectReading(EDGE, 20, 5);
-  // History failing while the ring covers the window is not this chart's error.
   expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
-  expect(screen.queryByText(/to see history/)).not.toBeOnTheScreen();
+  expect(
+    await screen.findByText("Update StatGlass on Studio to see history")
+  ).toBeOnTheScreen();
   expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen();
   expect(screen.queryByText("No samples in this range")).not.toBeOnTheScreen();
 });

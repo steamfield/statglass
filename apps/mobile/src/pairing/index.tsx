@@ -1,10 +1,7 @@
 import type { PairedHost } from "@core/generated/types";
-import { hostKeys } from "@core/query-keys";
-import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import { ActivityIndicator } from "react-native";
-import { usePhoneSettingsActions } from "@/data/phone-settings";
 import { useSelectNativeCore } from "@/session/selection";
 import { useNativeCore, useNativeCoreStarting } from "@/transport";
 import { Button } from "@/ui/button";
@@ -28,8 +25,6 @@ export function PairScreen() {
   const { core, error } = useNativeCore();
   const starting = useNativeCoreStarting();
   const selectNativeCore = useSelectNativeCore();
-  const cache = useQueryClient();
-  const { set } = usePhoneSettingsActions();
 
   const complete = useCallback(
     (result: PairedHost, demo: boolean) => {
@@ -39,16 +34,10 @@ export function PairScreen() {
       }
       if (core) {
         selectNativeCore();
-        set((settings) =>
-          settings.removed.includes(result.id)
-            ? { removed: settings.removed.filter((host) => host !== result.id) }
-            : settings
-        );
-        void cache.invalidateQueries({ queryKey: hostKeys.all });
+        afterPair(router, result, core, setDestination);
       }
-      if (core) afterPair(router, result, core, setDestination);
     },
-    [cache, core, router, selectNativeCore, set]
+    [core, router, selectNativeCore]
   );
 
   function done() {

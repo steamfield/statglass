@@ -51,7 +51,7 @@ export function IPhoneDemo() {
   const [hosts, setHosts] = useState(DEMO_HOSTS);
   const [modules, setModules] = useState(MODULES);
   const [closed, setClosed] = useState(["Power & battery"]);
-  const [range, setRange] = useState<RangeKey>("5m");
+  const [range, setRange] = useState<RangeKey>("15m");
   const stackRef = useRef<HTMLDivElement>(null);
 
   // A popped screen leaves on its transition; drop it when that ends, or

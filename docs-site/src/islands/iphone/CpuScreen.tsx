@@ -10,9 +10,9 @@ import {
 
 const RANGES = [
   {
-    key: "5m",
-    label: "5m",
-    xTicks: ["−5m", "−4m", "−3m", "−2m", "−1m", "now"],
+    key: "15m",
+    label: "15m",
+    xTicks: ["−15m", "−12m", "−9m", "−6m", "−3m", "now"],
   },
   { key: "1h", label: "1h", xTicks: ["−60m", "−45m", "−30m", "−15m", "now"] },
 ] as const;
@@ -94,8 +94,8 @@ export function CpuScreen({
   const clearTimer = () => clearTimeout(timer.current);
   useEffect(() => clearTimer, []);
   const start = useRef<number | null>(null);
-  const live = range === "5m" ? data.cpu.slice(-LIVE_LENGTH) : data.cpuHour;
-  const step = range === "5m" ? 1 : 10;
+  const live = range === "15m" ? data.cpu.slice(-LIVE_LENGTH) : data.cpuHour;
+  const step = range === "15m" ? 1 : 10;
   const end = Math.floor(data.ticks / step) * step;
   const values = selection?.values ?? live;
   const index = selection?.index ?? values.length - 1;
@@ -186,7 +186,7 @@ export function CpuScreen({
             <StreamArea
               series={[{ key: "total", values, step: 1 }]}
               tEndMs={(selection?.end ?? end) * 1000}
-              intervalMs={range === "5m" ? 1000 : 10_000}
+              intervalMs={range === "15m" ? 1000 : 10_000}
               yMax={100}
               accent="cpu"
               height={150}
@@ -197,7 +197,7 @@ export function CpuScreen({
                 { value: 0, label: "0%" },
               ]}
               xTicks={spec.xTicks}
-              ariaLabel={`CPU total, last ${range === "5m" ? "5 minutes" : "hour"}`}
+              ariaLabel={`CPU total, last ${range === "15m" ? "15 minutes" : "hour"}`}
             />
             <div
               role="slider"

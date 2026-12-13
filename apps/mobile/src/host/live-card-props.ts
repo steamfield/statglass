@@ -26,7 +26,10 @@ export function useCardReading<T>(
 ): T {
   return useHostLive(
     host,
-    (state) => select(stale ? { ...state, held: {}, status: null } : state),
+    (state) =>
+      select(
+        stale || !state.receipt ? { ...state, held: {}, status: null } : state
+      ),
     shallow
   );
 }

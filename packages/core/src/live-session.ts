@@ -46,6 +46,8 @@ export interface LiveSessionState extends HostLive {
   stream: SubscriptionInfo["stream"] | null;
   /** Advances only when the reducer accepts a frame. */
   frameVersion: number;
+  /** Identity of the last accepted live frame, independent of ring backfills. */
+  lastFrameKey: { timeline: number; ts: number } | null;
   /** A replacement can refill history before its first frame arrives. */
   awaitingFrame: boolean;
   /** Number of watchdog replacements since the last frame. */
@@ -65,6 +67,7 @@ export function initialLiveSessionState(host: HostId): LiveSessionState {
     recentMs: null,
     stream: null,
     frameVersion: 0,
+    lastFrameKey: null,
     awaitingFrame: false,
     watchdogAttempt: 0,
     subscribeFailure: null,
@@ -203,17 +206,27 @@ class LiveSession<S extends LiveSessionState> {
 
   private applyMessage(msg: LiveMsg) {
     const state = this.state;
+    // Same-tick corrections update held values without keeping a silent stream alive.
+    const last = state.lastFrameKey;
+    const correction =
+      msg.kind === "frame" &&
+      last?.timeline === msg.timeline &&
+      last.ts === msg.ts_ms;
+    if (correction && (state.stale || state.awaitingFrame)) return;
     const reduced = reduceLive(state, msg);
     if (reduced === state) return;
     if (msg.kind === "frame") {
       this.publish({
         ...reduced,
         frameVersion: state.frameVersion + 1,
+        lastFrameKey: correction
+          ? last
+          : { timeline: msg.timeline, ts: msg.ts_ms },
         awaitingFrame: false,
         watchdogAttempt: 0,
         terminal: null,
       });
-      this.armWatchdog();
+      if (!correction) this.armWatchdog();
       return;
     }
     this.publish(reduced);
