@@ -15,12 +15,13 @@ file operations can ship. [Compare hosts](developer-monitoring/compare.md) and
 
 ## Delivered
 
-All 12 plans below landed on `main` by 2026-12-12.
+All 13 plans below landed on `main` by 2026-12-13.
 The briefs, branch names and setup instructions record the original work. The logs explain changes
 to scope. A merged plan can still have device checks or release steps outstanding.
 
 | Date | Delivered | Commit on main |
 | --- | --- | --- |
+| 2026-12-13 | [iPhone at a glance](deliver-ios-at-a-glance.md) | `213efab8` |
 | 2026-12-12 | [iPhone and Mac chart parity](deliver-ios-parity.md) | `c05c5d71` |
 | 2026-11-27 | [One saved chart window on iPhone](sprint-global-chart-window.md) | `ef412007` |
 | 2026-11-26 | [Settings tabs, search and history meter](settings-tabs.md) | `0d6c4504` |

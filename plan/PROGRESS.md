@@ -4,6 +4,20 @@ This file tracks where StatGlass is against the plan. Task-level checkboxes live
 
 Agents update this file whenever a phase starts or finishes. Each update adds a log entry: what changed, how it was verified, and anything left open. They also tick the matching checkboxes in the version doc.
 
+## iPhone at a glance (2026-12-13)
+
+[Implementation and checks](../plans/deliver-ios-at-a-glance.md) for [the RFC](rfc-ios-at-a-glance.md) landed at `213efab8`.
+Hold and drag machines on Hosts or modules on a dashboard. The picker follows the same machine order.
+The editor controls card visibility and density. Cold launch can reopen the last paired machine after unlock.
+The phone distinguishes live samples from saved history, shows the age of interrupted readings and keeps charts
+usable during range changes. Pairing opens the confirmed machine when it appears in the roster.
+The landing page demonstrates reordering, switching machines and inspecting CPU history.
+
+The iPhone 17e simulator covered both drags, restart, machine selection, chart pinning, light and dark
+appearance and accessibility text sizes. All 943 mobile tests, 252 site tests and 628 browser cases passed
+on full reruns. The docs build produced 39 pages. [Source CI](https://github.com/steamfield/statglass/actions/runs/49075933747) covers the implementation before the delivery notes. The five-person usability study, hardware haptics,
+VoiceOver focus and a real paired Mac session remain open.
+
 ## Module loading and navigation continuity (2026-12-12)
 
 The dashboard remembers each host’s Overview scroll position when returning from a module. Metric cards reserve five process rows. Apps and Events show static placeholders until the first reply. On iPhone the host pager remembers each vertical offset, and module pages keep their range control available while connecting. Summary and chart placeholders follow the module layout while capabilities load. Live processes reserve the top ten rows and event lists show a short preview because the count is unknown. Chart cards use the host card accent, compact range controls have an inset selection, and VoiceOver Escape clears a pinned reading.
@@ -14,7 +28,7 @@ The dashboard remembers each host’s Overview scroll position when returning fr
 clearer freshness and chart states, direct dragging of machines and modules, easier switching, pairing and
 dashboard customization. The Astra review informed the retained update label, chart source
 selection, Power and Battery visibility, status glyphs and accessible reordering. Checked the
-proposal against the Mac design system and phone code. Implementation and user checks remain open.
+proposal against the Mac design system and phone code. The implementation is recorded above. User timing checks remain open.
 
 ## Module entrances and loading (2026-12-12)
 

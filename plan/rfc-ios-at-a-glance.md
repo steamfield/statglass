@@ -1,9 +1,9 @@
 # RFC — StatGlass for iPhone at a glance
 
-Proposed · 2026-12-12 · Product and architecture · iPhone only
+Implemented · 2026-12-12 · Product and architecture · iPhone only
 
 Reviewed by GPT-6.3 Astra using the CE devil’s advocate review. The revisions below incorporate the
-findings. Implementation and usability testing remain open.
+findings. See the [delivery log](../plans/deliver-ios-at-a-glance.md) for implementation and verification. The usability targets in §8 remain unmeasured.
 
 **Make it possible to answer “Which machine needs me, and is that reading current?” in five seconds.** Keep
 the Mac’s visual hierarchy and metric semantics. Make the path from a reading to its history, or from a

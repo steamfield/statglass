@@ -23,7 +23,7 @@ See [CHANGELOG.md](../CHANGELOG.md) for public releases.
 | [rfc-agent-cli.md](rfc-agent-cli.md) | Implemented the read-only `statglass` CLI for local and mirrored hosts (D-126). MCP was deferred. |
 | [rfc-alerts.md](rfc-alerts.md) | Implemented local threshold rules, ntfy and webhook delivery, and host-offline alerts (D-138). Linux rules followed in D-152. |
 | [rfc-ios-app.md](rfc-ios-app.md) | Implemented the read-only iPhone viewer, pairing and host handover. See [chart parity](../plans/deliver-ios-parity.md) and the [App Store handoff](handoff-ios-app-store.md). |
-| [rfc-ios-at-a-glance.md](rfc-ios-at-a-glance.md) | Proposed iPhone UX improvements for scanning and reordering hosts, checking freshness, inspecting charts, switching machines, pairing and editing the dashboard. |
+| [rfc-ios-at-a-glance.md](rfc-ios-at-a-glance.md) | Implemented iPhone controls for scanning and reordering hosts, checking freshness, inspecting charts, switching machines, pairing and editing the dashboard. |
 | [rfc-remote-alerts.md](rfc-remote-alerts.md) | Implemented (D-152): threshold rules on Linux agent hosts, evaluated by the agent and delivered from this Mac as alert events sync in |
 | [io-performance-ux.md](io-performance-ux.md) | Implemented disk response-time history and process attribution. Counter validation passed. A matched whole-app CPU measurement remains open. |
 | [disk-space-report.md](disk-space-report.md) | Implemented the on-demand volume scan, treemap and ranked folders under Utilities. Folder selection and subtree rescans were deferred. |
