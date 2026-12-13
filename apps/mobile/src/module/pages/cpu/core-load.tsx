@@ -139,6 +139,7 @@ export function CoreLoad({
     loading: history.isPending,
     timeline: {
       windowMs,
+      // A single track per core reserves the row without mounting 60 empty cells.
       bucketMs: grid?.bucketMs ?? windowMs,
       endMs: grid?.endMs ?? null,
     },

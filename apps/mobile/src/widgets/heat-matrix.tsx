@@ -50,11 +50,11 @@ export function HeatMatrix({
   sides,
 }: {
   model: HeatMatrixModel;
-  /** The module page supplies its own history status below the time axis. */
-  showNotice?: boolean;
   height: number;
   /** Labelled gaps drawn as one band over every row, as on the desktop. */
   gapBands?: readonly PlacedGapBand[];
+  /** Hide the loading or empty line when the caller owns history status. */
+  showNotice?: boolean;
   /** Fixed label and reading columns; each is a fifth of the width without it. */
   sides?: HeatColumns | undefined;
 }) {

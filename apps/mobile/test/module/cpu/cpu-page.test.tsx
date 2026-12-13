@@ -24,9 +24,11 @@ import {
   waitFor,
   within,
 } from "@testing-library/react-native";
+import * as ReactNative from "react-native";
 
 beforeEach(setModuleClock);
 afterEach(() => {
+  jest.restoreAllMocks();
   jest.useRealTimers();
 });
 
@@ -425,4 +427,36 @@ test("a cached heatmap labels its actual right edge during a refresh", async () 
     await act(() => resume());
     log.mockRestore();
   }
+});
+
+test.each([
+  { fontScale: 1, width: "50%" },
+  { fontScale: 1.5, width: "100%" },
+])(
+  "CPU readings reserve a stable column at font scale $fontScale",
+  async ({ fontScale, width }) => {
+    jest
+      .spyOn(ReactNative.Dimensions, "get")
+      .mockReturnValue({ width: 390, height: 844, scale: 3, fontScale });
+    const transport = createMockTransport({ autoTick: false });
+    await openModule(transport, "cpu");
+    await screen.findByLabelText("Avg");
+    for (const label of ["User", "System", "Idle", "Load avg", "Avg", "Peak"])
+      expect(screen.getByLabelText(label)).toHaveStyle({ width });
+  }
+);
+
+test("per-core history waits in the matrix without a second loading line", async () => {
+  const transport = createMockTransport({ autoTick: false, latencyMs: 500 });
+  await openModule(transport, "cpu");
+  await layoutChart("core-heatmap-layout");
+  const card = within(screen.getByTestId("core-heatmap-layout"));
+  expect(card.getByRole("image", { busy: true })).toBeOnTheScreen();
+  expect(card.queryByText("Loading history…")).not.toBeOnTheScreen();
+  expect(
+    await screen.findByRole("image", {
+      name: /Per-core load.*each column/,
+      busy: false,
+    })
+  ).toBeOnTheScreen();
 });

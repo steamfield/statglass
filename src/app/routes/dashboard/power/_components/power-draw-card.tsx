@@ -101,6 +101,7 @@ export function PowerDrawCard({ windowMs }: { windowMs: number }) {
       <SectionCard accent="power" title={`Power draw, ${span}`} hiddenTitle>
         <div className="flex flex-wrap items-end justify-between gap-x-7 gap-y-3">
           <StatList
+            valueClassName="min-w-[6ch]"
             heroClassName="min-w-[6ch]"
             hero={{ label: "System", value: formatWatts(system) }}
             items={

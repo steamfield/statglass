@@ -90,6 +90,10 @@ export function TotalCard({ windowMs }: { windowMs: number }) {
       >
         <div className="flex flex-wrap items-end justify-between gap-x-7 gap-y-3">
           <StatList
+            valueClassName={(item) =>
+              item.secondary ? "min-w-[13ch]" : "min-w-[6ch]"
+            }
+            heroClassName="min-w-[4ch]"
             hero={{ label: "Total", value: formatPercent(total) }}
             items={items}
           />

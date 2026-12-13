@@ -28,6 +28,7 @@ export function UsageCard({ windowMs }: { windowMs: number }) {
       <SectionCard accent="gpu" title="GPU utilization" hiddenTitle>
         <div className="flex flex-wrap items-end justify-between gap-x-7 gap-y-3">
           <StatList
+            heroClassName="min-w-[4ch]"
             valueClassName="min-w-[7ch]"
             hero={{ label: "Utilization", value: formatPercent(util) }}
             items={[

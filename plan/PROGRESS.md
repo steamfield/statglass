@@ -14,7 +14,7 @@ heatmap draws one empty track per known core while waiting for history.
 At 870 px wide the CPU card grew 53 px on first sample before the fix. The
 Playwright regression checks its height and label positions. All 36 motion and
 chart-window cases passed in Chromium and WebKit. The mobile gate passed with
-883 Jest tests. Compared the mock dashboard, popover and gallery with the
+886 Jest tests. Compared the mock dashboard, popover and gallery with the
 iPhone 17e simulator in light and dark appearances, including larger text.
 Hosts that have yet to report capabilities can still add fields when discovered.
 

@@ -9,12 +9,17 @@ import { FIELD_LABEL } from "./lib/classes";
 export type { StatListItem };
 
 /**
- * Minimum widths reserve space for live numbers before the first sample.
- * A strip can size its headline separately from its smaller figures.
+ * `valueClassName` styles each ordinary value in a grid or strip.
+ * `heroClassName` sizes a strip's headline independently. Live strips
+ * reserve room for each figure even when only a dash is available.
  */
 export type StatListProps = StatListData &
   (
-    | { layout?: "strip"; valueClassName?: string; heroClassName?: string }
+    | {
+        layout?: "strip";
+        valueClassName?: string | ((item: StatListItem) => string);
+        heroClassName?: string;
+      }
     | { layout: "grid"; valueClassName?: string; heroClassName?: never }
   );
 
@@ -52,7 +57,6 @@ export function StatList({
           <dd
             className={cn(
               "figures-display text-hero leading-none tracking-title",
-              "min-w-[4ch]",
               heroClassName
             )}
           >
@@ -75,10 +79,10 @@ export function StatList({
           <dd
             className={cn(
               grid ? "figures text-small" : "figures-display text-figure",
-              // Keep the same wrap points while dashes turn into live figures.
-              hero && (item.secondary ? "min-w-[13ch]" : "min-w-[6ch]"),
               item.muted && "text-muted-foreground",
-              valueClassName
+              typeof valueClassName === "function"
+                ? valueClassName(item)
+                : valueClassName
             )}
           >
             {grid ? (

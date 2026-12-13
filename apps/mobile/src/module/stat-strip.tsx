@@ -22,7 +22,8 @@ function Stat({
       accessible
       accessibilityLabel={label}
       accessibilityValue={{ text: value }}
-      className={stacked ? "w-full" : "w-1/2 pr-2"}
+      className={stacked ? "" : "pr-2"}
+      style={{ width: stacked ? "100%" : "50%" }}
     >
       <Text variant="caption">{label}</Text>
       <Text variant="cardFigure">{value}</Text>
