@@ -2,7 +2,6 @@ import { rangeScopeWords } from "@core/brush";
 import { USAGE_HISTORY_MAX_RANGE_MS } from "@core/generated/types";
 import { DAY_MS } from "@core/time-grid";
 import { useId, useState } from "react";
-import { ChartHistoryStatus } from "~/components/chart-history-status";
 import {
   SegmentedControl,
   type SegmentedOption,
@@ -13,6 +12,7 @@ import { Card } from "~/widgets/card";
 import type { Corner } from "~/widgets/lib/accent";
 import { ProcessList } from "~/widgets/process-list";
 import { type TopAppsMetric, useTopApps } from "../_hooks/use-top-apps";
+import { PendingRows } from "./pending-rows";
 
 export function OverviewAppsCard({
   windowMs,
@@ -88,7 +88,7 @@ function AppsBody({
           : "Couldn't load app activity"}
       </p>
     );
-  if (apps.isPending) return <ChartHistoryStatus loading />;
+  if (apps.isPending) return <PendingRows kind="apps" />;
   if (apps.rows.length === 0)
     return (
       <p role="status" className="text-muted-foreground text-small">

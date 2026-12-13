@@ -12,8 +12,8 @@ import type { StackBarSegment } from "@core/widget-models/stack-bar";
 import { useMemo } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { useConnection, useHostLive } from "@/data/live";
+import { ChartCard } from "@/module/chart-card";
 import type { ModulePageProps } from "@/module/pages/index";
-import { Card } from "@/ui/card";
 import { Text } from "@/ui/text";
 import { RingGauge } from "@/widgets/ring-gauge";
 import { StackBar } from "@/widgets/stack-bar";
@@ -97,7 +97,7 @@ export function Frequency({
   const rows = useMemo(() => (stats ? residencyStats(stats) : null), [stats]);
   const span = spanWords(windowMs, null);
   return (
-    <Card className="gap-2">
+    <ChartCard accent="gpu" className="gap-2">
       <Text variant="cardTitle" accessibilityRole="header">
         Frequency
       </Text>
@@ -117,6 +117,6 @@ export function Frequency({
           )
         )}
       </View>
-    </Card>
+    </ChartCard>
   );
 }

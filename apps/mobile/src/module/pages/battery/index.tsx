@@ -18,6 +18,7 @@ import { useTemperatureEventLabel } from "@/module/event-labels";
 import { EventLabelContext } from "@/module/events-list";
 import { LiveProcessTable } from "@/module/live-process-table";
 import { ModuleFrame } from "@/module/module-frame";
+import { ModulePlaceholder } from "@/module/module-loading";
 import { ModuleNotice } from "@/module/module-notice";
 import type { ModulePageProps } from "@/module/pages/index";
 import { RingCard, RingCards } from "@/module/rings/ring-cards";
@@ -155,6 +156,7 @@ export function BatteryPage({ host, remote }: ModulePageProps) {
   return (
     <EventLabelContext.Provider value={formatEvent}>
       <ModuleFrame
+        eventsLoading={history.isLoading}
         title="Battery"
         subtitle={
           hasSource ? <BatterySubtitle host={host} live={live} /> : null
@@ -177,6 +179,9 @@ export function BatteryPage({ host, remote }: ModulePageProps) {
         ) : (
           <>
             {!live && <ModuleNotice message={connection.label} />}
+            {caps === null && (live || connection.label === "Connecting") && (
+              <ModulePlaceholder module="battery" />
+            )}
             {available && (
               <>
                 <BatteryRings host={host} live={live} />

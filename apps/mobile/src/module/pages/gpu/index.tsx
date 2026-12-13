@@ -13,14 +13,15 @@ import {
   useHostLiveSubscription,
 } from "@/data/live";
 import { type SeriesView, useModuleSeries } from "@/data/module-series";
+import { ChartCard } from "@/module/chart-card";
 import { LiveProcessTable } from "@/module/live-process-table";
 import { ModuleChart } from "@/module/module-chart";
 import { ModuleFrame } from "@/module/module-frame";
+import { ModulePlaceholder } from "@/module/module-loading";
 import { ModuleNotice } from "@/module/module-notice";
 import type { ModulePageProps } from "@/module/pages/index";
 import { SeriesChart } from "@/module/series-chart";
 import { type ModulePage, useModulePage } from "@/module/use-module-page";
-import { Card } from "@/ui/card";
 import { Text } from "@/ui/text";
 import { Frequency } from "./frequency";
 import { GpuStats } from "./stats";
@@ -184,6 +185,7 @@ export function GpuPage({ host, remote }: ModulePageProps) {
     <>
       {connected && <GpuLiveStream host={host} />}
       <ModuleFrame
+        eventsLoading={history.isLoading}
         title="GPU"
         subtitle={record?.info.chip ?? null}
         range={windowMs}
@@ -192,6 +194,9 @@ export function GpuPage({ host, remote }: ModulePageProps) {
         {...(available ? { showDate: windowMs >= DAY_MS } : {})}
       >
         {notice && <ModuleNotice message={notice} />}
+        {connected && !available && unavailable === undefined && (
+          <ModulePlaceholder module="gpu" />
+        )}
         {available && (
           <>
             <GpuStats host={host} remote={remote} stats={data?.stats} />
@@ -200,7 +205,8 @@ export function GpuPage({ host, remote }: ModulePageProps) {
               hostName={record?.display_name}
               layout={(view, historyNotice) => (
                 <>
-                  <Card
+                  <ChartCard
+                    accent="gpu"
                     className="gap-2"
                     testID="history-plot-layout"
                     onLayout={({ nativeEvent }) =>
@@ -218,9 +224,9 @@ export function GpuPage({ host, remote }: ModulePageProps) {
                       label="GPU history"
                     />
                     {historyNotice}
-                  </Card>
+                  </ChartCard>
                   {frequency}
-                  <Card className="gap-2">
+                  <ChartCard accent="gpu" className="gap-2">
                     <Text variant="cardTitle" accessibilityRole="header">
                       Power
                     </Text>
@@ -230,7 +236,7 @@ export function GpuPage({ host, remote }: ModulePageProps) {
                       windowMs={windowMs}
                       chartProps={chartProps}
                     />
-                  </Card>
+                  </ChartCard>
                 </>
               )}
             />

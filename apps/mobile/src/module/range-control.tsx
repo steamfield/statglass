@@ -32,7 +32,11 @@ export function RangeControl({
         segments={[
           { value: FIFTEEN_MINUTES, label: "15m" },
           { value: HOUR_MS, label: "1h" },
-          { value: MORE, label: quickRange ? "More" : windowLabel(value) },
+          {
+            value: MORE,
+            hint: "Opens all history ranges",
+            label: quickRange ? "More" : windowLabel(value),
+          },
         ]}
         value={quickRange ? value : MORE}
         onChange={(next) => (next === MORE ? setOpen(true) : chooseRange(next))}

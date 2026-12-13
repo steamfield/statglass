@@ -5,7 +5,6 @@ import type { Event } from "@core/generated/types";
 import { historyUnavailable } from "@core/history-state";
 import { TriangleAlert } from "lucide-react";
 import { useId } from "react";
-import { ChartHistoryStatus } from "~/components/chart-history-status";
 import { useEventsQuery } from "~/hooks/use-events";
 import { useHistoryHealth } from "~/hooks/use-history-health";
 import { useModuleEnd } from "~/hooks/use-module-end";
@@ -14,6 +13,7 @@ import { useOpenEdge } from "~/hooks/use-range-scope";
 import { useHostClock } from "~/lib/host-clock";
 import { Card } from "~/widgets/card";
 import type { Corner } from "~/widgets/lib/accent";
+import { PendingRows } from "./pending-rows";
 
 export function OverviewEventsCard({
   windowMs,
@@ -71,7 +71,7 @@ export function OverviewEventsCard({
           Couldn't load events
         </p>
       ) : query.isPending ? (
-        <ChartHistoryStatus loading />
+        <PendingRows kind="events" />
       ) : events.length === 0 ? (
         <p role="status" className="text-muted-foreground text-small">
           Nothing detected {scope}

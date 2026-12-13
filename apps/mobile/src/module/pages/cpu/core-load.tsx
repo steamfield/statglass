@@ -23,9 +23,9 @@ import {
   useRefreshOnRangeChange,
 } from "@/data/history";
 import { useConnection, useHostLive } from "@/data/live";
+import { ChartCard } from "@/module/chart-card";
 import { HistoryNotice } from "@/module/history-notice";
 import type { ModulePageProps } from "@/module/pages/index";
-import { Card } from "@/ui/card";
 import { Text } from "@/ui/text";
 import { type HeatColumns, HeatMatrix, scaled } from "@/widgets/heat-matrix";
 
@@ -164,7 +164,8 @@ export function CoreLoad({
     ).map((band) => ({ ...band, showCaption: false }));
   }, [data, grid, model.columns]);
   return (
-    <Card
+    <ChartCard
+      accent="cpu"
       className="gap-2"
       testID="core-heatmap-layout"
       onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
@@ -196,6 +197,6 @@ export function CoreLoad({
           showLoading={!history.isPending}
         />
       )}
-    </Card>
+    </ChartCard>
   );
 }

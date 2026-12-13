@@ -32,6 +32,7 @@ import {
   type SeriesView,
   useModuleSeries,
 } from "@/data/module-series";
+import { ChartCard } from "@/module/chart-card";
 import { LiveProcessTable } from "@/module/live-process-table";
 import { ModuleChart } from "@/module/module-chart";
 import { ModuleFrame } from "@/module/module-frame";
@@ -39,7 +40,6 @@ import { ModuleNotice } from "@/module/module-notice";
 import type { ModulePageProps } from "@/module/pages/index";
 import { SeriesChart } from "@/module/series-chart";
 import { useModulePage } from "@/module/use-module-page";
-import { Card } from "@/ui/card";
 import { Text } from "@/ui/text";
 import { MemoryComposition, SwapStats } from "./live-stats";
 import { type ChartCommon, SwapChart } from "./swap-chart";
@@ -96,6 +96,7 @@ export function MemoryPage({ host, remote }: ModulePageProps) {
   const history = useModuleSeries(host, MEMORY_READ, range, width, connected);
   return (
     <ModuleFrame
+      eventsLoading={history.isLoading}
       title="Memory"
       subtitle={memorySubtitle(record?.info, bytes)}
       range={windowMs}
@@ -190,7 +191,8 @@ function MemoryCharts({
         const series = usedLines(plot, view.grid);
         return (
           <>
-            <Card
+            <ChartCard
+              accent="mem"
               className="gap-2"
               testID="history-plot-layout"
               onLayout={({ nativeEvent }) => onWidth(nativeEvent.layout.width)}
@@ -208,8 +210,8 @@ function MemoryCharts({
                 label={plot.subject}
               />
               {notice}
-            </Card>
-            <Card className="gap-2">
+            </ChartCard>
+            <ChartCard accent="mem" className="gap-2">
               <Text variant="cardTitle" accessibilityRole="header">
                 Swap
               </Text>
@@ -220,7 +222,7 @@ function MemoryCharts({
                 chartProps={chartProps}
                 bytes={bytes}
               />
-            </Card>
+            </ChartCard>
           </>
         );
       }}

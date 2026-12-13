@@ -8,14 +8,17 @@ import { useHostConnection } from "@/data/hosts";
 import { connectionStatusError } from "@/data/live";
 import { ScreenScroll } from "@/ui/screen-scroll";
 import { Text } from "@/ui/text";
-import { ModuleStatusNotice } from "./module-frame";
+import { ModuleStatus } from "./module-frame";
+import { ModulePlaceholder, PendingModule } from "./module-loading";
 import { ModuleNotice } from "./module-notice";
 import { MODULE_PAGES } from "./pages";
 
 function ModuleHost({ host, module }: { host: HostId; module: PopoverCard }) {
   const status = useHostConnection(host, true);
   // A failed refetch keeps the cached status, so the page stays mounted.
-  if (status.isPending || status.isLoadingError) {
+  const remote = status.data?.status;
+  if (status.isPending) return <PendingModule host={host} module={module} />;
+  if (status.isLoadingError) {
     return (
       <ScreenScroll contentContainerClassName="px-4 py-5">
         <Stack.Screen
@@ -25,32 +28,39 @@ function ModuleHost({ host, module }: { host: HostId; module: PopoverCard }) {
           }}
         />
         <ModuleNotice
-          message={
-            status.isError
-              ? connectionStatusError(status.error)
-              : "Loading history…"
-          }
-          error={status.isError}
-          onRetry={status.isError ? () => void status.refetch() : undefined}
+          message={connectionStatusError(status.error)}
+          error
+          onRetry={() => void status.refetch()}
         />
       </ScreenScroll>
     );
   }
   const Page = MODULE_PAGES[module];
+  // Keep the page mounted across reconnects so its measured plot width survives.
+  const connecting =
+    remote?.state === "connecting" &&
+    !remote.failure_kind &&
+    !remote.open_error;
   return (
-    <ModuleStatusNotice.Provider
+    <ModuleStatus.Provider
       value={
-        status.isRefetchError ? (
-          <ModuleNotice
-            error
-            message={connectionStatusError(status.error)}
-            onRetry={() => void status.refetch()}
-          />
-        ) : null
+        status.isRefetchError
+          ? {
+              notice: (
+                <ModuleNotice
+                  error
+                  message={connectionStatusError(status.error)}
+                  onRetry={() => void status.refetch()}
+                />
+              ),
+            }
+          : connecting
+            ? { placeholder: <ModulePlaceholder module={module} /> }
+            : null
       }
     >
-      <Page host={host} remote={status.data?.status} />
-    </ModuleStatusNotice.Provider>
+      <Page host={host} remote={remote} />
+    </ModuleStatus.Provider>
   );
 }
 

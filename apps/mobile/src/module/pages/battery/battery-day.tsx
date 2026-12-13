@@ -21,11 +21,10 @@ import {
   useRefreshOnRangeChange,
 } from "@/data/history";
 import { useHostLive } from "@/data/live";
-
+import { ChartCard } from "@/module/chart-card";
 import { HistoryNotice } from "@/module/history-notice";
 import { ModuleChart } from "@/module/module-chart";
 import type { SeriesView } from "@/module/series-chart";
-import { Card } from "@/ui/card";
 import { ListRow } from "@/ui/list-row";
 import { Text } from "@/ui/text";
 import { StatList } from "@/widgets/stat-list";
@@ -148,7 +147,8 @@ export function BatteryDayCard({
   const { charge, health, cycles, capacityWh, designWh, tempC } = readings;
   const time = batteryTimeField(readings);
   return (
-    <Card
+    <ChartCard
+      accent="battery"
       className="gap-3"
       testID="battery-charge-layout"
       onLayout={({ nativeEvent }) => onWidth(nativeEvent.layout.width)}
@@ -184,7 +184,7 @@ export function BatteryDayCard({
           onPress={onOpenBattery}
         />
       )}
-    </Card>
+    </ChartCard>
   );
 }
 

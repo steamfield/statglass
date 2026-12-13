@@ -3,7 +3,7 @@
  * ring, so a tick re-renders the chart and its notice, not the page around them.
  */
 import { RING_SPAN_MS } from "@core/generated/types";
-import { type ReactNode, useContext, useEffect } from "react";
+import { type ReactNode, useContext, useLayoutEffect } from "react";
 import { useHostLive } from "@/data/live";
 import {
   type ModuleSeries,
@@ -80,10 +80,10 @@ export function SeriesChart({
     liveFlowing
   );
   const eventsTruncated = hasTruncatedEvents(series.data);
-  useEffect(() => {
+  useLayoutEffect(() => {
     reportChartState?.({ showHistoryNote, eventsTruncated });
   }, [reportChartState, showHistoryNote, eventsTruncated]);
-  useEffect(
+  useLayoutEffect(
     () => () => {
       reportChartState?.(null);
     },

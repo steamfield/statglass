@@ -267,3 +267,29 @@ test("fixed-range Overview headers stay aligned at 300 px through live ticks", a
   }
   expect([...observed].sort()).toEqual(["large", "missing", "zero"]);
 });
+
+test("returning from a module restores the Overview position", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1080, height: 580 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/?window=dashboard&route=/dashboard/overview&ticks=0");
+  const main = page.locator("main");
+  const network = main.getByRole("link", { name: /^Network/ });
+  await expect(
+    page.getByRole("list", { name: "Top processes by CPU" })
+  ).toContainText("Xcode");
+  await network.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  const before = await main.evaluate((el) => el.scrollTop);
+  expect(before).toBeGreaterThan(0);
+  await network.click();
+  await expect(
+    main.getByRole("heading", { level: 1, name: "Network" })
+  ).toBeVisible();
+  await page
+    .getByRole("navigation")
+    .getByRole("link", { name: /^Overview/ })
+    .click();
+  await expect(network).toBeVisible();
+  await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBe(before);
+});

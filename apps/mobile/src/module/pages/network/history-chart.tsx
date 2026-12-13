@@ -169,6 +169,7 @@ export function NetworkHistoryChart({
                 label: scrub.isPinned ? "Clear pin" : "Pin reading",
               },
             ]}
+            onAccessibilityEscape={scrub.isPinned ? scrub.clear : undefined}
             onAccessibilityTap={scrub.togglePin}
             onAccessibilityAction={({ nativeEvent }) =>
               scrub.handleAction(nativeEvent.actionName)

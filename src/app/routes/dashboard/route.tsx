@@ -47,15 +47,27 @@ function useNavigateRequests() {
 }
 
 /**
- * The page scrolls inside `<main>`, which outlives route changes, so a new
- * page would otherwise open at the previous page's offset. Reset before paint.
+ * The shared main scroller opens detail pages at the top. On Overview,
+ * restore the last position for this host before paint.
  */
-function useScrollTopOnNavigate(ref: RefObject<HTMLElement | null>) {
+function useDashboardScroll(ref: RefObject<HTMLElement | null>) {
   const { pathname } = useLocation();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: pathname is the trigger, not an input
+  const host = useHostId();
+  const positions = useRef(new Map<string, number>());
   useLayoutEffect(() => {
-    if (ref.current) ref.current.scrollTop = 0;
-  }, [pathname, ref]);
+    const main = ref.current;
+    if (!main) return;
+    if (pathname !== "/dashboard/overview") {
+      main.scrollTop = 0;
+      return;
+    }
+    main.scrollTop = positions.current.get(host) ?? 0;
+    const remember = () => {
+      positions.current.set(host, main.scrollTop);
+    };
+    main.addEventListener("scroll", remember);
+    return () => main.removeEventListener("scroll", remember);
+  }, [pathname, host, ref]);
 }
 
 const localNow = () => Date.now();
@@ -114,7 +126,7 @@ function isLinuxAlertsPage(
 export default function DashboardLayout() {
   useNavigateRequests();
   const mainRef = useRef<HTMLElement>(null);
-  useScrollTopOnNavigate(mainRef);
+  useDashboardScroll(mainRef);
   const sampling = useSampling();
   const hostId = useHostId();
   const selection = useHostSelection();

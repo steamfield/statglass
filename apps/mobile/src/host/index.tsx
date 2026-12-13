@@ -6,8 +6,14 @@ import {
   useLocalSearchParams,
   useRouter,
 } from "expo-router";
-import { type ComponentRef, useEffect, useRef, useState } from "react";
-import { FlatList, type ScrollView, useWindowDimensions } from "react-native";
+import { type ComponentRef, useLayoutEffect, useRef, useState } from "react";
+import {
+  FlatList,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type ScrollView,
+  useWindowDimensions,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PagerHost } from "@/data/demand";
 import { useHosts } from "@/data/hosts-list";
@@ -39,12 +45,17 @@ function HostPager({
   const focused = useIsFocused();
   const list = useRef<FlatList<HostRecord>>(null);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const offsets = useRef(new Map<HostId, number>());
+  function rememberOffset(event: NativeSyntheticEvent<NativeScrollEvent>) {
+    if (!focused || event.target !== event.currentTarget) return;
+    offsets.current.set(host, event.nativeEvent.contentOffset.y);
+  }
   const previousHost = useRef(host);
   const position = useRef({ index, width });
   const [heights, setHeights] = useState<Record<HostId, number>>({});
   const height = heights[host];
   useHostLiveSubscription(host);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (position.current.index !== index || position.current.width !== width) {
       list.current?.scrollToOffset({ offset: index * width, animated: false });
       position.current = { index, width };
@@ -52,7 +63,10 @@ function HostPager({
     if (previousHost.current !== host) {
       previousHost.current = host;
       // A negative offset is clamped to the top of UIKit's automatic inset.
-      scroll.current?.scrollTo({ y: -dimensions.height, animated: false });
+      scroll.current?.scrollTo({
+        y: offsets.current.get(host) ?? -dimensions.height,
+        animated: false,
+      });
     }
   }, [dimensions.height, host, index, width]);
 
@@ -61,6 +75,8 @@ function HostPager({
     <ScreenScroll
       ref={scroll}
       reorderable
+      onScrollEndDrag={rememberOffset}
+      onMomentumScrollEnd={rememberOffset}
       directionalLockEnabled
       contentContainerStyle={{ paddingLeft: left, paddingRight: right }}
     >

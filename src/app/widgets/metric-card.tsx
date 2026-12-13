@@ -105,7 +105,10 @@ export function MetricCard({
               {list.caption}
             </p>
           )}
-          <ProcessList rows={list.rows} ariaLabel={list.ariaLabel} />
+          {/* Five 18px rows and four 4px gaps, even before the first process frame. */}
+          <div className="min-h-[106px]">
+            <ProcessList rows={list.rows} ariaLabel={list.ariaLabel} />
+          </div>
           {list.note && (
             <p className="mt-1.5 font-normal text-label text-muted-foreground">
               {list.note}

@@ -88,6 +88,18 @@ test("a pinned reading keeps its time and values when newer history arrives", as
   expect(screen.getByRole("button", CLEAR_PIN)).toBeOnTheScreen();
 });
 
+test("VoiceOver escape releases a pinned chart", async () => {
+  await openCpuChart();
+  await pinAt(0);
+  expect(chartReading()).toBeDefined();
+  await fireEvent(
+    screen.getByRole("adjustable", { name: "CPU history" }),
+    "accessibilityEscape"
+  );
+  expect(chartReading()).toBeUndefined();
+  expect(screen.queryByRole("button", CLEAR_PIN)).not.toBeOnTheScreen();
+});
+
 test("clearing the pin draws the newer history", async () => {
   const chart = await openCpuChart();
   await pinAt(0);

@@ -316,7 +316,12 @@ test("loading resolves to explicit empty history and events", async () => {
   await openModule(transport, "cpu");
   await layoutChart();
   expect(screen.getByText("Loading history…")).toBeOnTheScreen();
+  expect(screen.getByLabelText("Loading events…")).toHaveProp(
+    "accessibilityState",
+    { busy: true }
+  );
   expect(await screen.findByText("No samples in this range")).toBeOnTheScreen();
+  expect(screen.queryByLabelText("Loading events…")).not.toBeOnTheScreen();
   expect(screen.getByText("No events in this range")).toBeOnTheScreen();
 });
 
@@ -498,6 +503,28 @@ test("a minute refresh keeps plotted samples, event rows, and the pinned reading
   }
 });
 
+test("the range can be changed while the host status is pending", async () => {
+  const transport = createMockTransport({ autoTick: false });
+  const ready =
+    Promise.withResolvers<
+      Awaited<ReturnType<typeof transport.listRemoteHosts>>
+    >();
+  jest.spyOn(transport, "listRemoteHosts").mockReturnValueOnce(ready.promise);
+  await openModule(transport, "cpu");
+  expect(await screen.findByLabelText("Loading CPU…")).toHaveProp(
+    "accessibilityState",
+    { busy: true }
+  );
+  await fireEvent.press(screen.getByRole("tab", { name: "1h, History range" }));
+  await act(async () => ready.resolve([]));
+  await waitFor(() =>
+    expect(screen.queryByLabelText("Loading CPU…")).not.toBeOnTheScreen()
+  );
+  expect(
+    screen.getByRole("tab", { name: "1h, History range", selected: true })
+  ).toBeOnTheScreen();
+});
+
 test("a failed remote status read explains why the module cannot load", async () => {
   const transport = createMockTransport({
     scenarios: ["hosts-dashboard"],
@@ -527,7 +554,10 @@ test("a failed remote status read explains why the module cannot load", async ()
       selected: true,
     })
   ).toBeOnTheScreen();
-  expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
+  await waitFor(() =>
+    expect(screen.queryByRole("alert")).not.toBeOnTheScreen()
+  );
+  expect(await screen.findByText("Connection off")).toBeOnTheScreen();
 });
 
 test("an offline host uses its last-seen host time on the module page", async () => {
@@ -747,7 +777,10 @@ test("full process interest ranks grouped apps, shows the top ten, and stops on 
       expect.any(Number)
     )
   );
-  expect(screen.getByText("Waiting for live processes…")).toBeOnTheScreen();
+  expect(screen.getByLabelText("Waiting for live processes…")).toHaveProp(
+    "accessibilityState",
+    { busy: true }
+  );
   await act(() => jest.advanceTimersByTimeAsync(1000));
   await act(() => transport.tick());
   const expected = [

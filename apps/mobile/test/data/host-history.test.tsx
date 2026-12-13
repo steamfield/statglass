@@ -83,7 +83,7 @@ function modulePage(host = MOCK_HOST_ID, module = "cpu") {
 }
 
 async function layout(width: number) {
-  await fireEvent(screen.getByTestId("history-plot-layout"), "layout", {
+  await fireEvent(await screen.findByTestId("history-plot-layout"), "layout", {
     nativeEvent: { layout: { width } },
   });
 }
@@ -426,12 +426,17 @@ test("keeps the selected range through reconnect and makes no history reads whil
     await screen.findByText(/^(Connecting|Reconnecting)/)
   ).toBeOnTheScreen();
   expect(week()).toBeSelected();
+  expect(screen.getByLabelText("Loading CPU…")).toHaveProp(
+    "accessibilityState",
+    { busy: true }
+  );
   await act(() => jest.advanceTimersByTimeAsync(MINUTE_MS));
   expect(read).toHaveBeenCalledTimes(2);
 
   await act(() => transport.pushRemoteStatus(host, { state: "connected" }));
   await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
   expect(week()).toBeSelected();
+  expect(screen.queryByLabelText("Loading CPU…")).not.toBeOnTheScreen();
   const request = read.mock.calls.at(-1)?.[0];
   expect((request?.to_ms ?? 0) - (request?.from_ms ?? 0)).toBe(7 * DAY_MS);
 });

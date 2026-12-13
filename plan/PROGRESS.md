@@ -4,6 +4,10 @@ This file tracks where StatGlass is against the plan. Task-level checkboxes live
 
 Agents update this file whenever a phase starts or finishes. Each update adds a log entry: what changed, how it was verified, and anything left open. They also tick the matching checkboxes in the version doc.
 
+## Module loading and navigation continuity (2026-12-12)
+
+The dashboard remembers each host’s Overview scroll position when returning from a module. Metric cards reserve five process rows. Apps and Events show static placeholders until the first reply. On iPhone the host pager remembers each vertical offset, and module pages keep their range control available while connecting. Summary and chart placeholders follow the module layout while capabilities load. Live processes reserve the top ten rows and event lists show a short preview because the count is unknown. Chart cards use the host card accent, compact range controls have an inset selection, and VoiceOver Escape clears a pinned reading.
+
 ## Module entrances and loading (2026-12-12)
 
 The desktop and iPhone now use a 280 ms page entrance with 20 ms between items.

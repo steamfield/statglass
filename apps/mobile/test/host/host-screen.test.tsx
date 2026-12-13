@@ -24,6 +24,7 @@ import { useHostLiveSubscription } from "@/data/live";
 import { PHONE_LIVE_SERIES } from "@/data/live-series";
 import { useCompactStream } from "@/data/live-stream";
 import { HostScreen } from "@/host";
+import * as scrollScreen from "@/ui/screen-scroll";
 
 const context = getMockContext({
   _layout: function Layout() {
@@ -68,6 +69,20 @@ test("paging updates the native title and switches the focused subscription and 
   const linux = hosts.find((host) => host.info.os === "linux");
   if (!linux) throw new Error("The demo needs a Linux host");
 
+  const scrollTo = jest.fn();
+  const ScreenScroll = scrollScreen.ScreenScroll;
+  const scrollSpy = jest
+    .spyOn(scrollScreen, "ScreenScroll")
+    .mockImplementation((props) => (
+      <ScreenScroll
+        {...props}
+        ref={(node) => {
+          if (node) jest.spyOn(node, "scrollTo").mockImplementation(scrollTo);
+          if (props.ref && typeof props.ref !== "function")
+            props.ref.current = node;
+        }}
+      />
+    ));
   const subscribe = jest.spyOn(transport, "subscribeLive");
   const view = await renderWithProviders(
     <ExpoRoot
@@ -113,6 +128,10 @@ test("paging updates the native title and switches the focused subscription and 
     { series: PHONE_LIVE_SERIES, backfillMs: 300_000 },
   ]);
 
+  if (!outerScroll) throw new Error("No vertical scroller");
+  await fireEvent(outerScroll, "scrollEndDrag", {
+    nativeEvent: { contentOffset: { x: 0, y: 340 } },
+  });
   await fireEvent(screen.getByLabelText("Hosts pager"), "momentumScrollEnd", {
     nativeEvent: { contentOffset: { x: Dimensions.get("window").width, y: 0 } },
   });
@@ -129,6 +148,8 @@ test("paging updates the native title and switches the focused subscription and 
   expect(screen.getByLabelText("Current route")).toHaveTextContent(
     `/${MOCK_HOST_ID}`
   );
+  expect(scrollTo).toHaveBeenLastCalledWith({ y: 340, animated: false });
+  scrollSpy.mockRestore();
   expect(transport.subscriberCount()).toBe(1);
 });
 

@@ -18,9 +18,9 @@ import {
 } from "@/data/history";
 import { useHostLive } from "@/data/live";
 import { RangeTimeAxis } from "@/module/chart-axes";
+import { ChartCard } from "@/module/chart-card";
 import { HistoryNotice } from "@/module/history-notice";
 import { ModuleNotice } from "@/module/module-notice";
-import { Card } from "@/ui/card";
 import { Text } from "@/ui/text";
 import { type HeatColumns, HeatMatrix, scaled } from "@/widgets/heat-matrix";
 import { StatList } from "@/widgets/stat-list";
@@ -194,7 +194,8 @@ export const ThermalHistory = memo(function ThermalHistory({
   const displayedRange = data?.range ?? range;
   const nowMs = Math.max(range.toMs, displayedRange.toMs);
   return (
-    <Card
+    <ChartCard
+      accent="power"
       className="gap-2"
       testID="thermal-heatmap-layout"
       onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
@@ -234,6 +235,6 @@ export const ThermalHistory = memo(function ThermalHistory({
           }))}
         />
       )}
-    </Card>
+    </ChartCard>
   );
 });

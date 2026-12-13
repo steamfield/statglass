@@ -35,8 +35,11 @@ export const ModuleFrameChartReporter = createContext<
   ((state: ModuleFrameChartState | null) => void) | null
 >(null);
 
-/** Carries a failed status refresh to the frame while keeping its page mounted. */
-export const ModuleStatusNotice = createContext<ReactNode>(null);
+/** Keep failures above the page, and the loading preview below its connection label. */
+export const ModuleStatus = createContext<{
+  notice?: ReactNode;
+  placeholder?: ReactNode;
+} | null>(null);
 
 /**
  * The page's top-level sections, with fragments opened so each card of a
@@ -88,6 +91,7 @@ export function ModuleFrame({
   onRange,
   children,
   events,
+  eventsLoading = false,
   showDate,
 }: {
   title: string;
@@ -97,10 +101,11 @@ export function ModuleFrame({
   onRange(ms: number): void;
   children: ReactNode;
   /** Passing an events reply keeps its rows virtualized in the screen's scroll. */
+  eventsLoading?: boolean;
   events?: readonly Event[] | undefined;
   showDate?: boolean;
 }) {
-  const statusNotice = useContext(ModuleStatusNotice);
+  const status = useContext(ModuleStatus);
   const [chartState, setChartState] = useState<ModuleFrameChartState | null>(
     null
   );
@@ -127,7 +132,7 @@ export function ModuleFrame({
             </Text>
           </Entrance>
         )}
-        {statusNotice && <Section>{statusNotice}</Section>}
+        {status?.notice && <Section>{status.notice}</Section>}
         {showHistoryNote && (
           <Section>
             <ModuleNotice message={HISTORY_RANGE_NOTE} />
@@ -136,6 +141,7 @@ export function ModuleFrame({
         {sections(children).map(({ key, node }) => (
           <Section key={key}>{node}</Section>
         ))}
+        {status?.placeholder && <Section>{status.placeholder}</Section>}
       </View>
     </EntranceProvider>
   );
@@ -153,7 +159,12 @@ export function ModuleFrame({
           {body}
         </ScreenScroll>
       ) : (
-        <EventsList events={events} showDate={showDate} truncated={truncated}>
+        <EventsList
+          loading={eventsLoading}
+          events={events}
+          showDate={showDate}
+          truncated={truncated}
+        >
           {body}
         </EventsList>
       )}

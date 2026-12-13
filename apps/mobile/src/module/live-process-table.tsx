@@ -12,6 +12,7 @@ import { GroupedList, ListSection } from "@/ui/grouped-list";
 import { ListRow } from "@/ui/list-row";
 import { Text } from "@/ui/text";
 import { ModuleNotice } from "./module-notice";
+import { WaitingRows } from "./waiting-rows";
 
 export function LiveProcessTable({
   host,
@@ -57,12 +58,10 @@ export function LiveProcessTable({
             />
           ))}
         </GroupedList>
+      ) : awaitingFrame ? (
+        <WaitingRows kind="processes" />
       ) : (
-        <Text variant="label">
-          {awaitingFrame
-            ? "Waiting for live processes…"
-            : "Processes are not available from this host"}
-        </Text>
+        <Text variant="label">Processes are not available from this host</Text>
       )}
     </ListSection>
   );

@@ -5,6 +5,7 @@ import type { Event } from "@core/generated/types";
 import { createContext, type ReactNode, useContext, useMemo } from "react";
 import { FlatList, View } from "react-native";
 import { Text } from "@/ui/text";
+import { WaitingRows } from "./waiting-rows";
 
 const NO_EVENTS: readonly Event[] = [];
 
@@ -58,10 +59,12 @@ function EventRow({ event, showDate }: { event: Event; showDate: boolean }) {
 /** Show newest events first. With page content, use a single virtualized scroll. */
 export function EventsList({
   events,
+  loading = false,
   showDate,
   truncated = false,
   children,
 }: {
+  loading?: boolean;
   events: readonly Event[] | undefined;
   showDate: boolean;
   /** True when the host's history reply clamped older events out of the list. */
@@ -99,6 +102,7 @@ export function EventsList({
         <View className="gap-5 pb-2">
           {children}
           {heading}
+          {loading && events === undefined && <WaitingRows kind="events" />}
         </View>
       }
     />

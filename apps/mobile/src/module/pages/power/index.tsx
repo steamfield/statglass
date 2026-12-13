@@ -12,17 +12,18 @@ import { MODULE_TITLES, type ModuleRead } from "@/data/history";
 import { useHostLive, useHostLiveSubscription } from "@/data/live";
 import { type ModuleSeries, useModuleSeries } from "@/data/module-series";
 import { useTemperatureUnits } from "@/data/temperature-unit";
+import { ChartCard } from "@/module/chart-card";
 import { useTemperatureEventLabel } from "@/module/event-labels";
 import { EventLabelContext } from "@/module/events-list";
 import { LiveProcessTable } from "@/module/live-process-table";
 import { ModuleChart } from "@/module/module-chart";
 import { ModuleFrame } from "@/module/module-frame";
+import { ModulePlaceholder } from "@/module/module-loading";
 import { ModuleNotice } from "@/module/module-notice";
 import { EmbeddedBatteryDay } from "@/module/pages/battery/battery-day";
 import type { ModulePageProps } from "@/module/pages/index";
 import { SeriesChart, type SeriesView } from "@/module/series-chart";
 import { type ModulePage, useModulePage } from "@/module/use-module-page";
-import { Card } from "@/ui/card";
 import { Text } from "@/ui/text";
 import { BarSwatch } from "@/widgets/stack-bar";
 import { PowerRings } from "./power-rings";
@@ -51,6 +52,7 @@ function powerAvailability(caps: Capabilities | null) {
           "Power & Sensors is not available.")
         : null;
   return {
+    pending: caps === null,
     power,
     sensors,
     message,
@@ -91,12 +93,14 @@ export function PowerPage({ host, remote }: ModulePageProps) {
   const pCluster = hostRecord?.info.cpu_topology.find(
     ({ kind }) => kind !== "efficiency"
   );
-  const showSections = connected && available.message === null;
+  const showSections =
+    connected && !available.pending && available.message === null;
   const notice = powerNotice(connection, connected ? available.message : null);
 
   return (
     <EventLabelContext.Provider value={formatEvent}>
       <ModuleFrame
+        eventsLoading={history.isLoading}
         title={MODULE_TITLES.power}
         subtitle={
           live && available.power && source !== null ? (
@@ -109,6 +113,12 @@ export function PowerPage({ host, remote }: ModulePageProps) {
         showDate={windowMs >= DAY_MS}
       >
         {notice && <ModuleNotice message={notice} />}
+        {connected &&
+          available.pending &&
+          (connection.state === "live" ||
+            connection.label === "Connecting") && (
+            <ModulePlaceholder module="power" />
+          )}
         {showSections && (
           <>
             <PowerRings
@@ -195,7 +205,8 @@ function PowerDraw({
   return (
     <>
       <PowerStats host={host} live={live} stats={data?.stats ?? []} />
-      <Card
+      <ChartCard
+        accent="power"
         className="gap-2"
         testID="history-plot-layout"
         onLayout={({ nativeEvent }) => onWidth(nativeEvent.layout.width)}
@@ -229,7 +240,7 @@ function PowerDraw({
           )}
         />
         <CpuPowerNote host={host} live={live} />
-      </Card>
+      </ChartCard>
     </>
   );
 }

@@ -22,7 +22,7 @@ export function SegmentedControl<V extends string | number>({
   accessibilityLabel,
   compact = false,
 }: {
-  segments: readonly { value: V; label: string }[];
+  segments: readonly { value: V; label: string; hint?: string }[];
   value: V;
   onChange(value: V): void;
   accessibilityLabel: string;
@@ -58,9 +58,13 @@ export function SegmentedControl<V extends string | number>({
         }
       >
         {selectedIndex >= 0 && segmentWidth > 0 && (
-          <SegmentThumb index={selectedIndex} width={segmentWidth} />
+          <SegmentThumb
+            compact={compact}
+            index={selectedIndex}
+            width={segmentWidth}
+          />
         )}
-        {segments.map(({ value: segment, label }, index) => {
+        {segments.map(({ value: segment, label, hint }, index) => {
           const selected = index === selectedIndex;
           return (
             <Pressable
@@ -68,6 +72,7 @@ export function SegmentedControl<V extends string | number>({
               accessibilityRole="tab"
               accessibilityLabel={`${label}, ${accessibilityLabel}`}
               accessibilityState={{ selected }}
+              accessibilityHint={hint}
               className={`min-h-touch min-w-touch flex-1 items-center justify-center active:opacity-70 ${compact ? "px-0.5" : "px-1 py-2"}`}
               onPress={() => onChange(segment)}
             >
@@ -89,10 +94,19 @@ export function SegmentedControl<V extends string | number>({
 
 // Animated.View takes native positioning so the thumb can move in measured points.
 const styles = StyleSheet.create({
+  inset: { top: 2, bottom: 2 },
   thumb: { position: "absolute", start: 0, top: 0, bottom: 0 },
 });
 
-function SegmentThumb({ index, width }: { index: number; width: number }) {
+function SegmentThumb({
+  index,
+  width,
+  compact,
+}: {
+  compact: boolean;
+  index: number;
+  width: number;
+}) {
   const { fast } = useMotion();
   const position = useSharedValue(index);
   const previousIndex = useRef(index);
@@ -115,7 +129,7 @@ function SegmentThumb({ index, width }: { index: number; width: number }) {
     <Animated.View
       testID="segment-thumb"
       pointerEvents="none"
-      style={[styles.thumb, thumbStyle]}
+      style={[styles.thumb, compact && styles.inset, thumbStyle]}
     >
       <View className="flex-1 rounded-[10px] bg-card dark:bg-raised" />
     </Animated.View>

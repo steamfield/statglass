@@ -19,13 +19,13 @@ import {
   type ModuleSeriesOptions,
   useModuleSeries,
 } from "@/data/module-series";
+import { ChartCard } from "@/module/chart-card";
 import { LiveProcessTable } from "@/module/live-process-table";
 import { ModuleFrame } from "@/module/module-frame";
 import { ModuleNotice } from "@/module/module-notice";
 import type { ModulePageProps } from "@/module/pages/index";
 import { SeriesChart } from "@/module/series-chart";
 import { useModulePage } from "@/module/use-module-page";
-import { Card } from "@/ui/card";
 import { NetworkHistoryChart } from "./history-chart";
 import { AddressList, InterfaceList, NetworkStats } from "./live-stats";
 
@@ -84,6 +84,7 @@ export function NetworkPage({ host, remote }: ModulePageProps) {
   const { data, displayedRange, events } = history;
   return (
     <ModuleFrame
+      eventsLoading={history.isLoading}
       title="Network"
       subtitle={subtitle}
       range={windowMs}
@@ -105,7 +106,8 @@ export function NetworkPage({ host, remote }: ModulePageProps) {
             stats={data?.stats}
             spanMs={displayedRange.toMs - displayedRange.fromMs}
           />
-          <Card
+          <ChartCard
+            accent="net"
             className="gap-2"
             testID="history-plot-layout"
             onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
@@ -126,7 +128,7 @@ export function NetworkPage({ host, remote }: ModulePageProps) {
                 />
               )}
             />
-          </Card>
+          </ChartCard>
           <InterfaceList host={host} live={live} rate={rate} />
           <AddressList rows={addresses.rows} />
         </>

@@ -11,6 +11,7 @@ import type { ModuleRead } from "@/data/history";
 import { useHosts } from "@/data/hosts-list";
 import { remoteStatusLine } from "@/data/live";
 import { useModuleSeries } from "@/data/module-series";
+import { ChartCard } from "@/module/chart-card";
 import { LiveProcessTable } from "@/module/live-process-table";
 import { ModuleChart } from "@/module/module-chart";
 import { ModuleFrame } from "@/module/module-frame";
@@ -18,7 +19,6 @@ import { ModuleNotice } from "@/module/module-notice";
 import type { ModulePageProps } from "@/module/pages/index";
 import { SeriesChart, type SeriesView } from "@/module/series-chart";
 import { useModulePage } from "@/module/use-module-page";
-import { Card } from "@/ui/card";
 import { CoreLoad } from "./core-load";
 import { CpuStats } from "./stats";
 
@@ -73,6 +73,7 @@ export function CpuPage({ host, remote }: ModulePageProps) {
   const { data, events } = history;
   return (
     <ModuleFrame
+      eventsLoading={history.isLoading}
       title="CPU"
       subtitle={info ? cpuSubtitle(info) : null}
       range={windowMs}
@@ -84,7 +85,8 @@ export function CpuPage({ host, remote }: ModulePageProps) {
         <>
           {liveIssue && <ModuleNotice message={liveIssue} />}
           <CpuStats host={host} remote={remote} stats={data?.stats} />
-          <Card
+          <ChartCard
+            accent="cpu"
             className="gap-2"
             testID="history-plot-layout"
             onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
@@ -112,7 +114,7 @@ export function CpuPage({ host, remote }: ModulePageProps) {
                 />
               )}
             />
-          </Card>
+          </ChartCard>
           {clusters.length > 0 ? (
             <CoreLoad
               host={host}
