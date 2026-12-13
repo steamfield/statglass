@@ -8,6 +8,14 @@ Agents update this file whenever a phase starts or finishes. Each update adds a 
 
 The dashboard remembers each host’s Overview scroll position when returning from a module. Metric cards reserve five process rows. Apps and Events show static placeholders until the first reply. On iPhone the host pager remembers each vertical offset, and module pages keep their range control available while connecting. Summary and chart placeholders follow the module layout while capabilities load. Live processes reserve the top ten rows and event lists show a short preview because the count is unknown. Chart cards use the host card accent, compact range controls have an inset selection, and VoiceOver Escape clears a pinned reading.
 
+## iPhone UX proposal and review (2026-12-12)
+
+[StatGlass for iPhone at a glance](rfc-ios-at-a-glance.md) proposes a faster host check,
+clearer freshness and chart states, direct dragging of machines and modules, easier switching, pairing and
+dashboard customization. The Astra review informed the retained update label, chart source
+selection, Power and Battery visibility, status glyphs and accessible reordering. Checked the
+proposal against the Mac design system and phone code. Implementation and user checks remain open.
+
 ## Module entrances and loading (2026-12-12)
 
 The desktop and iPhone now use a 280 ms page entrance with 20 ms between items.

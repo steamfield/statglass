@@ -40,6 +40,14 @@ export interface PhoneSettings {
   cardOrder: PopoverCard[] | null;
   /** The rolling window, in milliseconds, every chart follows until changed. */
   chartWindowMs: number;
+  hiddenCards: PopoverCard[];
+  openLastHost: boolean;
+  lastHost: HostId | null;
+  dismissedSwitchHint: boolean;
+  dismissedCardHint: boolean;
+  dismissedHostHint: boolean;
+  dismissedChartHint: boolean;
+  demoHostOrder: HostId[];
   /** Memory and network units shared by a paired Mac; null uses defaults. */
   units: SharedUnits | null;
   appearance: "system" | "light" | "dark";
@@ -61,6 +69,14 @@ export const DEFAULT_PHONE_SETTINGS: PhoneSettings = {
     battery: false,
   },
   cardOrder: null,
+  hiddenCards: [],
+  openLastHost: false,
+  lastHost: null,
+  dismissedSwitchHint: false,
+  dismissedCardHint: false,
+  dismissedHostHint: false,
+  dismissedChartHint: false,
+  demoHostOrder: [],
   chartWindowMs: DEFAULT_CHART_WINDOW_MS,
   units: null,
   appearance: "system",
@@ -140,12 +156,43 @@ function parseStoredUnits(value: unknown): SharedUnits | null {
   return { memory: value.memory, network: value.network };
 }
 
+const cards = Object.keys(DEFAULT_PHONE_SETTINGS.compact) as PopoverCard[];
+
+function knownCards(value: unknown): PopoverCard[] {
+  if (!Array.isArray(value)) return [];
+  return [
+    ...new Set(
+      value.filter(
+        (id): id is PopoverCard =>
+          typeof id === "string" &&
+          Object.hasOwn(DEFAULT_PHONE_SETTINGS.compact, id)
+      )
+    ),
+  ];
+}
+
 function readSettings(text: string): PhoneSettings {
   const parsed: unknown = JSON.parse(text);
   if (!isRecord(parsed)) throw new Error("Expected a settings object");
   const settings = {
     ...DEFAULT_PHONE_SETTINGS,
     ...parsed,
+    hiddenCards: knownCards(parsed.hiddenCards),
+    cardOrder: Array.isArray(parsed.cardOrder)
+      ? [...new Set([...knownCards(parsed.cardOrder), ...cards])]
+      : null,
+    openLastHost: parsed.openLastHost === true,
+    lastHost:
+      typeof parsed.lastHost === "string" && parsed.lastHost.trim()
+        ? parsed.lastHost
+        : null,
+    dismissedSwitchHint: parsed.dismissedSwitchHint === true,
+    dismissedCardHint: parsed.dismissedCardHint === true,
+    dismissedHostHint: parsed.dismissedHostHint === true,
+    dismissedChartHint: parsed.dismissedChartHint === true,
+    demoHostOrder: isStringArray(parsed.demoHostOrder)
+      ? parsed.demoHostOrder
+      : [],
     // Units decode leniently so a newer or corrupt value never resets other settings.
     units: parseStoredUnits(parsed.units),
   };
@@ -160,11 +207,6 @@ function readSettings(text: string): PhoneSettings {
     !Object.keys(DEFAULT_PHONE_SETTINGS.compact).every(
       (card) => typeof settings.compact[card as PopoverCard] === "boolean"
     ) ||
-    (settings.cardOrder !== null &&
-      (!isStringArray(settings.cardOrder) ||
-        !settings.cardOrder.every((card) =>
-          Object.hasOwn(DEFAULT_PHONE_SETTINGS.compact, card)
-        ))) ||
     !isPhoneRange(settings.chartWindowMs) ||
     !["system", "light", "dark"].includes(settings.appearance) ||
     typeof settings.liveOnCellular !== "boolean" ||

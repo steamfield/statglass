@@ -311,3 +311,57 @@ test.each([
     expect(warning).not.toHaveBeenCalled();
   }
 );
+
+function RestoredPreferences() {
+  const {
+    hiddenCards,
+    cardOrder,
+    openLastHost,
+    lastHost,
+    hostOrder,
+    appearance,
+  } = usePhoneSettings((s) => s);
+  return (
+    <Text>
+      {JSON.stringify({
+        hiddenCards,
+        cardOrder,
+        openLastHost,
+        lastHost,
+        hostOrder,
+        appearance,
+      })}
+    </Text>
+  );
+}
+
+test("repairs dashboard and launch preferences independently without losing host order", async () => {
+  const storage = storageFixture(
+    JSON.stringify({
+      hiddenCards: ["gpu", "bogus", "gpu", 4],
+      cardOrder: ["memory", "memory", "x"],
+      openLastHost: "yes",
+      lastHost: [],
+      hostOrder: ["studio"],
+      appearance: "dark",
+    })
+  );
+  await renderWithProviders(
+    <PhoneSettingsProvider storage={storage}>
+      <RestoredPreferences />
+    </PhoneSettingsProvider>,
+    { settings: {} }
+  );
+  expect(
+    await screen.findByText(
+      JSON.stringify({
+        hiddenCards: ["gpu"],
+        cardOrder: ["memory", "cpu", "gpu", "power", "network", "battery"],
+        openLastHost: false,
+        lastHost: null,
+        hostOrder: ["studio"],
+        appearance: "dark",
+      })
+    )
+  ).toBeOnTheScreen();
+});
