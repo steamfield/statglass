@@ -17,6 +17,8 @@ import {
   type HostSeries,
   percentCeiling,
   rateCeiling,
+  rateBuckets,
+  RATE_BUCKET_SECONDS,
 } from "./phone-data";
 import styles from "./phone.module.css";
 
@@ -125,7 +127,7 @@ function CpuCard({
         height={64}
         ceilingLabel={`${yMax}%`}
         xTicks={["−15m", "−8m", "now"]}
-        ariaLabel={`CPU, last minute, now ${Math.round(now)}%`}
+        ariaLabel={`CPU, last 15 minutes, now ${Math.round(now)}%`}
       />
       <div className="flex flex-col gap-1.5">
         <InlineBar
@@ -238,7 +240,7 @@ function GpuCard({
         height={44}
         ceilingLabel="100%"
         xTicks={["−15m", "−8m", "now"]}
-        ariaLabel={`GPU, last minute, now ${Math.round(now)}%`}
+        ariaLabel={`GPU, last 15 minutes, now ${Math.round(now)}%`}
       />
       <dl className="grid grid-cols-3 gap-2">
         {stats.map(([label, value]) => (
@@ -260,13 +262,13 @@ function NetworkCard({
   data: HostSeries;
   tEndMs: number;
 }) {
-  const up = data.up;
-  const down = data.down;
+  const up = rateBuckets(data.up);
+  const down = rateBuckets(data.down);
   return (
     <ModuleCard
       accent="net"
       title="Network"
-      value={`↓ ${formatRate(down.at(-1) ?? 0)}`}
+      value={`↓ ${formatRate(data.down.at(-1) ?? 0)}`}
       {...card}
     >
       <p className={LABEL}>All interfaces</p>
@@ -275,16 +277,16 @@ function NetworkCard({
         down={down}
         upMax={rateCeiling(up)}
         downMax={rateCeiling(down)}
-        intervalMs={1000}
+        intervalMs={RATE_BUCKET_SECONDS * 1000}
         tEndMs={tEndMs}
         accent="net"
         upHeight={22}
         downHeight={34}
-        ariaLabel="Network, last minute: upload above, download below"
+        ariaLabel="Network, last 15 minutes: upload above, download below"
       />
       <div className={`${LABEL} flex justify-between`}>
-        <span>↑ Upload {formatRate(up.at(-1) ?? 0)}</span>
-        <span>↓ Download {formatRate(down.at(-1) ?? 0)}</span>
+        <span>↑ Upload {formatRate(data.up.at(-1) ?? 0)}</span>
+        <span>↓ Download {formatRate(data.down.at(-1) ?? 0)}</span>
       </div>
     </ModuleCard>
   );

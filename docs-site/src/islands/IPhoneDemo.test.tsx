@@ -347,3 +347,28 @@ it("stops edge scrolling at the original bottom even when the dragged card adds 
   expect(view.scrollTop).toBe(26);
   fireEvent.pointerCancel(card, event);
 });
+
+it("describes the full dashboard range and fits both network directions into the phone", () => {
+  render(<IPhoneDemo />);
+  fireEvent.click(
+    within(top()).getByRole("button", { name: /^MacBook Pro, live/ })
+  );
+  const phone = within(top());
+  const chart = phone.getByRole("img", { name: /^Network,/ });
+  expect(
+    Array.from(
+      chart.querySelectorAll("[data-bars] > div"),
+      (row) => row.childElementCount
+    )
+  ).toEqual([60, 60]);
+  expect(chart).toHaveAccessibleName(
+    "Network, last 15 minutes: upload above, download below"
+  );
+  for (const name of ["CPU", "GPU"]) {
+    expect(
+      phone.getByRole("img", {
+        name: new RegExp("^" + name + ", last 15 minutes, now"),
+      })
+    ).toBeVisible();
+  }
+});

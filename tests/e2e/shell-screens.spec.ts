@@ -134,19 +134,21 @@ test("unknown chip hides Power & Sensors and offers the sensor dump", async ({
       )
     )
     .toBe(0);
-  const noticeGap = await page
-    .getByRole("button", { name: "Share sensor dump" })
-    .evaluate((button) => {
-      const notice = button.closest("p")?.parentElement;
-      const previous = notice?.previousElementSibling;
-      if (!notice || !previous)
-        throw new Error("Missing notice or module grid");
-      return (
-        notice.getBoundingClientRect().top -
-        previous.getBoundingClientRect().bottom
-      );
-    });
-  expect(noticeGap).toBe(16);
+  // WebKit can report a fractional transform for a frame after CSS animation ends.
+  const noticeGap = () =>
+    page
+      .getByRole("button", { name: "Share sensor dump" })
+      .evaluate((button) => {
+        const notice = button.closest("p")?.parentElement;
+        const previous = notice?.previousElementSibling;
+        if (!notice || !previous)
+          throw new Error("Missing notice or module grid");
+        return (
+          notice.getBoundingClientRect().top -
+          previous.getBoundingClientRect().bottom
+        );
+      });
+  await expect.poll(noticeGap).toBe(16);
   await page.getByRole("button", { name: "Share sensor dump" }).click();
   await expect(page.getByTestId("sensor-dump-json")).toContainText("model");
   await shot(page, "state-unknown-chip-dump", info.project.name);

@@ -94,6 +94,18 @@ export const DEMO_HOSTS: readonly DemoHost[] = [
 
 /** Samples kept at 1 s: the CPU page's 15-minute window. */
 export const LIVE_LENGTH = 900;
+/** Match the phone width with one mean per 15 seconds of network activity. */
+export const RATE_BUCKET_SECONDS = 15;
+export function rateBuckets(values: readonly number[]) {
+  return Array.from(
+    { length: Math.ceil(values.length / RATE_BUCKET_SECONDS) },
+    (_, i) => {
+      const start = i * RATE_BUCKET_SECONDS;
+      return mean(values.slice(start, start + RATE_BUCKET_SECONDS));
+    }
+  );
+}
+
 /** Samples kept at 10 s: the CPU page's 1-hour window. */
 export const HOUR_LENGTH = 360;
 /** Columns in the per-core heat matrix, 2 minutes each over the hour. */
