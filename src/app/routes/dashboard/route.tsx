@@ -1,6 +1,7 @@
 import type { RemoteHostRecord } from "@core/generated/types";
 import {
   type RefObject,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -12,6 +13,7 @@ import { useRemoteHosts } from "~/hooks/use-remote-hosts";
 import {
   DashboardShellContext,
   type DashboardShellState,
+  OverviewPositions,
 } from "~/lib/dashboard-shell";
 import { HostClockContext } from "~/lib/host-clock";
 import { useHostSelection } from "~/lib/host-selection";
@@ -53,7 +55,7 @@ function useNavigateRequests() {
 function useDashboardScroll(ref: RefObject<HTMLElement | null>) {
   const { pathname } = useLocation();
   const host = useHostId();
-  const positions = useRef(new Map<string, number>());
+  const positions = useContext(OverviewPositions);
   useLayoutEffect(() => {
     const main = ref.current;
     if (!main) return;
@@ -61,13 +63,13 @@ function useDashboardScroll(ref: RefObject<HTMLElement | null>) {
       main.scrollTop = 0;
       return;
     }
-    main.scrollTop = positions.current.get(host) ?? 0;
+    main.scrollTop = positions?.get(host) ?? 0;
     const remember = () => {
-      positions.current.set(host, main.scrollTop);
+      positions?.set(host, main.scrollTop);
     };
     main.addEventListener("scroll", remember);
     return () => main.removeEventListener("scroll", remember);
-  }, [pathname, host, ref]);
+  }, [pathname, host, ref, positions]);
 }
 
 const localNow = () => Date.now();
@@ -205,7 +207,7 @@ export default function DashboardLayout() {
         <main
           ref={mainRef}
           data-stale={stale || undefined}
-          className="relative min-w-0 flex-1 overflow-y-auto px-3 pb-6 sm:px-6"
+          className={`relative min-w-0 flex-1 overflow-y-auto px-3 pb-6 sm:px-6 ${pathname === "/dashboard/overview" ? "[overflow-anchor:none]" : ""}`}
         >
           <DashboardShellContext.Provider value={shell}>
             <div ref={pageRef}>

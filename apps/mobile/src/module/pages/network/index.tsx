@@ -137,7 +137,9 @@ export function NetworkPage({ host, remote }: ModulePageProps) {
           message={remoteStatusLine(remote)?.label ?? "Reconnecting"}
         />
       )}
-      <LiveProcessTable host={host} sort="net_total" view={PROCESS_VIEW} />
+      {connected && (
+        <LiveProcessTable host={host} sort="net_total" view={PROCESS_VIEW} />
+      )}
     </ModuleFrame>
   );
 }

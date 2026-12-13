@@ -426,6 +426,7 @@ test("keeps the selected range through reconnect and makes no history reads whil
     await screen.findByText(/^(Connecting|Reconnecting)/)
   ).toBeOnTheScreen();
   expect(week()).toBeSelected();
+  expect(screen.queryByText("Live processes")).not.toBeOnTheScreen();
   expect(screen.getByLabelText("Loading CPU…")).toHaveProp(
     "accessibilityState",
     { busy: true }

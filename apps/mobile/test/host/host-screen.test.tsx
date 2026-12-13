@@ -149,6 +149,15 @@ test("paging updates the native title and switches the focused subscription and 
     `/${MOCK_HOST_ID}`
   );
   expect(scrollTo).toHaveBeenLastCalledWith({ y: 340, animated: false });
+  await fireEvent(outerScroll, "scrollToTop", {
+    nativeEvent: { contentOffset: { x: 0, y: -97 } },
+  });
+  for (const x of [Dimensions.get("window").width, 0]) {
+    await fireEvent(screen.getByLabelText("Hosts pager"), "momentumScrollEnd", {
+      nativeEvent: { contentOffset: { x, y: 0 } },
+    });
+  }
+  expect(scrollTo).toHaveBeenLastCalledWith({ y: -97, animated: false });
   scrollSpy.mockRestore();
   expect(transport.subscriberCount()).toBe(1);
 });

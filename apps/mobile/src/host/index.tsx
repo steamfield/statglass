@@ -75,6 +75,7 @@ function HostPager({
     <ScreenScroll
       ref={scroll}
       reorderable
+      onScrollToTop={rememberOffset}
       onScrollEndDrag={rememberOffset}
       onMomentumScrollEnd={rememberOffset}
       directionalLockEnabled

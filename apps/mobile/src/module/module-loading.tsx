@@ -31,7 +31,7 @@ export function ModulePlaceholder({ module }: { module: PopoverCard }) {
       accessibilityState={{ busy: true }}
       className="gap-5"
     >
-      {module === "power" || module === "battery" ? (
+      {(module === "power" || module === "battery") && (
         <RingCards>
           {(module === "battery" ? [1, 2, 3] : [1, 2, 3, 4]).map((slot) => (
             <ChartCard
@@ -45,7 +45,8 @@ export function ModulePlaceholder({ module }: { module: PopoverCard }) {
             </ChartCard>
           ))}
         </RingCards>
-      ) : (
+      )}
+      {module !== "battery" && (
         <View className="gap-2">
           <View className="h-3 w-20 rounded bg-track" />
           <View className="h-8 w-28 rounded bg-track" />
@@ -64,8 +65,24 @@ export function ModulePlaceholder({ module }: { module: PopoverCard }) {
           </View>
         </View>
       )}
-      <ChartCard accent={accent} className="gap-2">
+      <ChartCard
+        accent={accent}
+        className={module === "battery" ? "gap-3" : "gap-2"}
+      >
         <View className="h-4 w-24 rounded bg-track" />
+        {module === "battery" && (
+          <View className="flex-row flex-wrap gap-y-3">
+            {[1, 2, 3, 4, 5, 6].map((slot) => (
+              <View
+                key={slot}
+                className={stacked ? "w-full gap-2" : "w-1/3 gap-2"}
+              >
+                <View className="h-3 w-16 rounded bg-track" />
+                <View className="h-4 w-12 rounded bg-track" />
+              </View>
+            ))}
+          </View>
+        )}
         <View style={{ height }} className="justify-between py-3">
           {[0, 1, 2, 3].map((line) => (
             <View key={line} className="border-border border-t" />

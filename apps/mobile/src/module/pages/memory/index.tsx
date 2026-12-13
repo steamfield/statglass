@@ -134,7 +134,9 @@ export function MemoryPage({ host, remote }: ModulePageProps) {
           message={remoteStatusLine(remote)?.label ?? "Reconnecting"}
         />
       )}
-      <LiveProcessTable host={host} sort="memory" view={FULL_TABLE} />
+      {connected && (
+        <LiveProcessTable host={host} sort="memory" view={FULL_TABLE} />
+      )}
     </ModuleFrame>
   );
 }

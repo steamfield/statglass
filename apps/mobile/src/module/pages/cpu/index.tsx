@@ -138,7 +138,9 @@ export function CpuPage({ host, remote }: ModulePageProps) {
           message={remoteStatusLine(remote)?.label ?? "Reconnecting"}
         />
       )}
-      <LiveProcessTable host={host} sort="cpu" view={FULL_TABLE} />
+      {connected && (
+        <LiveProcessTable host={host} sort="cpu" view={FULL_TABLE} />
+      )}
     </ModuleFrame>
   );
 }

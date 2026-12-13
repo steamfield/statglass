@@ -17,6 +17,7 @@ import {
   useRemoteHosts,
   useRemoteHostsChanged,
 } from "~/hooks/use-remote-hosts";
+import { OverviewPositions } from "~/lib/dashboard-shell";
 import { HostClockContext } from "~/lib/host-clock";
 import { HostSelectionContext } from "~/lib/host-selection";
 import { useWindowAppearanceFlags } from "~/lib/queries/appearance";
@@ -193,13 +194,16 @@ export function App({
   router: AppRouterOptions;
   initialHost?: string | null;
 }) {
+  const [positions] = useState(() => new Map<string, number>());
   const [router] = useState(() => createAppRouter(routerOptions));
   return (
     <TransportProvider transport={transport}>
       <QueryProvider>
         <SettingsProvider>
           <TooltipProvider>
-            <LocalHost router={router} initialHost={initialHost ?? null} />
+            <OverviewPositions.Provider value={positions}>
+              <LocalHost router={router} initialHost={initialHost ?? null} />
+            </OverviewPositions.Provider>
             <Toaster />
           </TooltipProvider>
         </SettingsProvider>

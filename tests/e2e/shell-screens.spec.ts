@@ -293,3 +293,27 @@ test("returning from a module restores the Overview position", async ({
   await expect(network).toBeVisible();
   await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBe(before);
 });
+
+test("Overview remembers the vertical position across machine changes", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1080, height: 580 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/?route=/dashboard/overview&scenario=hosts-many&ticks=0");
+  const trigger = page.getByRole("combobox", { name: "Selected machine" });
+  const main = page.locator("main");
+  await expect(
+    page.getByRole("list", { name: "Top processes by CPU" })
+  ).toContainText("Xcode");
+  await main.evaluate((el) => {
+    el.scrollTop = 640;
+  });
+  await trigger.click();
+  await page.getByRole("option", { name: "worker-8", exact: true }).click();
+  await expect(trigger).toContainText("worker-8");
+  expect(await main.evaluate((el) => el.scrollTop)).toBe(0);
+  await trigger.click();
+  await page.getByRole("option", { name: "This Mac", exact: true }).click();
+  await expect(trigger).toContainText("This Mac");
+  await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBe(640);
+});

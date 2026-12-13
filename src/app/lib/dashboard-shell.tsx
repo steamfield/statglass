@@ -1,6 +1,11 @@
 import { createContext, type ReactNode, useContext } from "react";
 import { cn } from "~/lib/utils";
 
+/** Window-owned so changing the keyed host store does not discard scroll positions. */
+export const OverviewPositions = createContext<Map<string, number> | null>(
+  null
+);
+
 export interface DashboardShellState {
   /** Banners rendered immediately below the sticky PageHeader (never dimmed). */
   readonly banners: ReactNode;
