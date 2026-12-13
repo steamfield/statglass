@@ -27,9 +27,9 @@
   perspective-origin: 50% 40%;
 }
 
-@media (min-width: 640px) {
+@media (min-width: 365px) {
   .stage {
-    --scale: 0.74;
+    --scale: 0.79;
   }
 }
 
@@ -288,4 +288,31 @@
 
 .press:active {
   transform: scale(0.98);
+}
+
+.movable {
+  position: relative;
+  -webkit-touch-callout: none;
+  scroll-margin-top: 110px;
+}
+
+.movable[data-lifted] {
+  z-index: 15;
+  cursor: grabbing;
+  border-radius: var(--radius-card);
+  outline: 2px solid var(--color-ring);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+}
+
+.movable[data-lifted] .press {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll * {
+    transition: none;
+  }
+  .press:active {
+    transform: none;
+  }
 }

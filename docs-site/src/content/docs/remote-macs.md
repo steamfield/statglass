@@ -8,6 +8,8 @@ featured: true
 
 Open Hosts → Add Mac in a packaged StatGlass build. Both Macs need Apple Silicon and macOS 26 or newer. StatGlass connects over SSH using the account signed in to the other Mac's desktop.
 
+To check the same machines from your phone, see [StatGlass for iPhone](/docs/iphone#hosts-from-your-mac). The phone connects to each host directly over SSH.
+
 ## Set up access
 
 1. On the other Mac, enable System Settings → General → Sharing → Remote Login and allow that account.

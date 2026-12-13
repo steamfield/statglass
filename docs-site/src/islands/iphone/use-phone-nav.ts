@@ -43,5 +43,13 @@ export function usePhoneNav() {
     setLeaving((l) => (l?.key === key ? null : l));
   }, []);
 
-  return { stack, leaving, push, pop, settle };
+  const switchHost = (host: string) =>
+    setStack((entries) =>
+      entries.map((entry) =>
+        entry.route.screen === "host"
+          ? { ...entry, route: { screen: "host", host } }
+          : entry
+      )
+    );
+  return { stack, leaving, push, pop, settle, switchHost };
 }
