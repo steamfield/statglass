@@ -337,6 +337,8 @@ function CurrentRates({ device }: { device: string | null }) {
   const values = useHeld([read, write]);
   return (
     <StatList
+      heroClassName="min-w-[8ch]"
+      valueClassName="min-w-[9ch]"
       hero={{ label: "Read/s now", value: formatRate(values[read] ?? null) }}
       items={[
         { label: "Write/s now", value: formatRate(values[write] ?? null) },

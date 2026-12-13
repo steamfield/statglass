@@ -4,6 +4,20 @@ This file tracks where StatGlass is against the plan. Task-level checkboxes live
 
 Agents update this file whenever a phase starts or finishes. Each update adds a log entry: what changed, how it was verified, and anything left open. They also tick the matching checkboxes in the version doc.
 
+## Module entrances and loading (2026-12-12)
+
+The desktop and iPhone now use a 280 ms page entrance with 20 ms between items.
+Desktop module strips reserve space for live figures. The iPhone uses rounded
+tabular figures in two columns, stacking at larger Dynamic Type sizes. Its CPU
+heatmap draws one empty track per known core while waiting for history.
+
+At 870 px wide the CPU card grew 53 px on first sample before the fix. The
+Playwright regression checks its height and label positions. All 36 motion and
+chart-window cases passed in Chromium and WebKit. The mobile gate passed with
+883 Jest tests. Compared the mock dashboard, popover and gallery with the
+iPhone 17e simulator in light and dark appearances, including larger text.
+Hosts that have yet to report capabilities can still add fields when discovered.
+
 ## Ports and Disk space on This Mac (2026-12-12)
 
 [Developer utilities](../plans/deliver-developer-utilities.md) reached source revision

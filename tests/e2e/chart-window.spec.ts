@@ -206,3 +206,26 @@ test("a retained range shows a loading frame and quiet history status until the 
   await expect(card.locator("path[data-line]").first()).toBeVisible();
   await expect(status).toHaveCount(0);
 });
+
+test("CPU figures fill their slots without moving the chart or range totals", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 870, height: 800 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/?route=/dashboard/cpu&ticks=0&latency=800");
+  const card = page.getByRole("region", { name: "CPU total" });
+  const geometry = () =>
+    card.evaluate((element) => ({
+      height: element.clientHeight,
+      fields: Array.from(element.querySelectorAll("dt"), (field) => {
+        const { x, y } = field.getBoundingClientRect();
+        return [field.textContent, x, y];
+      }),
+    }));
+  await expect(card.locator("dd").first()).toHaveText("—");
+  const pending = await geometry();
+  await expect(card.locator("dd").first()).toHaveText(/\d+%/);
+  await chartsReady(page);
+  await expect(card.locator("dd").last()).toHaveText(/\d+%/);
+  expect(await geometry()).toEqual(pending);
+});

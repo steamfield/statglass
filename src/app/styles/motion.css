@@ -13,9 +13,9 @@
  *                              menus, the sidebar indicator
  *   --motion-entry      300ms  card hover glow, dialogs
  *   --motion-enter      280ms  one-shot entrance (lift) when a surface appears
- *   --motion-page       400ms  a dashboard page's cards settling in on open
- *                              (`usePageEntrance`; opacity is done by 300ms)
- *   --motion-stagger     40ms  delay step between entering items, index capped
+ *   --motion-page       280ms  a dashboard page's cards settling in on open
+ *                              (`usePageEntrance`; opacity is done by 210ms)
+ *   --motion-stagger     20ms  delay step between entering items, index capped
  *   --motion-crossfade  150ms  keyed state swap, threshold colour change
  *   --motion-scan       900ms  one pass of the chart loading mark along the baseline
  *   --motion-flash     1400ms  a Settings row a link brought into view fading out
@@ -61,8 +61,8 @@
     --motion-fast: 150ms;
     --motion-entry: 300ms;
     --motion-enter: 280ms;
-    --motion-page: 400ms;
-    --motion-stagger: 40ms;
+    --motion-page: 280ms;
+    --motion-stagger: 20ms;
     --motion-crossfade: 150ms;
     --motion-scan: 900ms;
     --motion-flash: 1400ms;

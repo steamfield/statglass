@@ -28,8 +28,8 @@ is visible, everything else runs once per interaction.
 | `--motion-fast` | 150ms | Hover/press feedback, toggles, segmented thumb, menus, sidebar pill | off |
 | `--motion-entry` | 300ms | Hover glow, dialogs | off |
 | `--motion-enter` | 280ms | One-shot entrance (lift), chart reveal | off |
-| `--motion-page` | 400ms | A dashboard page's header and cards entering (`usePageEntrance`); opacity done at 75% | off |
-| `--motion-stagger` | 40ms | Delay step between entering items, index capped at 8 | off |
+| `--motion-page` | 280ms | A dashboard page's header and cards entering (`usePageEntrance`); opacity done at 75% | off |
+| `--motion-stagger` | 20ms | Delay step between entering items, index capped at 8 | off |
 | `--motion-crossfade` | 150ms | Keyed state swap | off |
 | `--motion-scan` | 900ms | One pass of the chart loading mark (`ChartLoading`) | off |
 | `--ease-out` | `cubic-bezier(0.16,1,0.3,1)` | Everything except per-tick tweens | |

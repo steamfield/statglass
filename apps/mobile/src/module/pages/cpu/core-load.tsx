@@ -136,9 +136,10 @@ export function CoreLoad({
       current: live ? (current[id] ?? null) : null,
       values: grid?.values[key] ?? [],
     })),
+    loading: history.isPending,
     timeline: {
       windowMs,
-      bucketMs: grid?.bucketMs ?? windowMs / HEATMAP_COLUMNS,
+      bucketMs: grid?.bucketMs ?? windowMs,
       endMs: grid?.endMs ?? null,
     },
     domain: [0, 100],
@@ -170,29 +171,29 @@ export function CoreLoad({
       <Text variant="cardTitle" accessibilityRole="header">
         {title}
       </Text>
-      {laidOut && (
+      {(history.isPending || grid) && (
         <>
-          {grid && data && (
-            <>
-              <HeatMatrix
-                model={model}
-                height={0}
-                gapBands={bands}
-                sides={SIDES}
-              />
-              <HeatmapTimeScale
-                windowMs={windowMs}
-                endMs={data.range.toMs}
-                nowMs={range.toMs}
-              />
-            </>
-          )}
-          <HistoryNotice
-            query={history}
-            hostName={hostName}
-            hasSamples={covered > 0}
+          <HeatMatrix
+            model={model}
+            height={0}
+            gapBands={bands}
+            sides={SIDES}
+            showNotice={false}
+          />
+          <HeatmapTimeScale
+            windowMs={windowMs}
+            endMs={data?.range.toMs ?? range.toMs}
+            nowMs={range.toMs}
           />
         </>
+      )}
+      {laidOut && (
+        <HistoryNotice
+          query={history}
+          hostName={hostName}
+          hasSamples={covered > 0}
+          showLoading={!history.isPending}
+        />
       )}
     </Card>
   );

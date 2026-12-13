@@ -87,16 +87,21 @@ test("Mac CPU shows its live and range figures, two ramp series, and performance
     )
   ).toBeOnTheScreen();
   assertCpuStats(held, false);
+  const ids = [
+    ...Array.from({ length: 10 }, (_, i) => `P${i}`),
+    ...Array.from({ length: 4 }, (_, i) => `E${i}`),
+  ];
+  const pending = screen.getByRole("image", {
+    name: "Per-core load, last 15 minutes",
+    busy: true,
+  });
+  for (const id of ids) expect(within(pending).getByText(id)).toBeOnTheScreen();
 
   await layoutChart();
   await layoutChart("core-heatmap-layout");
   const matrix = await screen.findByRole("image", {
     name: /Per-core load.*10 performance cores, 4 efficiency cores.*each column/,
   });
-  const ids = [
-    ...Array.from({ length: 10 }, (_, i) => `P${i}`),
-    ...Array.from({ length: 4 }, (_, i) => `E${i}`),
-  ];
   const labels = within(matrix).getAllByText(/^[PE]\d+$/);
   expect(labels).toHaveLength(ids.length);
   for (const [i, id] of ids.entries()) expect(labels[i]).toHaveTextContent(id);

@@ -335,7 +335,9 @@ test("the ceiling sits outside the plot and VoiceOver double-tap pins and clears
   const plot = await screen.findByRole("adjustable", { name: "CPU history" });
   await layoutChart("history-chart-plot");
   for (const tick of ["100%", "50%", "0%", "now"])
-    expect(screen.getByText(tick)).toBeOnTheScreen();
+    expect(
+      within(screen.getByTestId("history-plot-layout")).getByText(tick)
+    ).toBeOnTheScreen();
   await waitFor(() =>
     expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen()
   );
@@ -455,7 +457,9 @@ test("a minute refresh keeps plotted samples, event rows, and the pinned reading
         text: `${formatClockSeconds(request.from_ms)}, 1 min avg, Total: 30%, System: No samples`,
       };
       await layoutChart("history-chart-plot");
-      expect(screen.getByText("now")).toBeOnTheScreen();
+      expect(
+        within(screen.getByTestId("history-plot-layout")).getByText("now")
+      ).toBeOnTheScreen();
       const pin = createGestureController("history-pin");
       await act(() => {
         pin.begin({ x: 0 });
@@ -468,7 +472,9 @@ test("a minute refresh keeps plotted samples, event rows, and the pinned reading
       await act(() => jest.advanceTimersByTimeAsync(MINUTE_MS));
       expect(history.charts()).toHaveLength(2);
       // The pin freezes the frame, axis included.
-      expect(screen.getByText("now")).toBeOnTheScreen();
+      expect(
+        within(screen.getByTestId("history-plot-layout")).getByText("now")
+      ).toBeOnTheScreen();
       expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen();
       expect(screen.getAllByText(eventLabel(record))).toHaveLength(2);
       expect(

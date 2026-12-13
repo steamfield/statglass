@@ -1,7 +1,7 @@
 import { MISSING } from "@core/format";
 import type { SeriesHistoryStats } from "@core/generated/types";
 import { seriesKeyString } from "@core/series-key";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { Text } from "@/ui/text";
 
 export interface StatItem {
@@ -12,16 +12,20 @@ export interface StatItem {
   formatAvg?: (value: number) => string;
 }
 
-function Stat({ label, value }: Pick<StatItem, "label" | "value">) {
+function Stat({
+  label,
+  value,
+  stacked,
+}: Pick<StatItem, "label" | "value"> & { stacked: boolean }) {
   return (
     <View
       accessible
       accessibilityLabel={label}
       accessibilityValue={{ text: value }}
-      className="shrink"
+      className={stacked ? "w-full" : "w-1/2 pr-2"}
     >
-      <Text variant="label">{label}</Text>
-      <Text variant="value">{value}</Text>
+      <Text variant="caption">{label}</Text>
+      <Text variant="cardFigure">{value}</Text>
     </View>
   );
 }
@@ -35,6 +39,7 @@ export function StatStrip({
   items: readonly StatItem[];
   stats: readonly SeriesHistoryStats[];
 }) {
+  const stacked = useWindowDimensions().fontScale >= 1.5;
   const summary =
     lead.seriesKey === undefined
       ? undefined
@@ -46,16 +51,17 @@ export function StatStrip({
         accessibilityLabel={lead.label}
         accessibilityValue={{ text: lead.value }}
       >
-        <Text variant="label">{lead.label}</Text>
+        <Text variant="caption">{lead.label}</Text>
         <Text variant="heroFigure">{lead.value}</Text>
       </View>
-      <View className="flex-row flex-wrap gap-x-5 gap-y-2">
+      <View className="flex-row flex-wrap gap-y-3">
         {items.map((item) => (
-          <Stat key={item.label} {...item} />
+          <Stat stacked={stacked} key={item.label} {...item} />
         ))}
         {lead.format && (
           <>
             <Stat
+              stacked={stacked}
               label="Avg"
               value={
                 summary?.avg == null
@@ -64,6 +70,7 @@ export function StatStrip({
               }
             />
             <Stat
+              stacked={stacked}
               label="Peak"
               value={
                 summary?.peak == null ? MISSING : lead.format(summary.peak)

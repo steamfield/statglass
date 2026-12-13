@@ -84,6 +84,8 @@ export default function NetworkRoute() {
             >
               <div className="flex flex-wrap items-end justify-between gap-x-7 gap-y-3">
                 <StatList
+                  heroClassName="min-w-[8ch]"
+                  valueClassName="min-w-[9ch]"
                   hero={{ label: "↓ Download", value: rate(net.rx) }}
                   items={[
                     { label: "↑ Upload", value: rate(net.tx) },

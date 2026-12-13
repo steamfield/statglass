@@ -9,14 +9,13 @@ import { FIELD_LABEL } from "./lib/classes";
 export type { StatListItem };
 
 /**
- * The shared data contract plus `valueClassName`: extra classes on each
- * grid value cell, such as a min width so a grid that sizes to its content
- * doesn't reflow when 9% becomes 10%. Strips take none.
+ * Minimum widths reserve space for live numbers before the first sample.
+ * A strip can size its headline separately from its smaller figures.
  */
 export type StatListProps = StatListData &
   (
-    | { layout?: "strip"; valueClassName?: never }
-    | { layout: "grid"; valueClassName?: string }
+    | { layout?: "strip"; valueClassName?: string; heroClassName?: string }
+    | { layout: "grid"; valueClassName?: string; heroClassName?: never }
   );
 
 /** Labelled figures: a field label over each value. */
@@ -26,6 +25,7 @@ export function StatList({
   hero,
   accent,
   valueClassName,
+  heroClassName,
 }: StatListProps) {
   const grid = layout === "grid";
   const style: CSSProperties = {
@@ -49,7 +49,13 @@ export function StatList({
       {hero && (
         <div className="flex flex-col gap-0.5">
           <dt className={FIELD_LABEL}>{hero.label}</dt>
-          <dd className="figures-display text-hero leading-none tracking-title">
+          <dd
+            className={cn(
+              "figures-display text-hero leading-none tracking-title",
+              "min-w-[4ch]",
+              heroClassName
+            )}
+          >
             <NumberTicker text={hero.value} unit={hero.unit} />
             {hero.unit && (
               <span className="text-figure text-muted-foreground">
@@ -69,6 +75,8 @@ export function StatList({
           <dd
             className={cn(
               grid ? "figures text-small" : "figures-display text-figure",
+              // Keep the same wrap points while dashes turn into live figures.
+              hero && (item.secondary ? "min-w-[13ch]" : "min-w-[6ch]"),
               item.muted && "text-muted-foreground",
               valueClassName
             )}

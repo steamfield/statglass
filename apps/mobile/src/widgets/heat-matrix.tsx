@@ -46,9 +46,12 @@ export function HeatMatrix({
   model,
   height,
   gapBands = [],
+  showNotice = true,
   sides,
 }: {
   model: HeatMatrixModel;
+  /** The module page supplies its own history status below the time axis. */
+  showNotice?: boolean;
   height: number;
   /** Labelled gaps drawn as one band over every row, as on the desktop. */
   gapBands?: readonly PlacedGapBand[];
@@ -189,7 +192,7 @@ export function HeatMatrix({
             </View>
           ))}
         </View>
-        {notice && <Text variant="caption">{notice}</Text>}
+        {showNotice && notice && <Text variant="caption">{notice}</Text>}
       </View>
       {!loading && gapBands.length > 0 && (
         <HeatGapOverlay
