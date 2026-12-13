@@ -9,6 +9,7 @@ import {
   StreamArea,
 } from "@statglass/widgets";
 import { type ReactNode, useId, useState } from "react";
+import { MovableList } from "./MovableList";
 import { Chevron, Screen } from "./chrome";
 import {
   type DemoHost,
@@ -57,7 +58,7 @@ function ModuleCard({
       labelledBy={id}
       className={`${onOpen ? styles.press : ""} relative flex flex-col gap-2.5 p-3`}
     >
-      <div className="flex items-center gap-2">
+      <div className="flex min-h-8 items-center gap-1 pr-11">
         <span
           className="size-2.5 rounded-mark"
           style={{ background: `var(--color-${accent})` }}
@@ -77,7 +78,7 @@ function ModuleCard({
             {title}
           </h4>
         )}
-        <span className="figures-display text-[17px] leading-[22px]">
+        <span className="figures-display text-right text-[16px] leading-[22px]">
           {value}
           {unit && (
             <span className="text-[13px] text-muted-foreground">{unit}</span>
@@ -88,7 +89,7 @@ function ModuleCard({
           aria-expanded={open}
           aria-label={`${open ? "Collapse" : "Expand"} ${title}`}
           onClick={onToggle}
-          className="relative z-10 -m-2 flex size-9 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="relative z-10 -my-3 flex size-14 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Chevron open={open} />
         </button>
@@ -161,7 +162,7 @@ function MemoryCard({
     { key: "app", label: "App", share: 0.62, step: 2 },
     { key: "compressed", label: "Compressed", share: 0.14, step: 3 },
   ] as const;
-  const pressure = Math.round(Math.max(8, (used / host.memoryGb) * 70 - 6));
+  const pressure = host.kind === "mac" ? 24 : 0.2;
   return (
     <ModuleCard
       accent="mem"
@@ -172,7 +173,9 @@ function MemoryCard({
     >
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between">
-          <span className={LABEL}>Pressure · normal</span>
+          <span className={LABEL}>
+            {host.kind === "mac" ? "Pressure · normal" : "Memory stall"}
+          </span>
           <span className="figures text-[13px]">{pressure}%</span>
         </div>
         <MeterTrack
@@ -264,7 +267,7 @@ function NetworkCard({
     <ModuleCard
       accent="net"
       title="Network"
-      value={`↑ ${formatRate(up.at(-1) ?? 0)} · ↓ ${formatRate(down.at(-1) ?? 0)}`}
+      value={`↓ ${formatRate(down.at(-1) ?? 0)}`}
       {...card}
     >
       <p className={LABEL}>All interfaces</p>
@@ -281,69 +284,137 @@ function NetworkCard({
         ariaLabel="Network, last minute: upload above, download below"
       />
       <div className={`${LABEL} flex justify-between`}>
-        <span>↑ Upload</span>
-        <span>↓ Download</span>
+        <span>↑ Upload {formatRate(up.at(-1) ?? 0)}</span>
+        <span>↓ Download {formatRate(down.at(-1) ?? 0)}</span>
       </div>
     </ModuleCard>
   );
 }
 
-/** A host's page: its module cards, live. */
+export const MODULES = ["CPU", "Memory", "GPU", "Power & battery", "Network"];
+
 export function HostScreen({
   host,
+  hosts,
   data,
   tEndMs,
   onOpenCpu,
   back,
+  onSwitch,
+  modules,
+  onOrder,
+  closed,
+  onToggle,
 }: {
   host: DemoHost;
-  data: HostSeries;
+  hosts: readonly DemoHost[];
+  data: HostSeries | undefined;
   tEndMs: number;
   onOpenCpu: () => void;
   back: ReactNode;
+  onSwitch: (id: string) => void;
+  modules: string[];
+  onOrder: (order: string[]) => void;
+  closed: string[];
+  onToggle: (name: string) => void;
 }) {
-  const [closed, setClosed] = useState<Record<string, boolean>>({
-    power: true,
+  const index = hosts.indexOf(host);
+  const [switched, setSwitched] = useState(false);
+  const select = (id: string) => {
+    if (id === host.id) return;
+    setSwitched(true);
+    onSwitch(id);
+  };
+  const picker = (
+    <label className="relative flex min-h-14 items-center gap-2 rounded-full px-3 text-[15px] focus-within:ring-2 focus-within:ring-ring">
+      {index + 1} of {hosts.length}
+      <Chevron open={false} />
+      <select
+        aria-label="Switch machine"
+        value={host.id}
+        onChange={(e) => select(e.target.value)}
+        className="absolute inset-0 w-full cursor-pointer opacity-0"
+      >
+        {hosts.map((h) => (
+          <option key={h.id} value={h.id}>
+            {h.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  const card = (name: string) => ({
+    open: !closed.includes(name),
+    onToggle: () => onToggle(name),
   });
-  const card = (key: string) => ({
-    open: !closed[key],
-    onToggle: () => setClosed((c) => ({ ...c, [key]: !c[key] })),
-  });
-  const power =
-    4 + (data.cpu.at(-1) ?? 0) * 0.2 + (data.gpu.at(-1) ?? 0) * 0.08;
+  const cards: Record<string, ReactNode> = {};
+  if (data) {
+    cards.CPU = (
+      <CpuCard
+        data={data}
+        tEndMs={tEndMs}
+        onOpen={onOpenCpu}
+        {...card("CPU")}
+      />
+    );
+    cards.Memory = <MemoryCard host={host} data={data} {...card("Memory")} />;
+    if (host.gpu)
+      cards.GPU = <GpuCard data={data} tEndMs={tEndMs} {...card("GPU")} />;
+    if (host.kind === "mac") {
+      const power =
+        4 + (data.cpu.at(-1) ?? 0) * 0.2 + (data.gpu.at(-1) ?? 0) * 0.08;
+      cards["Power & battery"] = (
+        <ModuleCard
+          accent="power"
+          title="Power & battery"
+          value={`${power.toFixed(1)} W`}
+          unit=" · 87%"
+          {...card("Power & battery")}
+        >
+          <InlineBar label="Battery" value="87%" fraction={0.87} layout="row" />
+        </ModuleCard>
+      );
+    }
+    cards.Network = (
+      <NetworkCard data={data} tEndMs={tEndMs} {...card("Network")} />
+    );
+  }
   return (
-    <Screen title={host.name} left={back}>
-      <p className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-[13px] font-normal text-secondary-foreground">
-        <StatusDot state="live" />
-        Live · 1s
-      </p>
-      <div className="flex flex-col gap-3">
-        <CpuCard
-          data={data}
-          tEndMs={tEndMs}
-          onOpen={onOpenCpu}
-          {...card("cpu")}
-        />
-        <MemoryCard host={host} data={data} {...card("memory")} />
-        {host.gpu && <GpuCard data={data} tEndMs={tEndMs} {...card("gpu")} />}
-        {host.kind === "mac" && (
-          <ModuleCard
-            accent="power"
-            title="Power & battery"
-            value={`${power.toFixed(1)} W`}
-            unit=" system · 87%"
-            {...card("power")}
-          >
-            <InlineBar
-              label="Battery"
-              value="87%"
-              fraction={0.87}
-              layout="row"
-            />
-          </ModuleCard>
-        )}
-        <NetworkCard data={data} tEndMs={tEndMs} {...card("network")} />
-      </div>
+    <Screen
+      title={host.name}
+      left={back}
+      right={picker}
+      scrollKey={host.id}
+      onPage={(step) => {
+        const next = hosts[index + step];
+        if (next) select(next.id);
+      }}
+    >
+      {data ? (
+        <>
+          <p className="mb-3 flex items-center gap-1.5 text-[14px] text-secondary-foreground">
+            <StatusDot state="live" /> Live · 1s
+            <span className="ml-auto text-muted-foreground">
+              {switched ? "Hold a card to move it" : "Swipe to switch machines"}
+            </span>
+          </p>
+          <MovableList
+            key={host.id}
+            rows={modules
+              .filter((name) => cards[name])
+              .map((name) => ({ id: name, name, body: cards[name] }))}
+            onOrder={(ids) => {
+              let i = 0;
+              onOrder(
+                modules.map((name) => (cards[name] ? (ids[i++] ?? name) : name))
+              );
+            }}
+            modules
+          />
+        </>
+      ) : (
+        <p className="text-secondary-foreground">Connection off</p>
+      )}
     </Screen>
   );
 }

@@ -1,7 +1,7 @@
-import { memo, type ReactNode, useEffect, useRef } from "react";
+import { memo, type ReactNode, useEffect, useRef, useState } from "react";
 import { BackButton } from "@/islands/iphone/chrome";
-import { CpuScreen } from "@/islands/iphone/CpuScreen";
-import { HostScreen } from "@/islands/iphone/HostScreen";
+import { CpuScreen, type RangeKey } from "@/islands/iphone/CpuScreen";
+import { HostScreen, MODULES } from "@/islands/iphone/HostScreen";
 import { HostsScreen } from "@/islands/iphone/HostsScreen";
 import { PhoneFrame } from "@/islands/iphone/PhoneFrame";
 import { DEMO_HOSTS } from "@/islands/iphone/phone-data";
@@ -48,6 +48,10 @@ function titleOf(route: Route): string {
 export function IPhoneDemo() {
   const { ref, series, tEndMs } = usePhoneHosts();
   const nav = usePhoneNav();
+  const [hosts, setHosts] = useState(DEMO_HOSTS);
+  const [modules, setModules] = useState(MODULES);
+  const [closed, setClosed] = useState(["Power & battery"]);
+  const [range, setRange] = useState<RangeKey>("5m");
   const stackRef = useRef<HTMLDivElement>(null);
 
   // A popped screen leaves on its transition; drop it when that ends, or
@@ -134,12 +138,32 @@ export function IPhoneDemo() {
                 <Frozen live={top || leaving}>
                   {route.screen === "hosts" ? (
                     <HostsScreen
+                      hosts={hosts}
+                      onOrder={(ids) =>
+                        setHosts(
+                          [...hosts].sort(
+                            (a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)
+                          )
+                        )
+                      }
                       series={series}
                       tEndMs={tEndMs}
                       onOpen={(id) => push({ screen: "host", host: id })}
                     />
-                  ) : host && data && route.screen === "host" ? (
+                  ) : host && route.screen === "host" ? (
                     <HostScreen
+                      hosts={hosts}
+                      onSwitch={nav.switchHost}
+                      modules={modules}
+                      onOrder={setModules}
+                      closed={closed}
+                      onToggle={(name) =>
+                        setClosed((old) =>
+                          old.includes(name)
+                            ? old.filter((n) => n !== name)
+                            : [...old, name]
+                        )
+                      }
                       host={host}
                       data={data}
                       tEndMs={tEndMs}
@@ -148,9 +172,10 @@ export function IPhoneDemo() {
                     />
                   ) : host && data ? (
                     <CpuScreen
+                      range={range}
+                      setRange={setRange}
                       host={host}
                       data={data}
-                      tEndMs={tEndMs}
                       back={back}
                     />
                   ) : null}
@@ -161,8 +186,8 @@ export function IPhoneDemo() {
         </div>
       </PhoneFrame>
       <figcaption className="max-w-[300px] text-center text-xs leading-relaxed font-normal text-muted-foreground">
-        Simulated data. Tap a host, then its CPU card. Swipe from the left edge
-        of the screen to go back.
+        Simulated data. Hold and drag a machine or module to move it, or use the
+        ••• button. Tap CPU to inspect the chart.
       </figcaption>
     </figure>
   );

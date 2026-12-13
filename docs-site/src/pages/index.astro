@@ -345,19 +345,28 @@ const primaryButton =
     </div>
   </section>
 
-  <section class="overflow-x-clip py-20 sm:py-24">
+  <section id="iphone" class="overflow-x-clip py-20 sm:py-24">
     <div
       data-reveal
       class={`${section} grid items-center gap-12 lg:grid-cols-[auto_minmax(0,1fr)] lg:gap-20`}
     >
       <div data-motion class="min-w-0 space-y-4 lg:order-2 lg:max-w-xl">
-        <h2 class={h2}>Check on them from your iPhone.</h2>
+        <h2 class={h2}>Check your machines from your iPhone.</h2>
         <p class={body}>
-          StatGlass for iPhone shows live readings and charts from the Macs and
-          Linux servers you monitor. Scan a pairing code from StatGlass on your
-          Mac, or from <code>statglass-agent</code> on Linux, and the phone
-          connects to each host directly over SSH with read-only access. History
-          stays on your hosts, and the phone keeps none of it.
+          See which Mac or Linux server is running low on disk space and which
+          machines are reporting live. Tap a machine and open CPU to see when a
+          spike started. Hold the chart to pin a reading while new samples
+          arrive.
+        </p>
+        <p class={body}>
+          Drag the machine you check most to the top of Hosts. Inside a machine,
+          move Network above CPU and that order follows you as you swipe between
+          machines.
+        </p>
+        <p class={body}>
+          Pair with StatGlass on a Mac or <code>statglass-agent</code> on Linux.
+          Your iPhone connects directly over SSH with read-only access. History
+          stays on each host.
         </p>
         <p class="flex flex-wrap items-center gap-x-5 gap-y-3 pt-2">
           <span class="text-sm font-medium text-secondary-foreground">
@@ -367,7 +376,7 @@ const primaryButton =
             href="/docs/iphone"
             class="text-sm text-link underline underline-offset-2"
           >
-            How pairing works
+            iPhone guide
           </a>
         </p>
       </div>

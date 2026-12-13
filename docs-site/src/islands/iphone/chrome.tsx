@@ -1,9 +1,9 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import styles from "./phone.module.css";
 
 /** Glass circle buttons in the navigation bar, as iOS 26 draws them. */
 const GLASS =
-  "flex size-11 items-center justify-center rounded-full bg-white/10 text-foreground shadow-[inset_0_0.5px_0_rgb(255_255_255/0.25)] backdrop-blur-md";
+  "flex size-14 items-center justify-center rounded-full bg-white/10 text-foreground shadow-[inset_0_0.5px_0_rgb(255_255_255/0.25)] backdrop-blur-md";
 
 export function BackButton({
   label,
@@ -31,27 +31,6 @@ export function BackButton({
         />
       </svg>
     </button>
-  );
-}
-
-/** Settings, drawn for the look but not part of the demo, so dimmed. */
-export function GearButton() {
-  return (
-    <span className={`${GLASS} opacity-45`} aria-hidden="true">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-        <path
-          d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"
-          stroke="currentColor"
-          strokeWidth="1.7"
-        />
-        <path
-          d="m19.4 13.5.1-1.5-.1-1.5 2-1.6-2-3.4-2.4.9a8 8 0 0 0-2.6-1.5L14 2.4h-4l-.4 2.5A8 8 0 0 0 7 6.4l-2.4-.9-2 3.4 2 1.6-.1 1.5.1 1.5-2 1.6 2 3.4 2.4-.9a8 8 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a8 8 0 0 0 2.6-1.5l2.4.9 2-3.4-2-1.6Z"
-          stroke="currentColor"
-          strokeWidth="1.7"
-          strokeLinejoin="round"
-        />
-      </svg>
-    </span>
   );
 }
 
@@ -118,6 +97,8 @@ export function Chevron({ open }: { open: boolean }) {
 
 interface ScreenProps {
   title: string;
+  scrollKey?: string;
+  onPage?: (step: number) => void;
   /** Under the inline title (the CPU page's chip and core count). */
   subtitle?: string;
   /** A large title that collapses into the bar on scroll, or only the bar. */
@@ -134,25 +115,60 @@ interface ScreenProps {
 export function Screen({
   title,
   subtitle,
+  scrollKey,
+  onPage,
   largeTitle = true,
   left,
   right,
   children,
 }: ScreenProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  const swipe = useRef<{ x: number; y: number } | null>(null);
+  const offsets = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    const view = ref.current;
+    if (!view || !scrollKey) return;
+    view.scrollTop = offsets.current.get(scrollKey) ?? 0;
+    return () => {
+      offsets.current.set(scrollKey, view.scrollTop);
+    };
+  }, [scrollKey]);
   const [scrolled, setScrolled] = useState(false);
   return (
     <div
+      ref={ref}
       className={styles.scroll}
+      onPointerDown={(e) => {
+        swipe.current = null;
+        if (!onPage || !e.isPrimary || e.button !== 0) return;
+        const rect = e.currentTarget.getBoundingClientRect();
+        if (
+          e.clientX - rect.left >
+          28 * (rect.width / e.currentTarget.offsetWidth || 1)
+        )
+          swipe.current = { x: e.clientX, y: e.clientY };
+      }}
+      onPointerCancel={() => {
+        swipe.current = null;
+      }}
+      onPointerUp={(e) => {
+        const origin = swipe.current;
+        swipe.current = null;
+        if (!origin || e.currentTarget.querySelector("[data-lifted]")) return;
+        const dx = e.clientX - origin.x;
+        if (Math.abs(dx) > Math.max(40, Math.abs(e.clientY - origin.y) * 1.5))
+          onPage?.(dx < 0 ? 1 : -1);
+      }}
       onScroll={(event) => {
         const next = event.currentTarget.scrollTop > (largeTitle ? 40 : 2);
         if (next !== scrolled) setScrolled(next);
       }}
     >
       <div className={styles.navBar} data-scrolled={scrolled || undefined}>
-        <div className="relative flex h-[52px] items-center justify-between px-4">
+        <div className="relative flex h-14 items-center justify-between px-4">
           <div className="flex min-w-11">{left}</div>
           <div
-            className={`${styles.navTitle} pointer-events-none absolute inset-x-[72px] text-center`}
+            className={`${styles.navTitle} pointer-events-none absolute text-center ${right ? "inset-x-[98px]" : "inset-x-[72px]"}`}
             data-always={largeTitle ? undefined : ""}
             aria-hidden={largeTitle || undefined}
           >
