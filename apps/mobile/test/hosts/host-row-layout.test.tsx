@@ -112,7 +112,7 @@ test("a live demo row shows the disk warning, meter and readings in VoiceOver or
   ).toBeNull();
 });
 
-test("going offline collapses the row to its status line, dropping readings, disk warning and CPU plot", async () => {
+test("going offline keeps the empty lanes, dropping readings, disk warning and CPU samples", async () => {
   const transport = demo();
   const { client, host } = await renderRow(transport, "remote-nas");
   const previous = await unwrap(transport.hostVitals(host.id));
@@ -123,13 +123,16 @@ test("going offline collapses the row to its status line, dropping readings, dis
       last_seen_ms: PHONE_LAST_SEEN_MS,
     })
   );
-  // The Mac card shows its reconnect panel instead of metrics here.
   const row = await screen.findByRole("button", {
     name: "nas, Linux, Offline since 14:02",
   });
-  expect(row).toHaveTextContent("nasOffline since 14:02", { exact: true });
+  const offline =
+    "nasLinuxOffline since 14:02CPU—−15m−8mnowMemory—Load—Mem pressure—Disk—Network—";
+  expect(row).toHaveTextContent(offline, { exact: true });
   expect(screen.queryByText("Disk 93%")).toBeNull();
-  expect(screen.queryByRole("image", hidden)).toBeNull();
+  expect(screen.getByRole("image", hidden)).toHaveAccessibleName(
+    "CPU history over the last 15 minutes, no readings"
+  );
   expect(screen.queryByTestId("meter-fill", hidden)).toBeNull();
   // A late cache update must not put readings back on the disconnected row.
   await act(async () => {
@@ -139,19 +142,21 @@ test("going offline collapses the row to its status line, dropping readings, dis
   expect(screen.getByRole("button")).toHaveAccessibleName(
     "nas, Linux, Offline since 14:02"
   );
-  expect(screen.getByRole("button")).toHaveTextContent(
-    "nasOffline since 14:02",
-    { exact: true }
-  );
+  expect(screen.getByRole("button")).toHaveTextContent(offline, {
+    exact: true,
+  });
 });
 
-test("a host needing pairing collapses to its status line", async () => {
+test("a host needing pairing keeps empty lanes and speaks only the status", async () => {
   await renderRow(demo(), "remote-build", true);
   expect(
     await screen.findByRole("button", {
       name: "build, Linux, Needs pairing",
     })
-  ).toHaveTextContent("buildNeeds pairing", { exact: true });
+  ).toHaveTextContent(
+    "buildLinuxNeeds pairingCPU—−15m−8mnowMemory—Load—Mem pressure—Disk—Network—",
+    { exact: true }
+  );
 });
 
 test("the local CPU plot stays 72 points tall from loading through history", async () => {
@@ -348,7 +353,11 @@ test("a status-only reconnect cannot revive the last summary or its disk warning
   });
   expect(screen.getByText("37%")).toBeOnTheScreen();
   await act(() =>
-    transport.pushRemoteStatus(host.id, { state: "connecting", dialing: true })
+    transport.pushRemoteStatus(host.id, {
+      state: "connecting",
+      dialing: true,
+      attempt: 3,
+    })
   );
   await screen.findByText(/^Last update /);
   expect(screen.queryByText("Disk 93%")).toBeNull();

@@ -26,7 +26,13 @@ export interface RowCharts {
   latest: RowLatest | undefined;
   /** The row's history read is out; a row not yet asked for isn't pending. */
   pending: boolean;
-  /** Summaries stopped arriving for three periods. */
+  /** Visible, unlocked and expecting readings or a reconnect. */
+  monitoring: boolean;
+  /** Connected again, but the displayed compact frame predates the dial. */
+  awaitingFrame: boolean;
+  /** Bound display-only fallbacks even if another stream is still healthy. */
+  graceMs: number;
+  /** Three missed summaries or three failed reconnect attempts. */
   stale: boolean;
   retained: UpdateReceipt | null;
   idle: boolean;

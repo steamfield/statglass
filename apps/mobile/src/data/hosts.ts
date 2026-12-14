@@ -1,4 +1,4 @@
-import type { HostId, HostRecord } from "@core/generated/types";
+import type { HostId, HostRecord, HostVitals } from "@core/generated/types";
 import {
   type PhoneRemoteHostRecord,
   phoneProblem,
@@ -9,7 +9,13 @@ import { failureReason } from "@core/remote-errors";
 import { unwrap } from "@core/transport";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect, useIsFocused } from "expo-router";
-import { useCallback, useContext, useEffect } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import { RowVisibility } from "./demand";
 import { useAppActive } from "./live";
 import { useIsDemo, usePhoneTransport } from "./transport-context";
@@ -150,6 +156,16 @@ export function useHostsWaitingForNetwork(hosts: readonly HostRecord[]) {
 
 /** How often a visible row rereads vitals, so load, memory pressure and disk stay current. */
 export const VITALS_REFRESH_MS = 10_000;
+/** Consecutive failed polls, failed dials or missed summary periods. */
+export const ROW_MISSES = 3;
+
+// Before the new session's first frame, native can return only the previous
+// timestamp and default fields. A zero reading is a real observation.
+function hasVitals(data: HostVitals) {
+  return Object.entries(data).some(
+    ([key, value]) => key !== "as_of_ms" && value !== null && value !== false
+  );
+}
 
 /**
  * A host's vitals for its row, reread every 10 s while the row is visible,
@@ -161,12 +177,32 @@ export function useHostVitals(id: HostId, connected: boolean) {
   const active = useAppActive();
   const visible = useContext(RowVisibility)?.visible ?? true;
   const enabled = focused && active && visible && connected;
-  return useQuery({
+  const vitals = useQuery({
     queryKey: hostKeys.vitals(id),
     queryFn: () => unwrap(transport.hostVitals(id)),
     enabled,
     refetchInterval: VITALS_REFRESH_MS,
   });
+  // Count failed polls, not renders or TanStack's internal retry. A compact
+  // stream can still be healthy while just the disk/load read fails.
+  const data = vitals.data && hasVitals(vitals.data) ? vitals.data : undefined;
+  const baseline = useRef(0);
+  useLayoutEffect(() => {
+    if (
+      !connected ||
+      vitals.errorUpdateCount === 0 ||
+      (vitals.isSuccess && data)
+    )
+      baseline.current = vitals.errorUpdateCount;
+  }, [connected, data, vitals.isSuccess, vitals.errorUpdateCount]);
+  return {
+    data,
+    empty: vitals.isSuccess && !data,
+    error: vitals.error,
+    exhausted:
+      !vitals.isSuccess &&
+      vitals.errorUpdateCount - baseline.current >= ROW_MISSES,
+  };
 }
 
 /** The cache key for a row's history over `windowMs`, read at `columns` buckets. */

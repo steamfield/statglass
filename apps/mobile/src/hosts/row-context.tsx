@@ -77,7 +77,7 @@ export function RowContext({
   ticks,
 }: {
   readings: Readings;
-  cpu: RowCharts["cpu"] | null;
+  cpu: RowCharts["cpu"];
   ticks: RowCharts["cpuTicks"];
 }) {
   return (
@@ -86,16 +86,16 @@ export function RowContext({
         <View className="flex-row items-center gap-2">
           <BarSwatch step={1} accent="cpu" />
           <Text variant="label">CPU</Text>
-          <Text variant="cardFigure" className="ml-auto shrink text-right">
+          <Text
+            variant="cardFigure"
+            className="ml-auto shrink text-right"
+            numberOfLines={1}
+          >
             {readings.cpu}
           </Text>
         </View>
-        {cpu && (
-          <>
-            <StreamArea {...cpu} height={ROW_CPU_HEIGHT} />
-            <WindowTicks ticks={ticks} />
-          </>
-        )}
+        <StreamArea {...cpu} height={ROW_CPU_HEIGHT} />
+        <WindowTicks ticks={ticks} />
       </View>
       <InlineBar
         label="Memory"
@@ -122,6 +122,7 @@ function WindowTicks({ ticks }: { ticks: readonly string[] }) {
           // biome-ignore lint/suspicious/noArrayIndexKey: fixed tick slots
           key={i}
           variant="caption"
+          numberOfLines={1}
           tone={i === ticks.length - 1 ? undefined : "faint"}
           tabular
         >
@@ -153,18 +154,31 @@ function ReadingsGrid({ readings }: { readings: Readings }) {
     <View className="flex-row flex-wrap gap-y-2">
       {readings.vitals.map((item) => {
         const tone = readingTone(item, readings);
+        // Fit both rates (and long free-space values) even on narrower phones.
+        // Reserve the second line before the first reply, at this text size.
+        const lines = item.label === "Network" || item.label === "Disk" ? 2 : 1;
         return (
           <View key={item.label} className={`${span} gap-0.5 pr-2`}>
             <Text
               variant="caption"
+              numberOfLines={1}
               tone={tone}
               weight={tone === "muted" ? "regular" : "semibold"}
             >
               {item.label}
             </Text>
-            <Text variant="value">
+            <Text
+              variant="value"
+              numberOfLines={lines}
+              style={{ height: Math.ceil(17 * fontScale) * lines }}
+            >
               {item.value}
-              {item.secondary && <Text variant="label"> {item.secondary}</Text>}
+              {item.secondary && (
+                <Text variant="label">
+                  {lines === 2 ? "\n" : " "}
+                  {item.secondary}
+                </Text>
+              )}
             </Text>
           </View>
         );

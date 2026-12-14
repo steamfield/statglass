@@ -4,6 +4,8 @@ This file tracks where StatGlass is against the plan. Task-level checkboxes live
 
 Agents update this file whenever a phase starts or finishes. Each update adds a log entry: what changed, how it was verified, and anything left open. They also tick the matching checkboxes in the version doc.
 
+**2026-12-14 · iPhone Hosts.** Rows reserve their full layout from launch and hold readings through two missed updates or reconnects. Checked with mobile-check, connection tests and iPhone 17e simulator captures in light, dark and larger text. A paired cellular session remains open.
+
 ## iPhone at a glance (2026-12-13)
 
 [Implementation and checks](../plans/deliver-ios-at-a-glance.md) for [the RFC](rfc-ios-at-a-glance.md) landed at `213efab8`.
