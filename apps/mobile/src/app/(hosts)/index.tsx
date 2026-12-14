@@ -16,18 +16,19 @@ export default function HostsRoute() {
   const router = useRouter();
   const windowMs = usePhoneSettings((settings) => settings.chartWindowMs);
   const { set } = usePhoneSettingsActions();
-  const range = () => (
-    <RangeControl
-      value={windowMs}
-      onChange={(chartWindowMs) => set({ chartWindowMs })}
-    />
-  );
-  const settings = () => (
-    <HeaderButton
-      icon="gearshape"
-      accessibilityLabel="Settings"
-      onPress={() => router.push("/settings")}
-    />
+  // A single custom item keeps the order independent of UIKit's bar item order.
+  const controls = () => (
+    <View className="flex-row items-center gap-2">
+      <RangeControl
+        value={windowMs}
+        onChange={(chartWindowMs) => set({ chartWindowMs })}
+      />
+      <HeaderButton
+        icon="gearshape"
+        accessibilityLabel="Settings"
+        onPress={() => router.push("/settings")}
+      />
+    </View>
   );
   return (
     <>
@@ -44,19 +45,13 @@ export default function HostsRoute() {
                   },
                 ]
               : [],
-          headerRight: () => (
-            <View className="flex-row items-center gap-2">
-              {range()}
-              {settings()}
-            </View>
-          ),
+          headerRight: controls,
           unstable_headerRightItems: () => [
             {
               type: "custom",
               hidesSharedBackground: true,
-              element: settings(),
+              element: controls(),
             },
-            { type: "custom", hidesSharedBackground: true, element: range() },
           ],
         }}
       />

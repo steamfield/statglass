@@ -790,7 +790,7 @@ test("redirects a direct hosts link to first launch before a transport is picked
   ).toBeOnTheScreen();
 });
 
-test("collapses a host that needs attention to its status line", async () => {
+test("announces only the status of a host that needs attention", async () => {
   const transport = createMockTransport({ scenarios: ["host-unreachable"] });
   await renderHosts(transport);
   expect(
@@ -800,7 +800,7 @@ test("collapses a host that needs attention to its status line", async () => {
   ).toBeOnTheScreen();
 });
 
-test("going offline removes the previous readings and sparkline and stops polling them", async () => {
+test("going offline clears previous readings and the plot and stops polling them", async () => {
   const transport = sparklineDemo(["hosts-dashboard"]);
   const host = "remote-build";
   const hidden = (await transport.listHosts())
@@ -827,9 +827,9 @@ test("going offline removes the previous readings and sparkline and stops pollin
       name: "build, Linux, Offline since 14:02",
     })
   ).toBeOnTheScreen();
-  expect(
-    screen.queryAllByLabelText(/^CPU history over the last 15 minutes/)
-  ).toHaveLength(0);
+  expect(screen.getByRole("image")).toHaveAccessibleName(
+    "CPU history over the last 15 minutes, no readings"
+  );
   vitals.mockClear();
   history.mockClear();
   await act(() => jest.advanceTimersByTimeAsync(MINUTE));
@@ -837,7 +837,7 @@ test("going offline removes the previous readings and sparkline and stops pollin
   expect(history).not.toHaveBeenCalled();
 });
 
-test("reconnecting hides cached readings until the vitals and history reads succeed", async () => {
+test("after going fully offline a new connection hides cached readings until the vitals and history reads succeed", async () => {
   const transport = sparklineDemo(["hosts-dashboard"]);
   const host = "remote-build";
   const hidden = (await transport.listHosts())
@@ -852,7 +852,7 @@ test("reconnecting hides cached readings until the vitals and history reads succ
 
   await act(() =>
     transport.pushRemoteStatus(host, {
-      state: "connecting",
+      state: "offline",
       failure_kind: "unreachable",
       last_seen_ms: PHONE_LAST_SEEN_MS,
     })

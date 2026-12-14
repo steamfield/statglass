@@ -23,11 +23,18 @@ import {
 } from "react";
 import type { RowCharts, RowLatest } from "@/hosts/row-model";
 import { QUERY_DEFAULTS } from "@/lib/query-client";
+import { useUnlocked } from "@/lock/unlocked";
 import { RowVisibility, useFocusDemand } from "./demand";
 import { type HistoryRange, useHostHistory } from "./history";
-import { ROW_METRICS, ROW_SERIES, sparklineKey, useHostStatus } from "./hosts";
+import {
+  ROW_METRICS,
+  ROW_MISSES,
+  ROW_SERIES,
+  sparklineKey,
+  useHostStatus,
+} from "./hosts";
 import { type UpdateReceipt, useLastUpdate } from "./last-update";
-import { useFocusedAppEffect } from "./live";
+import { useAppActive, useFocusedAppEffect } from "./live";
 import { usePhoneSettings } from "./phone-settings";
 import type { PhoneTransport } from "./seam";
 import {
@@ -55,8 +62,7 @@ interface SummaryHandlers {
 }
 
 /**
- * Subscribes to the row's compact summaries, retrying as queries do, and
- * flags the row stale after three missed periods. Returns the stop function.
+ * Subscribes to the row's compact summaries, retrying as queries do.
  */
 function streamSummaries(
   transport: PhoneTransport,
@@ -66,27 +72,20 @@ function streamSummaries(
   let stopped = false;
   let unsubscribe: (() => void) | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
-  let staleTimer: ReturnType<typeof setTimeout> | undefined;
   let periodMs = SUMMARY_MS;
   let expecting = true;
   let layout: number | undefined;
   let indices: number[] = [];
-  const expectSummary = () => {
-    clearTimeout(staleTimer);
-    if (expecting)
-      staleTimer = setTimeout(() => handlers.onStale(true), 3 * periodMs);
-  };
   function samplingStatus(message: Extract<LiveMsg, { kind: "status" }>) {
     const period = Math.max(SUMMARY_MS, message.frame_period_ms);
     const sampling =
       !message.paused && !message.display_idle && message.frame_period_ms > 0;
     handlers.onStatus(period, message.paused, message.display_idle);
-    // A resume status cannot make the pre-pause summary current.
-    if (!sampling) handlers.onStale(true);
-    if (period === periodMs && sampling === expecting) return;
+    // Pause and sleep invalidate the sample until resume. A zero cadence
+    // alone can precede a disconnect event and gets the usual grace.
+    if (message.paused || message.display_idle) handlers.onStale(true);
     periodMs = period;
     expecting = sampling;
-    expectSummary();
   }
   const onMessage = (message: LiveMsg) => {
     if (stopped) return;
@@ -106,7 +105,6 @@ function streamSummaries(
     ) {
       if (!handlers.acceptFrame(message.ts_ms, message.timeline)) return;
       handlers.onStale(false);
-      expectSummary();
       const { ts_ms: ts, held, timeline } = message;
       const values = indices.map((i) => held[i] ?? null);
       handlers.onSummary({ ts, timeline, intervalMs: periodMs, values });
@@ -133,12 +131,10 @@ function streamSummaries(
       } else handlers.onFailure(reason);
     }
   };
-  expectSummary();
   void start(0);
   return () => {
     stopped = true;
     clearTimeout(retry);
-    clearTimeout(staleTimer);
     unsubscribe?.();
   };
 }
@@ -161,15 +157,19 @@ interface SummaryPlacement {
 function useRowSummaries(
   id: HostId,
   live: boolean,
+  monitoring: boolean,
+  exhausted: boolean,
   refresh: number,
   placement: { readonly current: SummaryPlacement }
 ) {
   const transport = usePhoneTransport();
+  const active = useAppActive();
   const [summaries, setSummaries] = useState<Summary[]>([]);
   const [receipt, setReceipt] = useState<UpdateReceipt | null>(null);
   const [idle, setIdle] = useState(false);
   const [periodMs, setPeriodMs] = useState(SUMMARY_MS);
   const [stale, setStale] = useState(false);
+  const [awaitingFrame, setAwaitingFrame] = useState(false);
   const [paused, setPaused] = useState(false);
   const last = useRef<{
     host: HostId;
@@ -181,64 +181,99 @@ function useRowSummaries(
     refresh: number;
     reason: unknown;
   } | null>(null);
-  useFocusedAppEffect(
-    useCallback(() => {
-      if (!live) return;
-      const stop = streamSummaries(transport, id, {
-        acceptFrame: (ts, timeline) => {
-          const prior = last.current;
-          if (
-            prior?.host === id &&
-            prior.transport === transport &&
-            prior.timeline === timeline &&
-            ts <= prior.ts
+  // Refresh and a new dial replace the subscription, not the deadline. Only
+  // an accepted frame makes an interrupted stream current again.
+  useEffect(() => {
+    if (last.current?.host !== id || last.current.transport !== transport)
+      last.current = null;
+    if (!monitoring) return;
+    return () => {
+      setSummaries([]);
+      setReceipt(null);
+      setAwaitingFrame(false);
+      setPeriodMs(SUMMARY_MS);
+      setStale(false);
+    };
+  }, [id, monitoring, transport]);
+  useEffect(() => {
+    if (!active || !monitoring || paused || idle || stale) return;
+    if (exhausted) {
+      setStale(true);
+      return;
+    }
+    const elapsed = receipt ? performance.now() - receipt.receivedMs : 0;
+    const timer = setTimeout(
+      () => setStale(true),
+      Math.max(0, ROW_MISSES * periodMs - elapsed)
+    );
+    return () => clearTimeout(timer);
+  }, [active, monitoring, paused, idle, stale, exhausted, receipt, periodMs]);
+  useEffect(() => {
+    if (monitoring && receipt && (!live || !active)) setAwaitingFrame(true);
+  }, [active, live, monitoring, receipt]);
+  useEffect(() => {
+    if (!active || !live || !monitoring) return;
+    const stop = streamSummaries(transport, id, {
+      acceptFrame: (ts, timeline) => {
+        const prior = last.current;
+        if (
+          prior?.host === id &&
+          prior.transport === transport &&
+          prior.timeline === timeline &&
+          ts <= prior.ts
+        )
+          return false;
+        last.current = { host: id, transport, ts, timeline };
+        return true;
+      },
+      onSummary: (summary) => {
+        setAwaitingFrame(false);
+        setReceipt({
+          receivedMs: performance.now(),
+          ts: summary.ts,
+          timeline: summary.timeline,
+          cpu: summary.values[0] ?? null,
+          memoryBytes: summary.values[1] ?? null,
+        });
+        const { windowMs, coveredToMs, historyless } = placement.current;
+        const bucketMs = rowBucketMs(windowMs, summary.intervalMs);
+        setSummaries((previous) =>
+          appendSummary(
+            previous,
+            summary,
+            bucketMs,
+            coveredToMs,
+            historyless ? rowBucketCount(windowMs, bucketMs) : null
           )
-            return false;
-          last.current = { host: id, transport, ts, timeline };
-          return true;
-        },
-        onSummary: (summary) => {
-          setReceipt({
-            receivedMs: performance.now(),
-            ts: summary.ts,
-            timeline: summary.timeline,
-            cpu: summary.values[0] ?? null,
-            memoryBytes: summary.values[1] ?? null,
-          });
-          const { windowMs, coveredToMs, historyless } = placement.current;
-          const bucketMs = rowBucketMs(windowMs, summary.intervalMs);
-          setSummaries((previous) =>
-            appendSummary(
-              previous,
-              summary,
-              bucketMs,
-              coveredToMs,
-              historyless ? rowBucketCount(windowMs, bucketMs) : null
-            )
-          );
-        },
-        onStatus: (period, isPaused, isIdle) => {
-          setIdle(isIdle);
-          setPeriodMs(period);
-          setPaused(isPaused);
-        },
-        onStale: setStale,
-        onFailure: (reason) => setFailure({ refresh, reason }),
-        onSubscribed: () => setFailure(null),
-      });
-      return () => {
-        stop();
-        setSummaries([]);
-        setReceipt(null);
-        setIdle(false);
-        setStale(false);
-        setPaused(false);
-        setFailure(null);
-      };
-    }, [id, live, placement, refresh, transport])
-  );
+        );
+      },
+      onStatus: (period, isPaused, isIdle) => {
+        setIdle(isIdle);
+        setPeriodMs(period);
+        setPaused(isPaused);
+      },
+      onStale: setStale,
+      onFailure: (reason) => setFailure({ refresh, reason }),
+      onSubscribed: () => setFailure(null),
+    });
+    return () => {
+      stop();
+      setIdle(false);
+      setPaused(false);
+      setFailure(null);
+    };
+  }, [active, id, live, monitoring, placement, refresh, transport]);
   const error = failure?.refresh === refresh ? failure.reason : null;
-  return { summaries, periodMs, stale, paused, idle, receipt, error };
+  return {
+    summaries,
+    periodMs,
+    stale,
+    paused,
+    idle,
+    receipt,
+    error,
+    awaitingFrame,
+  };
 }
 
 /** Whether the row's host can be read, its clock offset and memory capacity. */
@@ -254,20 +289,25 @@ function useRowHost(id: HostId, visible: boolean, allowed: boolean) {
     // The visible hosts query and registry events already keep this cache fresh.
     staleTime: Infinity,
   });
-  const remote = status.data?.status;
+  const remote = status.isError ? null : status.data?.status;
+  // Quiescing a background session reports a parked host, not a failure.
+  const parked =
+    remote?.state === "offline" &&
+    hostStatusSummary(remote, { nowMs: Date.now() }).kind === null;
   const offsetMs = record.data?.is_local
     ? 0
     : remote?.state === "connected"
       ? remote.clock_offset_ms
       : null;
   return {
-    connected: allowed && status.isSuccess && offsetMs !== null,
+    connected: allowed && offsetMs !== null,
     retrying:
       allowed &&
-      status.isSuccess &&
-      remote?.state === "connecting" &&
-      hostStatusSummary(remote, { nowMs: Date.now() }).kind === null,
-    offline: remote !== undefined && remote.state !== "connected",
+      !record.data?.is_local &&
+      (!remote || parked || remote.state === "connecting"),
+    exhausted: remote?.state === "connecting" && remote.attempt >= ROW_MISSES,
+    offline: !!remote && remote.state !== "connected",
+    focused,
     offsetMs,
     memoryBytes: record.data?.info.mem_total_bytes ?? 0,
   };
@@ -345,20 +385,20 @@ export function useHostSparkline(id: HostId, allowed = true): RowCharts {
     coveredToMs: -Infinity,
     historyless: false,
   });
-  const stream = useRowSummaries(id, live, row?.refresh ?? 0, placement);
-  const retrying = useRef(false);
-  const eligible =
-    visible &&
-    (host.connected || host.retrying) &&
-    !stream.error &&
-    !stream.paused &&
-    !stream.idle;
-  const interrupted =
-    host.retrying || stream.stale || (retrying.current && !stream.receipt);
+  const unlocked = useUnlocked();
+  const monitoring =
+    visible && host.focused && unlocked && (host.connected || host.retrying);
+  const stream = useRowSummaries(
+    id,
+    live,
+    monitoring,
+    host.exhausted,
+    row?.refresh ?? 0,
+    placement
+  );
+  const eligible = monitoring && !stream.paused && !stream.idle;
+  const interrupted = host.retrying || stream.stale || stream.awaitingFrame;
   const retained = useLastUpdate(id, stream.receipt, eligible, interrupted);
-  useEffect(() => {
-    retrying.current = eligible && interrupted;
-  }, [eligible, interrupted]);
   const bucketMs = rowBucketMs(windowMs, stream.periodMs);
   const columns = rowBucketCount(windowMs, bucketMs);
   const range = useMemo<HistoryRange>(() => {
@@ -398,7 +438,12 @@ export function useHostSparkline(id: HostId, allowed = true): RowCharts {
     };
   }, [answer, historyless, windowMs]);
   const latest = stream.summaries.at(-1);
-  useRefetchOnBucketClose(latest?.ts, answer?.range.toMs, bucketMs, refetch);
+  useRefetchOnBucketClose(
+    live ? latest?.ts : undefined,
+    answer?.range.toMs,
+    bucketMs,
+    refetch
+  );
   const cpu = useMemo(() => {
     if (history.isLoading) return loadingCpuSparkline(windowMs);
     const reply = answer
@@ -425,7 +470,10 @@ export function useHostSparkline(id: HostId, allowed = true): RowCharts {
     cpuTicks: liveWindowTicks(windowMs),
     latest: latestReadings(latest, host.memoryBytes),
     pending: history.isLoading,
-    stale: eligible && interrupted,
+    stale: eligible && (stream.stale || host.exhausted),
+    monitoring: eligible,
+    awaitingFrame: stream.awaitingFrame,
+    graceMs: ROW_MISSES * stream.periodMs,
     retained,
     idle: stream.idle,
     paused: stream.paused,

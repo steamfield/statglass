@@ -6,7 +6,13 @@ import {
   type Tone,
 } from "@core/phone-connection";
 import { failureReason } from "@core/remote-errors";
-import { useContext } from "react";
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useWindowDimensions, View } from "react-native";
 import Animated, {
   useAnimatedStyle,
@@ -23,6 +29,7 @@ import {
 import { updateFigures } from "@/data/last-update";
 import { usePhoneSettings } from "@/data/phone-settings";
 import { emptyCpuSparkline, loadingCpuSparkline } from "@/data/sparkline-model";
+import { usePhoneTransport } from "@/data/transport-context";
 import { PressableCard } from "@/ui/card";
 import { Icon, type IconName } from "@/ui/icons";
 import { useMotion } from "@/ui/motion";
@@ -30,6 +37,7 @@ import { Text } from "@/ui/text";
 import { useThemeColors } from "@/ui/theme-colors";
 import { HostDrag } from "./host-drag";
 import { RowContext, rowReadings } from "./row-context";
+import type { RowCharts } from "./row-model";
 
 const PLATFORMS: Record<OsKind, { label: string; icon: IconName }> = {
   mac_os: { label: "macOS", icon: "apple.logo" },
@@ -51,7 +59,9 @@ function useRow(host: HostRecord, needsPairing: boolean) {
   const connected =
     !needsPairing && (host.is_local || remote?.state === "connected");
   const charts = useHostSparkline(host.id, !needsPairing);
-  const figures = useRowFigures(host, connected, charts);
+  const loading =
+    !needsPairing && (status.isPending || remote?.state === "connecting");
+  const figures = useRowFigures(host, connected, loading, charts);
   const errors = [
     !needsPairing && !host.is_local && status.isError
       ? failureReason(status.error, "Pull down to reload.")
@@ -65,51 +75,148 @@ function useRow(host: HostRecord, needsPairing: boolean) {
     remote,
     needsPairing,
     figures.stale,
+    figures.holding,
     connected && charts.paused,
     status.isPending,
     connected && charts.idle
   );
-  // While the first status read is out the blank readings keep the row's height.
-  const pendingRemote = !needsPairing && !host.is_local && status.isPending;
   return {
     ...figures,
     connection,
     errors,
-    collapsed: !connected && !pendingRemote && !figures.snapshot,
+    announceReadings: connected || figures.holding || figures.snapshot !== null,
+  };
+}
+
+// A history query may not run again until a manual refresh. Keep its last
+// plot briefly, then fall back to the available summaries even if still live.
+function useGraceExpired(waiting: boolean, graceMs: number) {
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    if (!waiting) {
+      setExpired(false);
+      return;
+    }
+    const timer = setTimeout(() => setExpired(true), graceMs);
+    return () => clearTimeout(timer);
+  }, [waiting, graceMs]);
+  return waiting && expired;
+}
+
+function useHeldPlot(
+  charts: RowCharts,
+  connected: boolean,
+  previous: RowCharts["cpu"] | undefined
+) {
+  const failed = charts.monitoring && charts.error != null;
+  const expired = useGraceExpired(failed, charts.graceMs);
+  const waiting = !connected || charts.cpu.loading || (failed && !expired);
+  return previous && !previous.loading && waiting ? previous : charts.cpu;
+}
+
+function useHeldReadings(
+  host: HostRecord,
+  connected: boolean,
+  windowMs: number,
+  charts: RowCharts
+) {
+  const vitals = useHostVitals(host.id, connected);
+  useClearOfflineHostReadings(host.id, connected);
+  const transport = usePhoneTransport();
+  const stale = charts.stale;
+  // The queries still stop and clear on disconnect. Keep only the visible
+  // presentation across that reset and the first reads of a new session.
+  const saved = useRef<{
+    host: string;
+    transport: typeof transport;
+    windowMs: number;
+    cpu: typeof charts.cpu;
+    vitals: typeof vitals.data;
+  } | null>(null);
+  const previous =
+    charts.monitoring &&
+    !stale &&
+    saved.current?.host === host.id &&
+    saved.current.transport === transport
+      ? saved.current
+      : null;
+  const emptyExpired = useGraceExpired(
+    charts.monitoring && vitals.empty,
+    charts.graceMs
+  );
+  const data = connected
+    ? vitals.exhausted || emptyExpired
+      ? undefined
+      : (vitals.data ?? previous?.vitals)
+    : previous?.vitals;
+  const sameWindow = previous?.windowMs === windowMs;
+  const plot = useHeldPlot(
+    charts,
+    connected,
+    sameWindow ? previous.cpu : undefined
+  );
+  useLayoutEffect(() => {
+    if (!charts.monitoring || stale) saved.current = null;
+    else if (connected && (data || charts.latest || !plot.loading))
+      saved.current = {
+        host: host.id,
+        transport,
+        windowMs,
+        cpu: plot,
+        vitals: data,
+      };
+  }, [
+    charts.monitoring,
+    charts.latest,
+    connected,
+    data,
+    host.id,
+    plot,
+    stale,
+    transport,
+    windowMs,
+  ]);
+  return {
+    holding: previous !== null && !connected,
+    awaitingReadings:
+      charts.awaitingFrame || (!!data && !vitals.data && !charts.latest),
+    data,
+    plot,
+    vitalsError: data ? null : vitals.error,
+    sameWindow,
   };
 }
 
 function useRowFigures(
   host: HostRecord,
   connected: boolean,
-  charts: ReturnType<typeof useHostSparkline>
+  loading: boolean,
+  charts: RowCharts
 ) {
-  const vitals = useHostVitals(host.id, connected);
-  const units = useDisplayUnits();
-  useClearOfflineHostReadings(host.id, connected);
   const windowMs = usePhoneSettings((s) => s.chartWindowMs);
-  const stale = charts.stale && (connected || charts.retained !== null);
+  const units = useDisplayUnits();
+  const { holding, awaitingReadings, data, plot, vitalsError, sameWindow } =
+    useHeldReadings(host, connected, windowMs, charts);
+  const stale = charts.stale;
   const snapshot =
     stale && charts.retained
       ? updateFigures(charts.retained, host.info.mem_total_bytes)
       : null;
-  const current = connected && !stale && !charts.paused && !charts.idle;
-  const readings = rowReadings(
-    vitals.isError ? null : (vitals.data ?? null),
-    charts.latest,
-    current,
-    units
-  );
-  const cpu = stale
-    ? emptyCpuSparkline(windowMs)
-    : connected
-      ? charts.cpu
-      : loadingCpuSparkline(windowMs);
+  const current =
+    (connected || holding) && !stale && !charts.paused && !charts.idle;
+  const readings = rowReadings(data ?? null, charts.latest, current, units);
+  const cpu =
+    stale || (!connected && !holding && !loading)
+      ? emptyCpuSparkline(windowMs)
+      : connected || (holding && sameWindow)
+        ? plot
+        : loadingCpuSparkline(windowMs);
   return {
     stale,
+    holding: holding || (connected && !stale && awaitingReadings),
     readings: snapshot ? { ...readings, ...snapshot } : readings,
     snapshot,
-    vitalsError: vitals.error,
+    vitalsError,
     cpu,
     ticks: charts.cpuTicks,
   };
@@ -122,12 +229,12 @@ function rowLabel(
     readings,
     errors,
     cpu,
-    collapsed,
+    announceReadings,
     stale,
     snapshot,
   }: ReturnType<typeof useRow>
 ) {
-  const measurements = collapsed
+  const measurements = !announceReadings
     ? []
     : [
         snapshot?.label ?? readings.warning,
@@ -168,6 +275,15 @@ export function HostRow({
 }) {
   const row = useRow(host, needsPairing);
   const opacity = useRowOpacity(row.stale);
+  // Let native text size the first complete skeleton. Keep that slot until
+  // rotation or Dynamic Type changes the available space.
+  const { width, fontScale } = useWindowDimensions();
+  const [slot, setSlot] = useState<{
+    width: number;
+    fontScale: number;
+    height: number;
+  }>();
+  const measured = slot?.width === width && slot.fontScale === fontScale;
 
   const drag = useContext(HostDrag);
   return (
@@ -175,6 +291,11 @@ export function HostRow({
       {...drag}
       accessible
       accessibilityLabel={rowLabel(host, row)}
+      onLayout={({ nativeEvent }) => {
+        if (!measured && nativeEvent.layout.height > 0)
+          setSlot({ width, fontScale, height: nativeEvent.layout.height });
+      }}
+      style={measured ? { height: slot.height } : undefined}
       onPress={onOpen}
       className="gap-2"
     >
@@ -183,25 +304,23 @@ export function HostRow({
         icon={PLATFORMS[host.info.os].icon}
         connection={row.connection}
         detail={
-          row.collapsed
-            ? null
-            : (row.snapshot?.label ??
-              row.readings.warning ??
-              PLATFORMS[host.info.os].label)
+          row.snapshot?.label ??
+          row.errors[0] ??
+          row.readings.warning ??
+          PLATFORMS[host.info.os].label
         }
-        warning={row.readings.warning !== null}
-        critical={row.readings.pressure === 2}
+        warning={
+          !row.snapshot &&
+          (row.errors.length > 0 || row.readings.warning !== null)
+        }
+        critical={
+          !row.snapshot &&
+          (row.errors.length > 0 || row.readings.pressure === 2)
+        }
       />
-      {!row.collapsed && (
-        <Animated.View testID="host-readings" style={opacity}>
-          <RowContext readings={row.readings} cpu={row.cpu} ticks={row.ticks} />
-        </Animated.View>
-      )}
-      {row.errors.map((error) => (
-        <Text key={error} variant="caption" tone="destructive">
-          {error}
-        </Text>
-      ))}
+      <Animated.View testID="host-readings" style={opacity}>
+        <RowContext readings={row.readings} cpu={row.cpu} ticks={row.ticks} />
+      </Animated.View>
     </PressableCard>
   );
 }
@@ -213,6 +332,7 @@ function rowConnection(
   remote: PhoneRemoteHostStatus | null,
   needsPairing: boolean,
   stale: boolean,
+  holding: boolean,
   paused: boolean,
   pendingRemote: boolean,
   idle: boolean
@@ -220,10 +340,22 @@ function rowConnection(
   if (needsPairing) return { label: "Needs pairing", tone: "warning" };
   if (paused) return { label: "Paused", tone: "muted" };
   if (idle) return { label: "Display asleep", tone: "muted" };
-  if (stale) return { label: "Reconnecting", tone: "muted" };
+  const summary = hostStatusSummary(remote, { nowMs: Date.now() });
+  if ((holding && remote) || (stale && (local || (remote && !summary.kind))))
+    return { label: "Reconnecting", tone: "muted" };
   if (local) return { label: "Live", tone: "live" };
   if (pendingRemote) return { label: "Loading status…", tone: "muted" };
-  return hostStatusSummary(remote, { nowMs: Date.now() });
+  if (
+    !stale &&
+    remote?.state === "connecting" &&
+    remote.attempt > 0 &&
+    !remote.waiting_for_network
+  )
+    return {
+      label: remote.last_seen_ms === null ? "Connecting" : "Reconnecting",
+      tone: "muted",
+    };
+  return summary;
 }
 
 function readError(error: unknown, what: string, visible: boolean) {
@@ -243,51 +375,64 @@ function HostRowHeader({
   name: string;
   icon: IconName;
   connection: Connection;
-  detail: string | null;
+  detail: string;
   warning: boolean;
   critical: boolean;
 }) {
   const colors = useThemeColors();
   const { fontScale } = useWindowDimensions();
+  const stacked = fontScale >= 1.5;
   return (
     <View className="gap-1">
-      <View className="flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1">
-        <View className="max-w-full shrink flex-row items-center gap-2">
+      <View
+        className={
+          stacked
+            ? "gap-1"
+            : "min-h-5 flex-row items-center justify-between gap-2"
+        }
+      >
+        <View className="shrink flex-row items-center gap-2">
           <Icon
             name={icon}
             size={16 * fontScale}
             color={colors["muted-foreground"]}
           />
-          <Text variant="cardTitle" className="shrink">
+          <Text variant="cardTitle" className="shrink" numberOfLines={1}>
             {name}
           </Text>
         </View>
-        <Status {...connection} />
-      </View>
-      {detail && (
-        <View className="min-h-5 flex-row items-center gap-1">
+        <View
+          className={
+            stacked
+              ? "flex-row items-center gap-1"
+              : "max-w-[60%] shrink flex-row items-center gap-1"
+          }
+        >
           {warning && <StatusIcon kind={critical ? "critical" : "warning"} />}
           <Text
             variant="caption"
             className="shrink"
+            numberOfLines={1}
             tone={critical ? "destructive" : warning ? "warning" : "muted"}
           >
             {detail}
           </Text>
         </View>
-      )}
+      </View>
+      <Status {...connection} />
     </View>
   );
 }
 
 function Status({ label, tone }: Connection) {
   return (
-    <View className="max-w-full flex-row items-center gap-1.5">
+    <View className="min-h-5 flex-row items-center gap-1.5">
       {label === "Paused" && <Icon name="pause.fill" size={12} />}
       {tone === "live" && <View className="size-1.5 rounded-full bg-live" />}
       {tone === "warning" && <StatusIcon kind="warning" />}
       <Text
         variant="caption"
+        numberOfLines={1}
         tone={tone === "warning" ? "warning" : undefined}
         className="shrink"
       >
