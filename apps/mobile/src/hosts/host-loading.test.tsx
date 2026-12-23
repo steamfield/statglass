@@ -15,6 +15,7 @@ import {
   getMockContext,
   screen,
 } from "expo-router/testing-library";
+import { Dimensions } from "react-native";
 import HostsRoute from "@/app/(hosts)/index";
 import { useHostListUpdates } from "@/data/hosts";
 import { HostRow } from "./host-row";
@@ -34,8 +35,14 @@ beforeEach(() => {
   jest.setSystemTime(now);
 });
 afterEach(() => {
+  jest.restoreAllMocks();
   jest.useRealTimers();
 });
+
+const textAt = (fontScale: number) =>
+  jest
+    .spyOn(Dimensions, "get")
+    .mockReturnValue({ width: 390, height: 844, scale: 3, fontScale });
 
 async function mount(transport: Demo) {
   mockAppState();
@@ -53,11 +60,32 @@ async function mount(transport: Demo) {
   });
 }
 
+/** Mounts the whole hosts list with only the build host left in it. */
+async function mountList(transport: Demo) {
+  const removed = (await transport.listHosts())
+    .map((h) => h.id)
+    .filter((host) => host !== id);
+  const context = getMockContext({
+    _layout: () => <Stack />,
+    index: HostsRoute,
+  });
+  await renderWithProviders(<ExpoRoot context={context} location="/" />, {
+    transport,
+    demo: true,
+    settings: { removed },
+  });
+  await screen.findByText("build");
+  await fireEvent(screen.getByLabelText("Hosts list"), "viewableItemsChanged", {
+    viewableItems: [{ key: id }],
+  });
+}
+
 const row = () => screen.getByRole("button");
 const plot = () => screen.getByRole("image");
 const readings = () => screen.getByTestId("host-readings");
 const live =
   /^build, Linux, Live, CPU 18%, Memory 42%, Load 0\.72 of 8 cores, Mem pressure Some 0\.12%, Disk 56% 220 GB free, Network ↓ 1\.3 MB\/s ↑ 148 KB\/s, CPU history/;
+const held = /^Reconnecting · last reading .+ ago$/;
 const attention =
   "Needs attention · StatGlass agent isn’t running · Retrying at 14:05";
 
@@ -112,7 +140,7 @@ test("two failed dials keep the whole row until the third, then a new sample res
   await screen.findByRole("button", { name: live });
   fullReadings();
   await fail(transport, 1);
-  expect(screen.getByText("Reconnecting")).toBeOnTheScreen();
+  expect(screen.getByText(held)).toBeOnTheScreen();
   fullReadings();
   await fail(transport, 2);
   fullReadings();
@@ -211,22 +239,7 @@ test("refresh and a brief background leave the latest compact frame and its dead
   const transport = demo();
   const subscription = jest.spyOn(transport, "subscribeLive");
   const appState = mockAppState();
-  const removed = (await transport.listHosts())
-    .map((h) => h.id)
-    .filter((host) => host !== id);
-  const context = getMockContext({
-    _layout: () => <Stack />,
-    index: HostsRoute,
-  });
-  await renderWithProviders(<ExpoRoot context={context} location="/" />, {
-    transport,
-    demo: true,
-    settings: { removed },
-  });
-  await screen.findByText("build");
-  await fireEvent(screen.getByLabelText("Hosts list"), "viewableItemsChanged", {
-    viewableItems: [{ key: id }],
-  });
+  await mountList(transport);
   await screen.findByRole("button", { name: live });
   const receive = subscription.mock.lastCall?.[1];
   if (!receive) throw new Error("Missing stream");
@@ -278,7 +291,7 @@ test("refresh and a brief background leave the latest compact frame and its dead
   expect(plot()).toHaveAccessibleName(/gaps in history$/);
   await advance(5000);
   expect(readings()).toHaveStyle({ opacity: 0.5 });
-  expect(screen.getByText("Reconnecting")).toBeOnTheScreen();
+  expect(screen.getByText(held)).toBeOnTheScreen();
 });
 
 test("a native empty reply before the first new frame keeps the last vitals", async () => {
@@ -371,6 +384,70 @@ test("a status-only redial cannot relabel a held frame as live", async () => {
   );
 });
 
+test("a dropped row ages its last frame in the host's clock and keeps VoiceOver's label still", async () => {
+  const transport = demo();
+  const clockAheadMs = 120_000;
+  transport.pushRemoteStatus(id, { clock_offset_ms: clockAheadMs });
+  const subscription = jest.spyOn(transport, "subscribeLive");
+  await mount(transport);
+  await screen.findByRole("button", { name: live });
+  await sendCpu(subscription.mock.lastCall?.[1], now + clockAheadMs, 37);
+  await act(() =>
+    transport.pushRemoteStatus(id, { state: "connecting", dialing: true })
+  );
+  for (const second of [1, 2, 3]) {
+    await advance(1000);
+    expect(
+      screen.getByText(`Reconnecting · last reading ${second} s ago`)
+    ).toBeOnTheScreen();
+    expect(row()).toHaveAccessibleName(
+      /^build, Linux, Reconnecting, CPU 37%, Memory —, Load 0\.72/
+    );
+  }
+  expect(readings()).toHaveStyle({ opacity: 1 });
+});
+
+test("at the largest Dynamic Type size the status wraps and the row grows for it", async () => {
+  textAt(3.12);
+  const transport = demo();
+  await mount(transport);
+  await screen.findByRole("button", { name: live });
+  await fireEvent(row(), "layout", {
+    nativeEvent: { layout: { width: 362, height: 900 } },
+  });
+  await fail(transport, 1);
+  expect(screen.getByText(held).props.numberOfLines).toBeUndefined();
+  expect(row()).toHaveStyle({ minHeight: 900 });
+  expect(row()).not.toHaveStyle({ height: 900 });
+});
+
+test("a Linux row names the agent in its gaps", async () => {
+  const transport = demo();
+  const hostHistory = transport.hostHistory.bind(transport);
+  jest.spyOn(transport, "hostHistory").mockImplementation(async (request) => {
+    const reply = await hostHistory(request);
+    if (reply.status === "error") return reply;
+    const stopped = {
+      start_ms: now - 10 * 60_000,
+      end_ms: now - 5 * 60_000,
+      module: null,
+      reason: "app_not_running",
+    } as const;
+    return { status: "ok", data: { ...reply.data, gaps: [stopped] } };
+  });
+  mockAppState();
+  await mountList(transport);
+  await screen.findByRole("button", { name: live });
+  await fireEvent(plot(), "layout", {
+    nativeEvent: { layout: { width: 300, height: 72 } },
+  });
+  expect(
+    screen.getByLabelText("Agent wasn’t running", {
+      includeHiddenElements: true,
+    })
+  ).toBeOnTheScreen();
+});
+
 test("stale readings keep their visible timestamp even with a subscription error", async () => {
   const transport = demo();
   const subscription = jest.spyOn(transport, "subscribeLive");
@@ -415,6 +492,7 @@ test("a successful poll resets the streak of failed vitals polls", async () => {
 });
 
 test("pending status reserves the whole card through connecting, live, retry, long warning and offline", async () => {
+  textAt(1);
   const transport = demo();
   transport.pushRemoteStatus(id, { state: "connecting", last_seen_ms: null });
   transport.failNext("listRemoteHosts", phoneCommandFailures.statusEndpoint);
@@ -425,7 +503,7 @@ test("pending status reserves the whole card through connecting, live, retry, lo
   await fireEvent(row(), "layout", {
     nativeEvent: { layout: { width: 362, height: 316 } },
   });
-  function checkSlot(label: string) {
+  function checkSlot(label: string | RegExp) {
     expect(row()).toHaveStyle({ height: 316 });
     expect(screen.getByText(label).props.numberOfLines).toBe(1);
     expect(plot()).toHaveStyle({ height: 72 });
@@ -446,7 +524,7 @@ test("pending status reserves the whole card through connecting, live, retry, lo
   await screen.findByRole("button", { name: live });
   checkSlot("Live");
   await fail(transport, 1);
-  checkSlot("Reconnecting");
+  checkSlot(held);
   await fail(transport, 3);
   checkSlot(attention);
   await act(() =>
@@ -470,7 +548,7 @@ test("a host that never connects stops loading after three missed periods", asyn
   await advance(5000);
   expect(plot()).toHaveAccessibleName(/, no readings$/);
   expect(readings()).toHaveStyle({ opacity: 0.5 });
-  expect(row()).toHaveAccessibleName("build, Linux, Reconnecting");
+  expect(row()).toHaveAccessibleName("build, Linux, Connecting");
 });
 
 test.each(["missing", "failed"])(

@@ -18,6 +18,7 @@ import { useInspection } from "@/module/chart-inspection";
 import { usePinnedFrame } from "@/module/chart-scrub";
 import type { ChartSeries } from "@/module/chart-types";
 import { PreviewPlot } from "@/module/range-preview";
+import { RecordedByAgent } from "@/module/recorder";
 import { ChartAnnotationBand } from "@/widgets/chart-annotations";
 import { GapBands } from "@/widgets/gap-bands";
 import { MirrorBarsPlot } from "@/widgets/mirror-bars";
@@ -66,6 +67,7 @@ export function NetworkHistoryChart({
   rate: RateUnits;
 }) {
   const preview = useContext(PreviewPlot);
+  const agent = useContext(RecordedByAgent);
   const disabled = loading || preview !== null;
   const [width, setWidth] = useState(0);
   const { fontScale } = useWindowDimensions();
@@ -116,8 +118,9 @@ export function NetworkHistoryChart({
       gapBands(frame.gaps, fromMs, toMs, {
         module: "network",
         style: "duration",
+        agent,
       }),
-    [frame.gaps, fromMs, toMs]
+    [frame.gaps, fromMs, toMs, agent]
   );
   const bands = useMemo(
     () => gapBandsModel(gapSpecs, fromMs, toMs),

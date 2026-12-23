@@ -13,6 +13,7 @@ import { useHostLive, useHostLiveSubscription } from "@/data/live";
 import { type ModuleSeries, useModuleSeries } from "@/data/module-series";
 import { useTemperatureUnits } from "@/data/temperature-unit";
 import { ChartCard } from "@/module/chart-card";
+import { ConnectionNotice } from "@/module/connection-notice";
 import { useTemperatureEventLabel } from "@/module/event-labels";
 import { EventLabelContext } from "@/module/events-list";
 import { LiveProcessTable } from "@/module/live-process-table";
@@ -95,7 +96,6 @@ export function PowerPage({ host, remote }: ModulePageProps) {
   );
   const showSections =
     connected && !available.pending && available.message === null;
-  const notice = powerNotice(connection, connected ? available.message : null);
 
   return (
     <EventLabelContext.Provider value={formatEvent}>
@@ -112,7 +112,7 @@ export function PowerPage({ host, remote }: ModulePageProps) {
         events={events}
         showDate={windowMs >= DAY_MS}
       >
-        {notice && <ModuleNotice message={notice} />}
+        {powerNotice(connection, connected ? available.message : null)}
         {connected &&
           available.pending &&
           (connection.state === "live" ||
@@ -181,7 +181,10 @@ function powerNotice(
   connection: ModulePage["connection"],
   unavailable: string | null
 ) {
-  return unavailable ?? (connection.state === "live" ? null : connection.label);
+  if (unavailable) return <ModuleNotice message={unavailable} />;
+  return connection.state === "live" ? null : (
+    <ConnectionNotice connection={connection} />
+  );
 }
 
 function PowerDraw({

@@ -7,7 +7,7 @@ import { labelOf, seriesKeyString } from "@core/series-key";
 import { HEATMAP_COLUMNS } from "@core/series-stats";
 import { gapBandsModel } from "@core/widget-models/gap-band";
 import { heatMatrixModel } from "@core/widget-models/heat-matrix";
-import { memo, useMemo, useState } from "react";
+import { memo, useContext, useMemo, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { shallow } from "zustand/shallow";
 import {
@@ -21,6 +21,7 @@ import { ChartCard } from "@/module/chart-card";
 import { HistoryNotice } from "@/module/history-notice";
 import { ModuleNotice } from "@/module/module-notice";
 import { useHistoryPlot } from "@/module/range-preview";
+import { RecordedByAgent } from "@/module/recorder";
 import { Text } from "@/ui/text";
 import { type HeatColumns, HeatMatrix, scaled } from "@/widgets/heat-matrix";
 import { StatList } from "@/widgets/stat-list";
@@ -132,18 +133,19 @@ export const ThermalHistory = memo(function ThermalHistory({
     loading,
     preview,
   } = useHistoryPlot(host, selection, range, width, history, keys);
+  const agent = useContext(RecordedByAgent);
   const gaps = useMemo(() => {
     const values = grid?.values[rows[0]?.key ?? ""];
     if (!intervals || !grid || !values) return [];
     const to = grid.endMs + grid.bucketMs;
     const from = to - values.length * grid.bucketMs;
     return gapBandsModel(
-      gapBands(intervals, from, to, { module: "sensors" }),
+      gapBands(intervals, from, to, { module: "sensors", agent }),
       from,
       to
       // Rows are too short for captions; VoiceOver still reads each band.
     ).map((band) => ({ ...band, showCaption: false }));
-  }, [intervals, grid, rows]);
+  }, [intervals, grid, rows, agent]);
   const temperatures = useHostLive(
     host,
     (s) => rows.map(({ key }) => (live ? held(s, key) : null)),

@@ -9,9 +9,9 @@ import { DAY_MS } from "@core/time-grid";
 import { useMemo } from "react";
 import type { ModuleRead } from "@/data/history";
 import { useHosts } from "@/data/hosts-list";
-import { remoteStatusLine } from "@/data/live";
 import { useModuleSeries } from "@/data/module-series";
 import { ChartCard } from "@/module/chart-card";
+import { ConnectionNotice } from "@/module/connection-notice";
 import { LiveProcessTable } from "@/module/live-process-table";
 import { ModuleChart } from "@/module/module-chart";
 import { ModuleFrame } from "@/module/module-frame";
@@ -67,8 +67,7 @@ export function CpuPage({ host, remote }: ModulePageProps) {
     () => clusterViews(info?.cpu_topology ?? []),
     [info?.cpu_topology]
   );
-  const liveIssue =
-    !live && connection.label !== "Connecting" ? connection.label : null;
+  const interrupted = !live && connection.label !== "Connecting";
   const history = useModuleSeries(host, CPU_READ, range, width, connected);
   const { data, events } = history;
   return (
@@ -83,7 +82,7 @@ export function CpuPage({ host, remote }: ModulePageProps) {
     >
       {connected ? (
         <>
-          {liveIssue && <ModuleNotice message={liveIssue} />}
+          {interrupted && <ConnectionNotice connection={connection} />}
           <CpuStats host={host} remote={remote} stats={data?.stats} />
           <ChartCard
             accent="cpu"
@@ -133,9 +132,7 @@ export function CpuPage({ host, remote }: ModulePageProps) {
           )}
         </>
       ) : (
-        <ModuleNotice
-          message={remoteStatusLine(remote)?.label ?? "Reconnecting"}
-        />
+        <ConnectionNotice connection={connection} />
       )}
       {connected && (
         <LiveProcessTable host={host} sort="cpu" view={FULL_TABLE} />

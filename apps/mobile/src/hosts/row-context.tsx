@@ -14,7 +14,8 @@ import { StreamArea } from "@/widgets/stream-area";
 import { ROW_CPU_HEIGHT, type RowCharts, type RowLatest } from "./row-model";
 
 const FOUR_COLUMN_MIN_WIDTH = 560;
-const LARGE_TYPE_SCALE = 1.5;
+/** From this Dynamic Type scale the row stacks its columns and lets its status wrap. */
+export const LARGE_TYPE_SCALE = 1.5;
 
 function currentVitals(
   vitals: HostVitals | null,

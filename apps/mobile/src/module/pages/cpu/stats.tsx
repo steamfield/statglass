@@ -4,11 +4,8 @@ import { currentLayout, held, selectCpu } from "@core/live-selectors";
 import type { HostLive } from "@core/live-state";
 import { sk } from "@core/series-key";
 import { shallow } from "zustand/shallow";
-import {
-  useConnection,
-  useHostLive,
-  useHostLiveSubscription,
-} from "@/data/live";
+import { useConnection } from "@/data/connection";
+import { useHostLive, useHostLiveSubscription } from "@/data/live";
 import type { ModulePageProps } from "@/module/pages/index";
 import { type StatItem, StatStrip } from "@/module/stat-strip";
 

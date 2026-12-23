@@ -11,7 +11,8 @@ import {
 import type { StackBarSegment } from "@core/widget-models/stack-bar";
 import { useMemo } from "react";
 import { useWindowDimensions, View } from "react-native";
-import { useConnection, useHostLive } from "@/data/live";
+import { useConnection } from "@/data/connection";
+import { useHostLive } from "@/data/live";
 import { ChartCard } from "@/module/chart-card";
 import type { ModulePageProps } from "@/module/pages/index";
 import { Text } from "@/ui/text";
