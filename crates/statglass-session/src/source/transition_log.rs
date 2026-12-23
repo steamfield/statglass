@@ -5,6 +5,9 @@ use tokio::time::Instant;
 
 use super::{ConnectionFailureKind, ConnectionStatus};
 
+/// The status can't tell the app closing a session from the network path it used going away.
+const ENDED_WITHOUT_ERROR: &str = "no error: closed here, or its network path went away";
+
 /// What the last published status said, so a line is logged only when it changes.
 #[derive(Default)]
 pub(super) struct TransitionLog {
@@ -98,7 +101,7 @@ fn log_session_end(host: HostId, status: &ConnectionStatus, connected_at: Instan
     tracing::info!(
         %host,
         seconds = connected_at.elapsed().as_secs(),
-        reason = status.error.as_deref().unwrap_or("closed by this app"),
+        reason = status.error.as_deref().unwrap_or(ENDED_WITHOUT_ERROR),
         "remote session ended"
     );
 }
@@ -121,7 +124,7 @@ mod tests {
         Event, Metadata, Subscriber,
         field::{Field, Visit},
         span,
-        subscriber::Interest,
+        subscriber::{Interest, NoSubscriber},
     };
 
     const HOST: HostId = HostId(uuid::Uuid::from_u128(7));
@@ -175,6 +178,7 @@ mod tests {
         status: ConnectionStatus,
         lines: Lines,
         _subscriber: tracing::subscriber::DefaultGuard,
+        _second_dispatch: tracing::Dispatch,
     }
 
     impl Published {
@@ -183,6 +187,9 @@ mod tests {
             Self {
                 log: TransitionLog::default(),
                 status: ConnectionStatus::default(),
+                // With a single dispatcher registered, tracing caches a callsite's interest
+                // from whichever thread hits it first, so a parallel test could turn it off.
+                _second_dispatch: tracing::Dispatch::new(NoSubscriber::default()),
                 _subscriber: tracing::subscriber::set_default(lines.clone()),
                 lines,
             }
@@ -251,7 +258,7 @@ mod tests {
         assert_eq!(
             source.lines.take(),
             [
-                "INFO remote session ended: seconds=0 reason=\"closed by this app\"",
+                "INFO remote session ended: seconds=0 reason=\"no error: closed here, or its network path went away\"",
                 CONNECTED_LINE,
             ]
         );

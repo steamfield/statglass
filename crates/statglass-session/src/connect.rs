@@ -132,7 +132,13 @@ pub(crate) async fn connect_routes(
         return Err(race_error(failures));
     };
     for (_, RouteError { route, host, error }) in &failures {
-        tracing::debug!(%route, %host, %error, "another route connected after this one failed");
+        // Nothing else shows a route that needs the user, such as one whose host key
+        // changed, once another route has connected.
+        if error.retryable() {
+            tracing::debug!(%route, %host, %error, "another route connected after this one failed");
+        } else {
+            tracing::warn!(%route, %host, %error, "another route connected; this one needs attention");
+        }
     }
     Ok(session)
 }

@@ -318,6 +318,21 @@ it("shows last seen, not offline, for a host no screen is streaming", async () =
   );
 });
 
+it("keeps the fix for one route when another only timed out", async () => {
+  // Rust retries a mixed failure, so the state is connecting and the kind a timeout.
+  const record = await fixture("offline");
+  record.status.failure_kind = "timeout";
+  record.status.state = "connecting";
+  record.status.identity_changed = "ab234567-89ab-cdef-0123-456789abcdef";
+  expect(phoneProblem(record)).toMatchObject({
+    kind: "identity_changed",
+    action: "re_pair",
+  });
+  record.status.identity_changed = null;
+  record.status.incompatible_side = "host";
+  expect(phoneProblem(record)?.kind).toBe("update_host");
+});
+
 it.each(["timeout", "no_route", "unreachable"] as const)(
   "shows a previously seen host as offline after %s",
   async (kind) => {

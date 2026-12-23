@@ -48,6 +48,10 @@ impl RouteWatch {
         self.promotion = None;
         match result {
             Ok(Ok(session)) => SessionAction::Replace(Box::new(session)),
+            Ok(Err(error)) if !error.retryable() => {
+                tracing::warn!(%error, "could not move to a better route; it needs attention");
+                SessionAction::Continue
+            }
             _ => SessionAction::Continue,
         }
     }

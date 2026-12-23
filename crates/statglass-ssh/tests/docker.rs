@@ -15,7 +15,7 @@ use tracing::{
     Event, Metadata, Subscriber,
     field::{Field, Visit},
     span,
-    subscriber::Interest,
+    subscriber::{Interest, NoSubscriber},
 };
 
 fn env(name: &str) -> String {
@@ -128,6 +128,9 @@ impl Subscriber for AgreedCompression {
 #[ignore = "requires the Linux agent and sshd fixture from make ssh-docker-test"]
 async fn openssh_agrees_to_delayed_compression() {
     let agreed = AgreedCompression::default();
+    // With a single dispatcher registered, tracing caches a callsite's interest from
+    // whichever thread hits it first, so a parallel test could turn it off.
+    let _second_dispatch = tracing::Dispatch::new(NoSubscriber::default());
     let _subscriber = tracing::subscriber::set_default(agreed.clone());
     let (dialer, host) = fixture();
     let stream = dialer
