@@ -3,6 +3,8 @@ use super::*;
 use statglass_store::CursorRead;
 use std::path::Path;
 
+mod head;
+
 const TS: i64 = 1_788_220_800_000;
 
 fn mirror(dir: &Path, id: u128) -> Mirror {

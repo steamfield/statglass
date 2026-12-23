@@ -29,6 +29,7 @@ mod net;
 mod page;
 mod stats;
 mod summary;
+mod sync_coverage;
 mod tiers;
 use tiers::in_recent_range;
 mod usage;
@@ -55,6 +56,8 @@ pub struct Reader {
     hosts: HashMap<HostId, i64>,
     /// Layouts are immutable once minted, so this never goes stale.
     layouts: HashMap<u32, Arc<[SeriesKey]>>,
+    /// See [`Reader::set_memory_from`].
+    memory_from: Option<i64>,
     #[cfg(test)]
     history_rows_read: usize,
     #[cfg(test)]
@@ -100,6 +103,7 @@ impl Reader {
             epoch,
             hosts: HashMap::new(),
             layouts: HashMap::new(),
+            memory_from: None,
             #[cfg(test)]
             history_rows_read: 0,
             #[cfg(test)]

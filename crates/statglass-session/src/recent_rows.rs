@@ -3,8 +3,11 @@
 //! them directly.
 use crate::MirrorError;
 use statglass_proto::{WireBucket, WireLayout};
-use statglass_schema::{Catalog, HostId, Tier};
+use statglass_schema::{Catalog, HostId, SeriesKey, Tier};
 use statglass_store::BucketRow;
+use std::collections::HashMap;
+use std::ops::RangeInclusive;
+use std::sync::Arc;
 
 /// The most rows or layouts one snapshot may carry.
 const MAX_SNAPSHOT_ITEMS: usize = 2000;
@@ -37,31 +40,50 @@ pub(crate) fn recent_buckets(
             "Unsupported or oversized recent-history snapshot",
         ));
     }
-    let width = tier
-        .bucket_ms()
-        .ok_or(MirrorError::InvalidInput("Invalid recent tier"))?;
     let capped = crate::pages::cap_layouts(catalog, &mut layouts, &mut rows);
     let floor = complete_to_ms.saturating_sub(statglass_engine::RECENT_ROWS_MS);
-    let mut out = Vec::with_capacity(rows.len());
-    for row in rows {
-        let layout = layouts
-            .iter()
-            .find(|l| l.layout_no == row.layout_no)
+    let rows = s10_buckets(
+        host,
+        layouts.into_iter().map(|l| (l.layout_no, l.series)),
+        rows.into_iter()
+            .map(|r| (r.bucket_ts, r.layout_no, r.stats)),
+        floor..=complete_to_ms,
+    )?;
+    Ok(RecentBuckets { rows, capped })
+}
+
+/// 10 s store rows from wire parts: `(layout_no, series)` layouts and `(bucket_ts,
+/// layout_no, stats)` rows. Rows of one layout share its series.
+///
+/// Fails with [`MirrorError::InvalidInput`] when a row names no given layout, does not
+/// carry three stats per series, is off the 10 s grid or starts outside `span`.
+pub(crate) fn s10_buckets(
+    host: HostId,
+    layouts: impl Iterator<Item = (u32, Vec<SeriesKey>)>,
+    rows: impl Iterator<Item = (i64, u32, Vec<f32>)>,
+    span: RangeInclusive<i64>,
+) -> Result<Vec<BucketRow>, MirrorError> {
+    let mut series_of: HashMap<u32, Arc<[SeriesKey]>> = HashMap::new();
+    for (layout_no, series) in layouts {
+        series_of.entry(layout_no).or_insert_with(|| series.into());
+    }
+    rows.map(|(bucket_ts, layout_no, stats)| {
+        let series = series_of
+            .get(&layout_no)
             .ok_or(MirrorError::InvalidInput("Unknown recent layout"))?;
-        if row.stats.len() != layout.series.len().saturating_mul(3)
-            || row.bucket_ts < floor
-            || row.bucket_ts > complete_to_ms
-            || row.bucket_ts.rem_euclid(width) != 0
+        if stats.len() != series.len().saturating_mul(3)
+            || !span.contains(&bucket_ts)
+            || Tier::S10.bucket_start(bucket_ts) != Some(bucket_ts)
         {
             return Err(MirrorError::InvalidInput("Invalid recent row"));
         }
-        out.push(BucketRow {
+        Ok(BucketRow {
             host,
-            tier,
-            bucket_ts: row.bucket_ts,
-            series: layout.series.clone().into(),
-            stats: row.stats,
-        });
-    }
-    Ok(RecentBuckets { rows: out, capped })
+            tier: Tier::S10,
+            bucket_ts,
+            series: Arc::clone(series),
+            stats,
+        })
+    })
+    .collect()
 }

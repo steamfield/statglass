@@ -10,7 +10,7 @@ use crate::MirrorError;
 /// clock) of the newest bucket the mirror holds. Mirror rows are written only by
 /// [`crate::MirrorSink::ingest`], in the same transaction as the tier's cursor, so this is
 /// how far that tier is complete through: rows after it have not been synced, and the
-/// in-memory recent snapshot is not counted. `None` when the tier holds no rows (never
+/// in-memory rows (the recent snapshot and the head) are not counted. `None` when the tier holds no rows (never
 /// synced, or everything pruned).
 ///
 /// It is read from the mirror's database, so it survives a reconnect and a restart. A

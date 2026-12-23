@@ -40,7 +40,7 @@ impl Reader {
     ) -> Result<HistorySnapshot<R>> {
         self.with_history_snapshot(|reader| {
             let host = reader.host_ref(q.host)?;
-            let tier = reader.resolve_tier(host, q.from_ms, q.to_ms, q.tier)?;
+            let tier = reader.tier_for(host, q.from_ms, q.to_ms, q.tier, reader.memory_from)?;
             let grid = HistoryGrid::new(tier, q.from_ms)?;
             let gaps = reader.gaps_in(host, q.from_ms, q.to_ms)?;
             let mut snapshot = HistorySnapshot {
@@ -217,12 +217,14 @@ impl Reader {
     }
 
     /// The tier a [`TierChoice::Auto`] read of `host` over `[from_ms, to_ms)` uses, without
-    /// reading it.
+    /// reading it, for a read that merges the in-memory rows ([`Reader::history_after`]).
     pub fn auto_tier_for(&mut self, host: HostId, from_ms: i64, to_ms: i64) -> Result<Tier> {
         let host_ref = self.host_ref(host)?;
-        self.auto_tier(host_ref, from_ms, to_ms)
+        self.auto_tier(host_ref, from_ms, to_ms, self.memory_from)
     }
 
+    /// The tier of a read over stored rows alone, such as a CSV export: rows held in memory
+    /// cannot stand in for 10 s rows that have not synced.
     pub(super) fn resolve_tier(
         &self,
         host_ref: i64,
@@ -230,9 +232,20 @@ impl Reader {
         to_ms: i64,
         choice: TierChoice,
     ) -> Result<Tier> {
+        self.tier_for(host_ref, from_ms, to_ms, choice, None)
+    }
+
+    fn tier_for(
+        &self,
+        host_ref: i64,
+        from_ms: i64,
+        to_ms: i64,
+        choice: TierChoice,
+        memory_from: Option<i64>,
+    ) -> Result<Tier> {
         match choice {
             TierChoice::Fixed(tier) => Ok(tier),
-            TierChoice::Auto => self.auto_tier(host_ref, from_ms, to_ms),
+            TierChoice::Auto => self.auto_tier(host_ref, from_ms, to_ms, memory_from),
             TierChoice::Covered(coverage) => {
                 covered_tier(coverage, from_ms, to_ms, |tier| match tier {
                     Tier::S10 => self.s10_covers(host_ref, from_ms),
@@ -242,13 +255,26 @@ impl Reader {
         }
     }
 
+    /// The tier retention allows, or a coarser one while a mirror's finer tier is still
+    /// arriving ([`Reader::synced_tier`]).
+    fn auto_tier(
+        &self,
+        host_ref: i64,
+        from_ms: i64,
+        to_ms: i64,
+        memory_from: Option<i64>,
+    ) -> Result<Tier> {
+        let retained = self.retained_tier(host_ref, from_ms, to_ms)?;
+        self.synced_tier(host_ref, from_ms, retained, memory_from)
+    }
+
     /// `S10` when the range fits in the 10 s tier's window, pruning has not removed
     /// anything after its start, and low-disk mode left no holes in it (D-057).
     /// Otherwise `M15` when the range starts more than one 15-minute bucket before the
     /// minutes the roll-down has kept (D-076), and `M1` when it does not. The slack keeps
     /// a 7-day range ending now on minutes whether or not the last prune has rolled its
     /// first few minutes down.
-    fn auto_tier(&self, host_ref: i64, from_ms: i64, to_ms: i64) -> Result<Tier> {
+    fn retained_tier(&self, host_ref: i64, from_ms: i64, to_ms: i64) -> Result<Tier> {
         if to_ms - from_ms <= Retention::default().s10_ms && self.s10_covers(host_ref, from_ms)? {
             return Ok(Tier::S10);
         }
