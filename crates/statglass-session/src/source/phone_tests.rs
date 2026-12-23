@@ -6,7 +6,9 @@ use crate::{
     test_support::{endpoint, fixture_hello},
 };
 use statglass_proto::{SourceStatus, SyncPage, SyncRequest};
+use statglass_schema::Cursor;
 use std::{
+    collections::HashMap,
     io,
     pin::Pin,
     sync::atomic::AtomicUsize,
@@ -18,17 +20,16 @@ use tokio::{
     time::{advance, timeout},
 };
 
-const WAIT: Duration = Duration::from_secs(3);
+pub(super) const WAIT: Duration = Duration::from_secs(3);
 const MINUTE_TIERS: &[Tier] = &[Tier::M1, Tier::M15];
-const DESKTOP_TIERS: &[Tier] = &[Tier::S10, Tier::M1, Tier::M15];
 const BOTH_UP: LocalNetwork = LocalNetwork {
     online: true,
     lan_up: true,
     tailscale_up: true,
 };
 
-struct Dial {
-    peer: DuplexStream,
+pub(super) struct Dial {
+    pub(super) peer: DuplexStream,
     at: Instant,
     closed: oneshot::Receiver<()>,
     target: Target,
@@ -282,16 +283,16 @@ impl MirrorSink for FakeMirror {
     }
 }
 
-struct Phone {
-    source: Arc<RemoteSource>,
-    dial: mpsc::UnboundedReceiver<Dial>,
+pub(super) struct Phone {
+    pub(super) source: Arc<RemoteSource>,
+    pub(super) dial: mpsc::UnboundedReceiver<Dial>,
     live: statglass_engine::LiveHub,
-    status: watch::Receiver<ConnectionStatus>,
-    published: Arc<Mutex<Vec<ConnectionStatus>>>,
+    pub(super) status: watch::Receiver<ConnectionStatus>,
+    pub(super) published: Arc<Mutex<Vec<ConnectionStatus>>>,
 }
 
 impl Phone {
-    fn new(route: Route, mirror: Option<Arc<dyn MirrorSink>>) -> Self {
+    pub(super) fn new(route: Route, mirror: Option<Arc<dyn MirrorSink>>) -> Self {
         Self::with_routes(&[(route, "test-host")], mirror)
     }
 
@@ -326,7 +327,7 @@ impl Phone {
         }
     }
 
-    fn start(&self) -> SourceHandle {
+    pub(super) fn start(&self) -> SourceHandle {
         self.source
             .clone()
             .start(SourceSink {
@@ -345,21 +346,21 @@ impl Phone {
         dial
     }
 
-    async fn next_dial(&mut self) -> Dial {
+    pub(super) async fn next_dial(&mut self) -> Dial {
         timeout(WAIT, self.dial.recv()).await.unwrap().unwrap()
     }
 }
 
-async fn greet(peer: &mut DuplexStream) {
+pub(super) async fn greet(peer: &mut DuplexStream) {
     send(peer, Message::Hello(Box::new(fixture_hello()))).await;
     assert!(matches!(read(peer).await, Message::HelloAck(_)));
 }
 
-async fn send(peer: &mut DuplexStream, message: Message) {
+pub(super) async fn send(peer: &mut DuplexStream, message: Message) {
     codec::write(peer, &message).await.unwrap();
 }
 
-async fn read(peer: &mut DuplexStream) -> Message {
+pub(super) async fn read(peer: &mut DuplexStream) -> Message {
     timeout(WAIT, codec::read(peer)).await.unwrap().unwrap()
 }
 
@@ -378,7 +379,7 @@ async fn pong(peer: &mut DuplexStream, ping: Message) {
     .await;
 }
 
-async fn history_available(peer: &mut DuplexStream) {
+pub(super) async fn history_available(peer: &mut DuplexStream) {
     send(
         peer,
         Message::SourceStatus(SourceStatus {
@@ -414,14 +415,14 @@ async fn sync_page(peer: &mut DuplexStream, tier: Tier, seq: i64, more: bool) {
     .await;
 }
 
-async fn silence(peer: &mut DuplexStream) {
+pub(super) async fn silence(peer: &mut DuplexStream) {
     assert!(
         timeout(WAIT, codec::read(peer)).await.is_err(),
         "unexpected wire traffic"
     );
 }
 
-async fn eof(peer: &mut DuplexStream) {
+pub(super) async fn eof(peer: &mut DuplexStream) {
     assert!(matches!(
         timeout(WAIT, codec::read(peer)).await.unwrap(),
         Err(RemoteError::Io(error)) if error.kind() == std::io::ErrorKind::UnexpectedEof
@@ -435,24 +436,6 @@ async fn an_empty_sink_tier_list_sends_no_sync() {
     let mut dial = phone.connect().await;
     history_available(&mut dial.peer).await;
     silence(&mut dial.peer).await;
-}
-
-#[tokio::test(start_paused = true)]
-async fn desktop_detail_still_syncs_all_tiers_before_requesting_recent_rows() {
-    let mut phone = Phone::new(Route::Lan, Some(FakeMirror::new(DESKTOP_TIERS)));
-    let handle = phone.start();
-    let mut dial = phone.connect().await;
-    handle.control().set_detail_interest(true);
-    assert!(matches!(read(&mut dial.peer).await, Message::Interest(interest) if interest.detail));
-    history_available(&mut dial.peer).await;
-    for tier in DESKTOP_TIERS {
-        sync_request(&mut dial.peer, *tier).await;
-        sync_page(&mut dial.peer, *tier, 1, false).await;
-    }
-    assert!(matches!(
-        read(&mut dial.peer).await,
-        Message::RecentRequest { .. }
-    ));
 }
 
 #[tokio::test(start_paused = true)]
@@ -577,6 +560,26 @@ async fn the_injected_current_thread_runtime_dials_on_paused_time_and_stop_close
 }
 
 #[tokio::test(start_paused = true)]
+async fn sleep_reports_the_session_ended_without_a_failure_and_wake_dials_again() {
+    let mut phone = Phone::new(Route::Lan, None);
+    let _handle = phone.start();
+    let mut dial = phone.connect().await;
+    phone.source.sleep();
+    eof(&mut dial.peer).await;
+    let status = timeout(WAIT, phone.status.wait_for(|status| !status.connected))
+        .await
+        .unwrap()
+        .unwrap()
+        .clone();
+    assert!(!status.retrying && !status.dialing);
+    assert_eq!((status.error, status.failure_kind), (None, None));
+    assert!(timeout(WAIT, phone.dial.recv()).await.is_err());
+    phone.source.wake();
+    let _next_dial = phone.connect().await;
+    assert!(phone.status.borrow().connected);
+}
+
+#[tokio::test(start_paused = true)]
 async fn resume_without_quiesce_keeps_the_live_session() {
     let mut phone = Phone::new(Route::Lan, None);
     let _handle = phone.start();
@@ -606,8 +609,8 @@ async fn a_panicking_mirror_write_publishes_one_internal_failure() {
     let _handle = phone.start();
     let mut dial = phone.connect().await;
     history_available(&mut dial.peer).await;
-    sync_request(&mut dial.peer, Tier::M1).await;
-    sync_page(&mut dial.peer, Tier::M1, 7, true).await;
+    sync_request(&mut dial.peer, Tier::M15).await;
+    sync_page(&mut dial.peer, Tier::M15, 7, true).await;
 
     let status = timeout(WAIT, phone.status.wait_for(|status| !status.connected))
         .await
@@ -669,8 +672,8 @@ async fn retry_after_a_writer_panic_waits_for_the_mirror_write_to_finish() {
     let handle = phone.start();
     let mut dial = phone.connect().await;
     history_available(&mut dial.peer).await;
-    sync_request(&mut dial.peer, Tier::M1).await;
-    sync_page(&mut dial.peer, Tier::M1, 7, true).await;
+    sync_request(&mut dial.peer, Tier::M15).await;
+    sync_page(&mut dial.peer, Tier::M15, 7, true).await;
     timeout(WAIT, entered).await.unwrap().unwrap();
 
     dial.writes.panic_on_write.store(true, Ordering::Relaxed);
@@ -699,7 +702,23 @@ async fn retry_after_a_writer_panic_waits_for_the_mirror_write_to_finish() {
     timeout(WAIT, retry).await.unwrap();
     let mut next = phone.connect().await;
     history_available(&mut next.peer).await;
-    let cursor = sync_request(&mut next.peer, Tier::M1).await.after.unwrap();
+    // Live detail is on by now, so recent rows come before the sync resumes.
+    assert!(matches!(
+        read(&mut next.peer).await,
+        Message::RecentRequest { .. }
+    ));
+    send(
+        &mut next.peer,
+        Message::RecentRows {
+            epoch: fixture_hello().db_instance_uuid,
+            tier: Tier::S10,
+            complete_to_ms: 0,
+            layouts: vec![],
+            rows: vec![],
+        },
+    )
+    .await;
+    let cursor = sync_request(&mut next.peer, Tier::M15).await.after.unwrap();
     assert_eq!(cursor.seq, 7);
 }
 
@@ -881,27 +900,32 @@ async fn sync_cursor_floor_and_truncation_run_off_the_shared_runtime() {
     let _handle = phone.start();
     let mut dial = phone.connect().await;
     history_available(&mut dial.peer).await;
-    let first = sync_request(&mut dial.peer, Tier::M1).await;
+    let first = sync_request(&mut dial.peer, Tier::M15).await;
     let floor = first.from_ms.unwrap() + 1_000_000;
     send(
         &mut dial.peer,
         Message::Truncated {
-            tier: Tier::M1,
+            tier: Tier::M15,
             earliest_ts_ms: floor,
             epoch: fixture_hello().db_instance_uuid,
         },
     )
     .await;
-    let restarted = sync_request(&mut dial.peer, Tier::M1).await;
+    let restarted = sync_request(&mut dial.peer, Tier::M15).await;
     assert_eq!(restarted.after, None);
     assert_eq!(restarted.from_ms, Some(floor));
     let mut observed = Vec::new();
-    for _ in 0..4 {
+    for _ in 0..8 {
         observed.push(timeout(WAIT, calls.recv()).await.unwrap().unwrap());
     }
     assert_eq!(
         observed,
         [
+            // The survey of both tiers, then the first tier's own position.
+            (MirrorCall::Cursor, true),
+            (MirrorCall::Floor, true),
+            (MirrorCall::Cursor, true),
+            (MirrorCall::Floor, true),
             (MirrorCall::Cursor, true),
             (MirrorCall::Floor, true),
             (MirrorCall::Truncated, true),
@@ -918,8 +942,8 @@ async fn quiesce_waits_for_the_commit_then_closes_and_resumes_from_its_cursor() 
     let _handle = phone.start();
     let mut dial = phone.connect().await;
     history_available(&mut dial.peer).await;
-    sync_request(&mut dial.peer, Tier::M1).await;
-    sync_page(&mut dial.peer, Tier::M1, 7, true).await;
+    sync_request(&mut dial.peer, Tier::M15).await;
+    sync_page(&mut dial.peer, Tier::M15, 7, true).await;
     timeout(WAIT, entered).await.unwrap().unwrap();
     let mut quiesced = phone.source.quiesce();
     tokio::select! {
@@ -940,7 +964,7 @@ async fn quiesce_waits_for_the_commit_then_closes_and_resumes_from_its_cursor() 
         epoch: fixture_hello().db_instance_uuid,
         seq: 7,
     };
-    assert_eq!(mirror.cursors.lock_ok().get(&Tier::M1), Some(&committed));
+    assert_eq!(mirror.cursors.lock_ok().get(&Tier::M15), Some(&committed));
     assert!(
         timeout(Duration::from_secs(65), phone.dial.recv())
             .await
@@ -950,7 +974,7 @@ async fn quiesce_waits_for_the_commit_then_closes_and_resumes_from_its_cursor() 
     let mut next = phone.connect().await;
     history_available(&mut next.peer).await;
     assert_eq!(
-        sync_request(&mut next.peer, Tier::M1).await.after,
+        sync_request(&mut next.peer, Tier::M15).await.after,
         Some(committed)
     );
     assert!(phone.dial.try_recv().is_err());
@@ -1027,8 +1051,8 @@ async fn route_loss_closes_during_ingest_and_the_redial_uses_the_committed_curso
     let _handle = phone.start();
     let mut dial = phone.connect().await;
     history_available(&mut dial.peer).await;
-    sync_request(&mut dial.peer, Tier::M1).await;
-    sync_page(&mut dial.peer, Tier::M1, 7, true).await;
+    sync_request(&mut dial.peer, Tier::M15).await;
+    sync_page(&mut dial.peer, Tier::M15, 7, true).await;
     timeout(WAIT, entered).await.unwrap().unwrap();
 
     phone.source.network_changed_with(LocalNetwork {
@@ -1048,7 +1072,7 @@ async fn route_loss_closes_during_ingest_and_the_redial_uses_the_committed_curso
     let mut next = phone.connect().await;
     history_available(&mut next.peer).await;
     assert_eq!(
-        sync_request(&mut next.peer, Tier::M1)
+        sync_request(&mut next.peer, Tier::M15)
             .await
             .after
             .unwrap()
@@ -1117,8 +1141,8 @@ async fn a_blocked_ingest_does_not_delay_a_path_ping_or_its_deadline() {
     let _handle = phone.start();
     let mut dial = phone.connect().await;
     history_available(&mut dial.peer).await;
-    sync_request(&mut dial.peer, Tier::M1).await;
-    sync_page(&mut dial.peer, Tier::M1, 7, true).await;
+    sync_request(&mut dial.peer, Tier::M15).await;
+    sync_page(&mut dial.peer, Tier::M15, 7, true).await;
     timeout(WAIT, entered).await.unwrap().unwrap();
 
     let changed = Instant::now();
@@ -1147,7 +1171,7 @@ async fn a_blocked_ingest_does_not_delay_a_path_ping_or_its_deadline() {
     let mut redial = phone.connect().await;
     history_available(&mut redial.peer).await;
     assert_eq!(
-        sync_request(&mut redial.peer, Tier::M1)
+        sync_request(&mut redial.peer, Tier::M15)
             .await
             .after
             .unwrap()
@@ -1243,8 +1267,8 @@ async fn a_network_change_while_draining_rejects_the_older_promotion() {
     let mut active = phone.connect().await;
     assert_eq!(active.target.route, Route::Tailscale);
     history_available(&mut active.peer).await;
-    sync_request(&mut active.peer, Tier::M1).await;
-    sync_page(&mut active.peer, Tier::M1, 7, true).await;
+    sync_request(&mut active.peer, Tier::M15).await;
+    sync_page(&mut active.peer, Tier::M15, 7, true).await;
     timeout(WAIT, entered).await.unwrap().unwrap();
 
     phone.source.network_changed_with(BOTH_UP);
