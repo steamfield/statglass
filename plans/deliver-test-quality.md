@@ -320,3 +320,4 @@ names a make target or says it is run by hand. `tests/README.md` is the map. Fix
 - Hosts page: the grid holds each card at 400 px or more, so at a 360 px window the cards are clipped (found by lane 2/a, not fixed: product code).
 - Ten-host handover offers are 1,282 bytes; `rfc-ios-app.md` says about 1 KB and an ignored test expected under 1,200. Nothing enforces a size. `handover_bundle_fits_ten_hosts_in_a_qr` still shows the code fits.
 - Wall-clock limits left: the agent's first-pass test, the desktop query settle guard and the opt-in usage-volume checks.
+- `network_process_ticks_stay_within_allocation_and_call_budgets` (`make rust-perf`) goes over its limit of 12 engine allocations per tick when other programs start many processes during the run. On 2026-12-23 this work and the commit before it both averaged about 11 on a quiet Mac and both exceeded 12 on a busy one.
