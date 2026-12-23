@@ -140,6 +140,11 @@ class ListingTests(unittest.TestCase):
     def test_a_file_the_config_leaves_out_fails(self):
         self.assertEqual(self.errors(["a.spec.ts:1:1"]), ["e2e/b.spec.ts: pw.config.ts keeps pw from running it"])
 
+    def test_a_file_named_only_in_a_test_title_fails(self):
+        self.assertEqual(self.errors(["  [webkit] › a.spec.ts:9:1 › pages › b.spec.ts:1:1 handles a missing reply"]), [
+            "e2e/b.spec.ts: pw.config.ts keeps pw from running it"
+        ])
+
     def test_a_file_only_the_runner_knows_fails(self):
         self.assertEqual(self.errors(["a.spec.ts", "b.spec.ts", "deep/c.spec.ts"]), [
             "e2e/deep/c.spec.ts: pw runs it, but scripts/architecture/suite_layout.py does not expect it to"

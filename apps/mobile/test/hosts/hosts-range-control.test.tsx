@@ -20,6 +20,7 @@ import { ModuleScreen } from "@/module";
 import { Text } from "@/ui/text";
 
 const MINUTE = 60_000;
+const hidden = { includeHiddenElements: true };
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -49,6 +50,7 @@ test("the hosts header range control changes the rows' history window", async ()
     name: /^MacBook Pro.*CPU history over the last 15 minutes(?!, loading)/,
   });
   expect(lastRowRead(history)).toEqual({ windowMs: 15 * MINUTE, columns: 60 });
+  expect(screen.getAllByText("−15m", hidden)[0]).toBeOnTheScreen();
   const [hour] = screen.getAllByRole("tab", { name: "1h, History range" });
   if (!hour) throw new Error("Expected the hosts header range control");
   await fireEvent.press(hour);
@@ -58,6 +60,9 @@ test("the hosts header range control changes the rows' history window", async ()
     })
   ).toBeOnTheScreen();
   expect(lastRowRead(history)).toEqual({ windowMs: 60 * MINUTE, columns: 60 });
+  expect(screen.getAllByText("−1h", hidden)[0]).toBeOnTheScreen();
+  expect(screen.getAllByText("−30m", hidden)[0]).toBeOnTheScreen();
+  expect(screen.queryByText("−15m", hidden)).toBeNull();
 });
 
 const pagerRoutes = getMockContext({

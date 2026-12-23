@@ -230,6 +230,12 @@ export function retryBackoffHost(remotes: MockRemotes, id: string): boolean {
   return true;
 }
 
+/** Stops the backoff schedule, so a disposed transport dials nothing. */
+export function disposeBackoff(remotes: MockRemotes) {
+  for (const { timer } of timersFor(remotes).values()) clearTimeout(timer);
+  timersFor(remotes).clear();
+}
+
 /**
  * Puts every enabled remote host into local_offline and waiting for the network:
  * this Mac has no network, so no route can answer. Hosts with connections

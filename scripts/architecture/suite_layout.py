@@ -25,7 +25,8 @@ IGNORE = re.compile(
     r'^[ \t]*#\[(?:cfg_attr\(.*,\s*)?ignore(?:\s*=\s*"(?P<reason>(?:[^"\\]|\\.)*)")?\s*\)?\]', re.MULTILINE
 )
 MAKE_TARGET = re.compile(r"\bmake ([a-z][a-z0-9-]*)")
-LISTED_FILE = re.compile(r"[^\s\"]+\.(?:test|spec)\.[cm]?[jt]sx?")
+# A file on its own line, or `[project] › file:line:column › title`. Never one named in a title.
+LISTED_FILE = re.compile(r"^\s*(?:\[[^\]\n]+\] › )?([^\s\"›]+\.(?:test|spec)\.[cm]?[jt]sx?)(?=:\d+:\d+(?: |$)|\s*$)", re.MULTILINE)
 VENDOR = "vendor/"
 
 

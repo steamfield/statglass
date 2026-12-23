@@ -104,6 +104,9 @@ it("schedules each backoff from the transport clock and doubles the wait", async
       dialing: false,
       next_attempt_ms: 1_799_999_937_500,
     });
+    t.dispose();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(await status()).toMatchObject({ attempt: 4, dialing: false });
   } finally {
     t.dispose();
     vi.useRealTimers();

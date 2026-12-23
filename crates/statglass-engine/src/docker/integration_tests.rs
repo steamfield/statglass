@@ -455,33 +455,32 @@ async fn shared_quiet_logs_use_two_slots_and_recover_after_unsubscribe() {
 async fn quiet_event_stream_survives_finite_request_timeout() {
     let fixture = Fixture::new(0).await;
     let adapter = at_current_time(fixture.adapter()).await;
-    let (first_event, opened) = tokio::sync::oneshot::channel();
+    let (forward, mut received) = tokio::sync::mpsc::unbounded_channel();
     let reader = tokio::spawn(async move {
         let mut events = Box::pin(adapter.events());
-        assert_eq!(events.next().await.unwrap().unwrap().action, "start");
-        first_event.send(()).unwrap();
-        events.next().await.unwrap().unwrap()
+        while let Some(event) = events.next().await {
+            forward.send(event).unwrap();
+        }
     });
-    settled(|| fixture.state.event_requests.load(Ordering::SeqCst) == 1).await;
-    let event = |time| {
-        format!(
-            "{{\"Type\":\"container\",\"Action\":\"start\",\"Actor\":{{\"ID\":\"abc123\"}},\"timeNano\":{time}}}\n"
-        )
-        .into_bytes()
-    };
-    fixture.state.events.send(event(1)).unwrap();
-    at_current_time(opened).await.unwrap();
+    // The daemon answers with headers as it subscribes. The client has to read them
+    // before the clock moves, because the request deadline does cover the headers.
+    settled(|| fixture.state.events.receiver_count() == 1).await;
+    for _ in 0..10_000 {
+        tokio::task::yield_now().await;
+    }
 
-    // The second reply stays gated while the stream sits beyond the 2 s request deadline.
-    tokio::time::advance(Duration::from_millis(2300)).await;
-    fixture
-        .state
-        .events
-        .send(event(1_770_000_000_000_000_000_i64))
-        .unwrap();
-    let event = at_current_time(reader).await.unwrap();
-    assert_eq!(event.action, "start");
-    assert_eq!(event.time_ns, "1770000000000000000");
+    // Quiet past the 2 s request deadline, before the first event and between events.
+    for time in [1_770_000_000_000_000_000_i64, 1_770_000_000_000_000_001] {
+        tokio::time::advance(Duration::from_millis(2300)).await;
+        let event = format!(
+            "{{\"Type\":\"container\",\"Action\":\"start\",\"Actor\":{{\"ID\":\"abc123\"}},\"timeNano\":{time}}}\n"
+        );
+        fixture.state.events.send(event.into_bytes()).unwrap();
+        let event = at_current_time(received.recv()).await.unwrap().unwrap();
+        assert_eq!(event.action, "start");
+        assert_eq!(event.time_ns, time.to_string());
+    }
+    reader.abort();
 }
 
 #[tokio::test]

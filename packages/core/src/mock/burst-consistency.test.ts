@@ -340,17 +340,19 @@ describe("other bucketed fixtures follow the live shapes", () => {
         5
       );
       if (res.status !== "ok") throw new Error(`usage ${by} failed`);
-      let compared = 0;
-      for (const app of res.data.apps) {
-        const values = app.values.filter((v): v is number => v !== null);
-        if (values.length === 0 || app.avg === null) continue;
-        compared++;
+      const measured = res.data.apps
+        .map(({ avg, values }) => ({
+          avg: avg ?? Number.NaN,
+          values: values.filter((v) => v !== null),
+        }))
+        .filter(({ values }) => values.length > 0);
+      expect(measured.length, by).toBeGreaterThan(0);
+      for (const { avg, values } of measured) {
         const mean = values.reduce((n, v) => n + v, 0) / values.length;
-        expect(Math.abs(mean - app.avg)).toBeLessThan(
-          1e-9 * Math.max(1, Math.abs(app.avg))
+        expect(Math.abs(mean - avg)).toBeLessThan(
+          1e-9 * Math.max(1, Math.abs(avg))
         );
       }
-      expect(compared, by).toBeGreaterThan(0);
     }
   });
 
