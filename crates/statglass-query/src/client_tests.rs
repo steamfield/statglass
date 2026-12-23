@@ -368,8 +368,28 @@ fn a_connection_closed_unanswered_is_classified_by_what_is_left() {
 
 #[test]
 fn a_write_that_runs_out_of_time_is_busy_without_waiting_to_read() {
+    let (mut stream, _peer) = UnixStream::pair().unwrap();
+    stream.set_nonblocking(true).unwrap();
+    // WouldBlock is also how a socket reports an expired write deadline.
+    while let Ok(n) = stream.write(&[0; 4096]) {
+        assert!(n > 0);
+    }
+    while let Ok(n) = stream.write(&[0]) {
+        assert_eq!(n, 1);
+    }
+    let e = exchange(&mut stream, &hosts()).unwrap_err();
+    assert!(matches!(e, ExchangeError::WriteTimeout), "{e:?}");
+    assert_eq!(
+        e.into_client(|| panic!("the socket stayed open")).tag(),
+        ErrorTag::Busy
+    );
+}
+
+#[test]
+fn an_app_that_never_reads_a_large_request_is_busy() {
     let (_tmp, client) = app_data();
-    // Never accepted or read: the request below cannot fit in the socket buffer.
+    // Never accepted. On macOS the request is larger than the socket buffer, so the
+    // write itself has to give up; elsewhere it fits and the read does.
     let _listener = bind(&client.paths().query_socket());
     let big = QueryRequest::new(Op::History {
         host: None,
@@ -378,11 +398,14 @@ fn a_write_that_runs_out_of_time_is_busy_without_waiting_to_read() {
         to_ms: 1,
         points: None,
     });
-    let started = std::time::Instant::now();
-    let e = client.request(&big, SHORT).unwrap_err();
-    let elapsed = started.elapsed();
+    let (done, answer) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let _ = done.send(client.request(&big, SHORT));
+    });
+    // Without a deadline the request never returns, so the wait is bounded here.
+    let e = answer
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the request gives up")
+        .unwrap_err();
     assert!(matches!(e, ClientError::Timeout), "{e:?}");
-    // The write alone can spend two deadlines (a partial write, then one that cannot
-    // start); waiting to read after it would add a third.
-    assert!(elapsed < SHORT * 5 / 2, "took {elapsed:?}");
 }

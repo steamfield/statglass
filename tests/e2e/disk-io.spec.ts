@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { chartsReady } from "./helpers/charts-ready";
+import { shot } from "./helpers/shot";
 
 for (const theme of ["dark", "light"] as const) {
   for (const width of [360, 1280]) {
@@ -10,11 +11,8 @@ for (const theme of ["dark", "light"] as const) {
         : "fits volume capacity";
     test(`Disk I/O ${theme} ${width}px ${capacity} and keeps Disk by app present and accessible`, async ({
       page,
-    }, info) => {
+    }) => {
       await page.setViewportSize({ width, height: 900 });
-      if (width === 360) {
-        await page.emulateMedia({ reducedMotion: "reduce" });
-      }
       await page.goto(
         `/?window=dashboard&route=/dashboard/disk&theme=${theme}&scenario=disk-io-comparison`
       );
@@ -64,15 +62,10 @@ for (const theme of ["dark", "light"] as const) {
       await page.getByRole("main").evaluate((main) => {
         main.scrollTop = 0;
       });
-      await page.screenshot({
-        path: `test-results/screens/disk-io-${theme}-${width}-${info.project.name}.png`,
-        fullPage: true,
-      });
+      await shot(page, `disk-io-${theme}-${width}`, { fullPage: true });
       await table.scrollIntoViewIfNeeded();
       if (width === 360) {
-        await page.screenshot({
-          path: `test-results/screens/disk-io-processes-${theme}-${width}-${info.project.name}.png`,
-        });
+        await shot(page, `disk-io-processes-${theme}-${width}`);
       }
       const axe = await new AxeBuilder({ page })
         .include("main")
@@ -84,9 +77,8 @@ for (const theme of ["dark", "light"] as const) {
 
   test(`Disk I/O ${theme} 1280px shows an accessible low-space warning on the first screen`, async ({
     page,
-  }, info) => {
+  }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
-    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(
       `/?window=dashboard&route=/dashboard/disk&theme=${theme}&scenario=disk-low-space`
     );
@@ -102,9 +94,7 @@ for (const theme of ["dark", "light"] as const) {
     await expect(
       page.getByRole("img", { name: /^Average request time:/ })
     ).toBeVisible();
-    await page.screenshot({
-      path: `test-results/screens/disk-io-low-space-${theme}-${info.project.name}.png`,
-    });
+    await shot(page, `disk-io-low-space-${theme}`);
     const axe = await new AxeBuilder({ page })
       .include('section[aria-label="Volume capacity"]')
       .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
@@ -218,7 +208,6 @@ test("a process checkbox at the viewport edge stays under the pointer during foc
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 900 });
-  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.clock.setFixedTime(new Date("2026-10-13T17:30:05Z"));
   await page.goto("/?window=dashboard&route=/dashboard/disk&ticks=0");
   const checkbox = page.getByRole("checkbox", {

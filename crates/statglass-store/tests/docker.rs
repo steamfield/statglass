@@ -464,7 +464,7 @@ fn aggregate_population_segments_survive_rollup_and_cannot_cross_engines_or_muta
 /// Real SQLite admission churn at the unchanged production allowance. Run in release:
 /// cargo test -p statglass-store --release --test docker default_allowance_churn -- --ignored --nocapture
 #[test]
-#[ignore = "128-container churn across the 37.5 MB allowance; run release for evidence"]
+#[ignore = "128-container churn across the 37.5 MB allowance; run by hand with --ignored --nocapture in release"]
 fn default_allowance_churn() {
     let dir = temp_dir("docker-churn");
     let store = open(&dir, "h.sqlite");

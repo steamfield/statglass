@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { chartsReady } from "./helpers/charts-ready";
 import { mockGiphyMedia } from "./helpers/mock-giphy";
+import { shot } from "./helpers/shot";
 
 /**
  * The dev gallery renders every widget and app component on the mock
@@ -36,9 +37,7 @@ async function openGallery(page: Page, theme: string) {
 
 for (const theme of THEMES) {
   test.describe(`gallery (${theme})`, () => {
-    test("renders without console errors and screenshots", async ({
-      page,
-    }, info) => {
+    test("renders without console errors and screenshots", async ({ page }) => {
       const errors = trackConsoleErrors(page);
       await openGallery(page, theme);
       await expect(page.locator("[data-chart-loading]")).toHaveCount(3);
@@ -64,10 +63,7 @@ for (const theme of THEMES) {
           { timeout: 2000 }
         )
         .toBe(0);
-      await page.screenshot({
-        path: `test-results/screens/gallery-${theme}-${info.project.name}.png`,
-        fullPage: true,
-      });
+      await shot(page, `gallery-${theme}`, { fullPage: true });
       expect(errors).toEqual([]);
     });
 
@@ -115,7 +111,7 @@ const ROUTES = [
 
 for (const theme of THEMES) {
   for (const route of ROUTES) {
-    test(`${route.name} (${theme}) renders`, async ({ page }, info) => {
+    test(`${route.name} (${theme}) renders`, async ({ page }) => {
       const errors = trackConsoleErrors(page);
       await page.setViewportSize(
         route.name === "popover"
@@ -125,9 +121,7 @@ for (const theme of THEMES) {
       await page.goto(`${route.url}&theme=${theme}&ticks=0`);
       await expect(page.getByText(route.ready).first()).toBeVisible();
       await chartsReady(page);
-      await page.screenshot({
-        path: `test-results/screens/${route.name}-${theme}-${info.project.name}.png`,
-      });
+      await shot(page, `${route.name}-${theme}`);
       expect(errors).toEqual([]);
     });
   }

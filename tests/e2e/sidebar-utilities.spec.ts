@@ -105,7 +105,6 @@ test("only the sidebar entries and the page scroll at a short window height, nev
 }) => {
   await page.setViewportSize({ width: 1000, height: 520 });
   // The page's enter transform contains the escaping content until it ends.
-  await page.emulateMedia({ reducedMotion: "reduce" });
   for (const route of ["cpu", "memory", "timeline"]) {
     await page.goto(`/?route=/dashboard/${route}`);
     // The process table's visually hidden live region sits far below the

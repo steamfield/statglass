@@ -1,6 +1,7 @@
 import "react-native-gesture-handler/jestSetup";
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 import { mockAppState } from "@test/helpers/mock-app-state";
+import { dragCallbacks } from "@test/helpers/reorderable-list-mock";
 import { renderWithProviders } from "@test/render";
 import { act, fireEvent } from "@testing-library/react-native";
 import * as Battery from "expo-battery";
@@ -21,37 +22,14 @@ import {
 import { fireGestureHandler } from "react-native-gesture-handler/jest-utils";
 import ReorderableList, {
   NestedReorderableList,
-  type ReorderableListProps,
   ScrollViewContainer,
 } from "react-native-reorderable-list";
 import { ReorderList } from "@/ui/reorder-list";
 
-jest.mock("react-native-reanimated", () => ({
-  ...require("@test/ui/reanimated-list-stub").reanimatedListStub,
-  runOnJS: (callback: unknown) => callback,
-  runOnUI:
-    <Args extends unknown[]>(callback: (...args: Args) => void) =>
-    (...args: Args) => {
-      setTimeout(() => callback(...args), 0);
-    },
-}));
-
-// Render the real list, capturing the public callbacks that its UI worklets
-// and drop animation would deliver on a phone.
-jest.mock("react-native-reorderable-list", () => {
-  const list: typeof import("react-native-reorderable-list") =
-    jest.requireActual("react-native-reorderable-list");
-  return {
-    ...list,
-    __esModule: true,
-    default: jest.fn((props: ReorderableListProps<unknown>) => (
-      <list.default {...props} />
-    )),
-    NestedReorderableList: jest.fn((props: ReorderableListProps<unknown>) => (
-      <list.NestedReorderableList {...props} />
-    )),
-  };
-});
+jest.mock(
+  "react-native-reorderable-list",
+  () => require("@test/helpers/reorderable-list-mock").reorderableListMock
+);
 
 const names: Readonly<Record<string, string>> = {
   unavailable: "Unavailable GPU",
@@ -119,9 +97,7 @@ async function renderList({
   }
 
   const view = await renderWithProviders(<Example />);
-  const callbacks = jest.mocked(
-    nested ? NestedReorderableList : ReorderableList
-  ).mock.lastCall?.[0];
+  const callbacks = dragCallbacks(nested);
   return {
     ...view,
     callbacks,
@@ -386,7 +362,7 @@ it("offers only valid VoiceOver moves and moves the named item by one row", asyn
 
 it("uses the library's nested list inside its scroll container", async () => {
   const { getByRole } = await renderList({ nested: true });
-  expect(jest.mocked(NestedReorderableList).mock.lastCall?.[0]).toMatchObject({
+  expect(dragCallbacks(true)).toMatchObject({
     scrollEnabled: false,
   });
   expect(ReorderableList).not.toHaveBeenCalled();

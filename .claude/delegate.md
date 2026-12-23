@@ -40,8 +40,8 @@ iPhone plan it is:
 make agent-config-check agent-config-test agent-hooks-test verification-test architecture-check architecture-test rust-check appstore-check rust-test bindings-check mobile-check mobile-rust-check && bun run check
 ```
 
-`make updater-patch-test` fails in any worktree nested under the main checkout; it runs once
-from main after landing, not in a lane.
+Lanes that add, move or rename a test file also run `make test-layout`; `tests/README.md` says where
+each kind goes.
 
 ## Commits
 

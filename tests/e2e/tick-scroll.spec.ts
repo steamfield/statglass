@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { shot } from "./helpers/shot";
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -93,7 +94,7 @@ test("live reduced-motion and Performance mode tokens prevent scrolling", async 
 
 test("area charts move an HTML layer while grid, markers and labels stay fixed", async ({
   page,
-}, testInfo) => {
+}) => {
   await page.goto("/tests/e2e/fixtures/tick-scroll/index.html?chart=1");
   await expect(page.getByRole("img", { name: "CPU test chart" })).toBeVisible();
   const result = await page.evaluate(() => {
@@ -131,9 +132,9 @@ test("area charts move an HTML layer while grid, markers and labels stay fixed",
   await expect(page.getByRole("img")).toHaveCount(1);
   await expect(page.getByText("100%", { exact: true })).toBeVisible();
   await expect(page.getByText("4s", { exact: true })).toBeVisible();
-  await page
-    .locator("[data-chart]")
-    .screenshot({ path: testInfo.outputPath("chart-scroll-start.png") });
+  await shot(page.locator("[data-chart]"), "chart-scroll-start", {
+    animations: "allow",
+  });
   await page.evaluate(() => {
     for (const animation of document.getAnimations()) animation.finish();
     // Compare paint order independently of compositor rasterization differences.

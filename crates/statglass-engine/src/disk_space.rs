@@ -167,13 +167,21 @@ impl SpaceService {
     }
 
     fn start_plan(&self, plan: ScanPlan) -> Result<SpaceScanStatus, SpaceError> {
+        self.start_plan_with(plan, platform::start)
+    }
+
+    fn start_plan_with(
+        &self,
+        plan: ScanPlan,
+        start_scan: impl FnOnce(ScanPlan, bool) -> Result<Arc<Scan>, ScanError>,
+    ) -> Result<SpaceScanStatus, SpaceError> {
         let mut inner = self.inner.lock_ok();
         self.settle(&mut inner);
         if inner.running.is_some() {
             return Err(SpaceError::Busy);
         }
         let volume = plan.volume.mount.clone();
-        let scan = match platform::start(plan, self.summary.is_some()) {
+        let scan = match start_scan(plan, self.summary.is_some()) {
             Ok(scan) => scan,
             Err(e) => {
                 inner.ended = Some((SpacePhase::Failed, Some(e.to_string()), volume));
@@ -425,7 +433,20 @@ mod platform {
 mod tests {
     use super::*;
     use std::collections::HashSet;
+    use std::sync::mpsc;
     use std::time::{Duration, Instant};
+
+    use statglass_collect::disk_space::{ListError, Lister, Listing, StdLister};
+
+    struct Blocked(mpsc::Sender<()>, mpsc::Receiver<()>);
+
+    impl Lister for Blocked {
+        fn list(&mut self, _: &Path, _: u64, _: &mut Listing) -> Result<(), ListError> {
+            let _ = self.0.send(());
+            let _ = self.1.recv();
+            Ok(())
+        }
+    }
 
     fn plan(root: &std::path::Path) -> ScanPlan {
         ScanPlan {
@@ -499,16 +520,44 @@ mod tests {
     fn one_scan_at_a_time_and_cancel_keeps_the_previous_report() {
         let dir = tree(20);
         let service = SpaceService::new();
-        let first = service.start_plan(plan(dir.path())).unwrap().report_id;
-        wait(&service, SpacePhase::Done);
-        let big = tree(3000);
-        let second = service.start_plan(plan(big.path())).unwrap();
+        let (finished, done) = mpsc::channel();
+        let first = service
+            .start_plan_with(plan(dir.path()), |plan, _| {
+                Scan::start(plan, StdLister::default, move || {
+                    let _ = finished.send(());
+                })
+            })
+            .unwrap()
+            .report_id;
+        done.recv_timeout(Duration::from_secs(30)).unwrap();
+        assert_eq!(service.status().phase, SpacePhase::Done);
+
+        let mut blocked = plan(dir.path());
+        blocked.threads = 1;
+        let (release, gate) = mpsc::channel();
+        let (entered, entry) = mpsc::channel();
+        let gate = Mutex::new(Some(Blocked(entered, gate)));
+        let (finished, done) = mpsc::channel();
+        let second = service
+            .start_plan_with(blocked, |plan, _| {
+                Scan::start(
+                    plan,
+                    move || gate.lock_ok().take().unwrap(),
+                    move || {
+                        let _ = finished.send(());
+                    },
+                )
+            })
+            .unwrap();
+        entry.recv_timeout(Duration::from_secs(30)).unwrap();
         assert!(matches!(
             service.start_plan(plan(dir.path())),
             Err(SpaceError::Busy)
         ));
         service.cancel();
-        let ended = wait(&service, SpacePhase::Cancelled);
+        release.send(()).unwrap();
+        done.recv_timeout(Duration::from_secs(30)).unwrap();
+        let ended = service.status();
         assert_eq!(ended.phase, SpacePhase::Cancelled);
         assert_ne!(second.report_id, first);
         assert_eq!(service.report().map(|r| Some(r.id)), Some(first));

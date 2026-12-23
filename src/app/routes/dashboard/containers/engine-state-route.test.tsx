@@ -11,25 +11,31 @@ afterEach(() => {
 
 it("opens Docker Desktop from the not-running card and shows the live page once the engine answers", async () => {
   // Fake timers before render so the mock's launch delay runs on them.
-  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.useFakeTimers({
+    toFake: [
+      "Date",
+      "setTimeout",
+      "clearTimeout",
+      "setInterval",
+      "clearInterval",
+    ],
+  });
   const result = renderWithProviders(<ContainersRoute />, {
     transportOptions: { scenarios: ["docker-not-running"] },
   });
   try {
-    expect(
-      await screen.findByText("Docker Desktop isn’t running")
-    ).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(screen.getByText("Docker Desktop isn’t running")).toBeVisible();
     fireEvent.click(
       screen.getByRole("button", { name: "Open Docker Desktop" })
     );
-    expect(await screen.findByText("Starting Docker Desktop…")).toBeVisible();
+    expect(screen.getByText("Starting Docker Desktop…")).toBeVisible();
     expect(screen.getByText("Waiting for Docker Desktop…")).toBeVisible();
     expect(screen.queryByRole("table", { name: "Containers now" })).toBeNull();
 
     await act(() => vi.advanceTimersByTimeAsync(3_000));
-    expect(
-      await screen.findByRole("table", { name: "Containers now" })
-    ).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(screen.getByRole("table", { name: "Containers now" })).toBeVisible();
     expect(screen.queryByText("Starting Docker Desktop…")).toBeNull();
   } finally {
     result.unmount();
@@ -38,13 +44,22 @@ it("opens Docker Desktop from the not-running card and shows the live page once 
 });
 
 it("counts down to the next automatic attempt", async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.useFakeTimers({
+    toFake: [
+      "Date",
+      "setTimeout",
+      "clearTimeout",
+      "setInterval",
+      "clearInterval",
+    ],
+  });
   const result = renderWithProviders(<ContainersRoute />, {
     transportOptions: { scenarios: ["docker-not-running"] },
   });
   try {
     // The mock schedules the next attempt 8 s after the snapshot.
-    expect(await screen.findByText(/^Retrying in [78] s$/)).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(screen.getByText("Retrying in 8 s")).toBeVisible();
     await act(() => vi.advanceTimersByTimeAsync(3_000));
     expect(screen.getByText("Retrying in 5 s")).toBeVisible();
   } finally {

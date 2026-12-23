@@ -16,6 +16,24 @@ animation has not been seen on a simulator or a device.
 
 **2026-12-14 · iPhone Hosts.** Rows reserve their full layout from launch and hold readings through two missed updates or reconnects. Checked with mobile-check, connection tests and iPhone 17e simulator captures in light, dark and larger text. A paired cellular session remains open.
 
+## Test quality, reliability and speed (2026-12-23)
+
+[Plan and log](../plans/deliver-test-quality.md); [where each test lives](../tests/README.md).
+The Mac app, iPhone app and shared Rust suites run on controlled clocks, with no retries, and
+`make test-layout` (in `make check` and CI) keeps every test file under one runner.
+
+| Suite | Before | After |
+| --- | --- | --- |
+| Rust on the Mac | 2,365 tests, 103 s with `cargo test` | 2,365 tests, 16 to 21 s with cargo-nextest |
+| Vitest | 3,325 tests, 26 in `src/app` over 1 s | 3,260 tests, none in `src/app` over 1 s |
+| iPhone (prod runner) | 958 tests, 50 s | 945 tests, 25 s |
+| Playwright | 634 tests, two retries in CI | 584 tests against a production build, no retries |
+
+A WebKit stall caused 39 of the 65 retries seen in CI. With motion on it hit 12 of 147 runs on a
+Linux runner, and 0 of 294 with reduced motion, which is now the default for browser tests. GitHub's
+own runners have not run this yet. `make rust-test` falls back to `cargo test` until cargo-nextest is
+installed (`brew install cargo-nextest`).
+
 ## iPhone at a glance (2026-12-13)
 
 [Implementation and checks](../plans/deliver-ios-at-a-glance.md) for [the RFC](rfc-ios-at-a-glance.md) landed at `213efab8`.

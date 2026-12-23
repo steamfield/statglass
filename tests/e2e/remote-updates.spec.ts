@@ -1,9 +1,10 @@
 import { expect, test } from "@playwright/test";
+import { shot } from "./helpers/shot";
 
 for (const theme of ["dark", "light"]) {
   test(`incompatible host release explains coordinated upgrade (${theme})`, async ({
     page,
-  }, info) => {
+  }) => {
     await page.setViewportSize({ width: 1280, height: 860 });
     await page.goto(
       `/?route=/dashboard/hosts&scenario=multi-host,remote-update-blocked&theme=${theme}&ticks=0`
@@ -15,16 +16,14 @@ for (const theme of ["dark", "light"]) {
     await expect(guide).toBeEnabled();
     await guide.click();
     await expect(page.getByRole("alert")).toHaveCount(0);
-    await page.screenshot({
-      path: `test-results/screens/remote-update-blocked-${theme}-${info.project.name}.png`,
-    });
+    await shot(page, `remote-update-blocked-${theme}`);
   });
 }
 
 for (const theme of ["dark", "light"]) {
   test(`hosts behind this Mac raise a notice that links to Hosts (${theme})`, async ({
     page,
-  }, info) => {
+  }) => {
     await page.setViewportSize({ width: 1280, height: 860 });
     await page.goto(
       `/?window=dashboard&route=/dashboard/overview&scenario=hosts-outdated&theme=${theme}&ticks=0`
@@ -36,9 +35,7 @@ for (const theme of ["dark", "light"]) {
     await expect(
       page.getByRole("link", { name: /Hosts.*4 hosts need an update/ })
     ).toBeVisible();
-    await page.screenshot({
-      path: `test-results/screens/host-update-notice-${theme}-${info.project.name}.png`,
-    });
+    await shot(page, `host-update-notice-${theme}`);
     await notice.getByRole("button", { name: "Review hosts" }).click();
     await expect(page.getByRole("heading", { name: "Hosts" })).toBeVisible();
     await expect(notice).toHaveCount(0);
@@ -47,9 +44,7 @@ for (const theme of ["dark", "light"]) {
         "StatGlass 0.0.9 · 0.1.0 available, updates once reachable"
       )
     ).toBeVisible();
-    await page.screenshot({
-      path: `test-results/screens/hosts-versions-${theme}-${info.project.name}.png`,
-    });
+    await shot(page, `hosts-versions-${theme}`);
 
     await page.getByRole("button", { name: "Update all (3)" }).click();
     const dialog = page.getByRole("alertdialog");

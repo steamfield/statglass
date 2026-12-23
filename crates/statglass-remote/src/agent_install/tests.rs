@@ -230,7 +230,12 @@ impl Shell {
         let systemctl = SYSTEMCTL
             .replace("HOST_ID", HOST_ID)
             .replace("EPOCH", EPOCH);
-        for (name, text) in std::iter::once(("systemctl", systemctl.as_str())).chain(STUBS) {
+        // The fake service changes state synchronously, so local polling needs no delay.
+        let sleep = matches!(self.kind, Kind::Local).then_some(("sleep", "#!/bin/sh\nexit 0\n"));
+        for (name, text) in std::iter::once(("systemctl", systemctl.as_str()))
+            .chain(STUBS)
+            .chain(sleep)
+        {
             let path = stubs.join(name);
             setup.push_str(&format!(
                 "; printf '%s' {} > {}; chmod 755 {}",

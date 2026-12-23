@@ -3,6 +3,7 @@ import { createMockTransport } from "@core/mock-transport";
 import { HOUR_MS } from "@core/time-grid";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 import { setModuleClock } from "@test/helpers/module-screen";
+import { headerRightItem } from "@test/helpers/native-tree";
 import { renderWithProviders } from "@test/render";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { ExpoRoot, router, Stack } from "expo-router";
@@ -35,12 +36,7 @@ test("the host and module navigation bars share the selected history window", as
     { transport }
   );
   const cpu = await screen.findByRole("button", { name: /^CPU,/ });
-  const [rightItem] = view.container.queryAll(
-    ({ type, props }) =>
-      type === "RNSScreenStackHeaderSubview" &&
-      props.type === "right" &&
-      props.hidesSharedBackground === true
-  );
+  const rightItem = headerRightItem(view.container);
   if (!rightItem) throw new Error("No native right item for the history range");
   const hostRange = within(rightItem);
   expect(

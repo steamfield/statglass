@@ -61,6 +61,11 @@ test("performance gate runtime uses the requested React build and preview contro
     page.getByRole("heading", { name: "CPU", exact: true })
   ).toBeVisible();
   await expect(page.locator("html")).not.toHaveClass(/dark/);
+  // The budgets are for the motion people see; functional specs turn it off.
+  const moves = await page.evaluate(
+    () => matchMedia("(prefers-reduced-motion: no-preference)").matches
+  );
+  expect(moves).toBe(true);
 });
 
 /** Seconds of main-thread work, cumulative since `Performance.enable`. */

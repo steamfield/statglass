@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { chartsReady } from "./helpers/charts-ready";
+import { shot } from "./helpers/shot";
 
 /**
  * Sampling interval and history size limit (plan 4.15, D-059, D-061): the
@@ -17,18 +17,7 @@ function trackConsoleErrors(page: Page): string[] {
   return errors;
 }
 
-const shot = async (page: Page, name: string, project: string) => {
-  await chartsReady(page);
-  return page.screenshot({
-    animations: "disabled",
-    path: `test-results/screens/${name}-${project}.png`,
-    fullPage: true,
-  });
-};
-
-test("Settings: interval, size limit and history notices", async ({
-  page,
-}, info) => {
+test("Settings: interval, size limit and history notices", async ({ page }) => {
   const errors = trackConsoleErrors(page);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(
@@ -63,13 +52,13 @@ test("Settings: interval, size limit and history notices", async ({
   await expect(
     page.getByText(/Limited to about.*by the 750 MB limit/)
   ).toBeVisible();
-  await shot(page, "settings-history-limit", info.project.name);
+  await shot(page, "settings-history-limit", { waitForCharts: true });
   expect(errors).toEqual([]);
 });
 
 test("Timeline warns about the low-disk pause, not an old trim", async ({
   page,
-}, info) => {
+}) => {
   const errors = trackConsoleErrors(page);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(
@@ -81,7 +70,7 @@ test("Timeline warns about the low-disk pause, not an old trim", async ({
   ).toBeVisible();
   // The trim is 20 days back; a 24 h range never reaches it.
   await expect(page.getByText(/History trimmed/)).toHaveCount(0);
-  await shot(page, "timeline-low-disk", info.project.name);
+  await shot(page, "timeline-low-disk", { waitForCharts: true });
   expect(errors).toEqual([]);
 });
 
@@ -103,9 +92,7 @@ test("Timeline and the battery card show the unavailable banner", async ({
   ).toBeVisible();
 });
 
-test("popover charts cover 30 minutes at a 30 s interval", async ({
-  page,
-}, info) => {
+test("popover charts cover 30 minutes at a 30 s interval", async ({ page }) => {
   const errors = trackConsoleErrors(page);
   await page.setViewportSize({ width: 360, height: 760 });
   await page.goto("/?window=popover&theme=dark&ticks=0&interval=30000");
@@ -113,7 +100,7 @@ test("popover charts cover 30 minutes at a 30 s interval", async ({
   await expect(page.getByLabel(/^CPU, last 30 minutes/)).toBeVisible();
   // The CPU and GPU streams both name their window.
   await expect(page.getByText("30m", { exact: true })).toHaveCount(2);
-  await shot(page, "popover-30s", info.project.name);
+  await shot(page, "popover-30s", { waitForCharts: true });
   expect(errors).toEqual([]);
 });
 

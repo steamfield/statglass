@@ -8,7 +8,7 @@ use statglass_store::usage::*;
 use std::sync::Arc;
 
 #[test]
-#[ignore = "production hourly SQLite volume fixture"]
+#[ignore = "measures an hour of production writes; run by hand with --ignored --nocapture"]
 fn production_hourly_volume() {
     let dir = temp_dir("usage-production-volume");
     let store = open(&dir, "h.sqlite");
@@ -170,7 +170,7 @@ use statglass_store::StoreError;
 type Result<T, E = StoreError> = std::result::Result<T, E>;
 
 #[test]
-#[ignore = "production codec/schema 30-day retained fill; no CPU timing claims"]
+#[ignore = "fills 30 days of retained history; run by hand with --ignored --nocapture"]
 fn production_retained_fill() {
     let dir = temp_dir("usage-production-retained");
     let path = std::env::var_os("STATGLASS_USAGE_FILL_PATH")
@@ -341,7 +341,7 @@ fn production_retained_fill() {
 }
 
 #[test]
-#[ignore = "requires retained fixture, release build and coordinated quiet timing slot"]
+#[ignore = "needs the retained fixture, a release build and a quiet machine; run by hand with --ignored --nocapture"]
 fn production_retained_query_latency() {
     use statglass_schema::durable_usage::*;
     let path = std::env::var_os("STATGLASS_USAGE_FILL_PATH").expect("retained fixture path");
@@ -427,7 +427,7 @@ fn production_retained_query_latency() {
 }
 
 #[test]
-#[ignore = "replay captured real collector facts through production Writer"]
+#[ignore = "replays facts captured from a real host; run by hand with --ignored --nocapture"]
 fn production_real_host_replay() {
     use rusqlite::params;
     let source = std::env::var_os("STATGLASS_USAGE_REAL_SOURCE").expect("captured fixture path");
@@ -630,7 +630,7 @@ fn rebatch_finest(db: &mut rusqlite::Connection) {
 }
 
 #[test]
-#[ignore = "rebatch checkpointed retained fixture with production codec and compare public replies"]
+#[ignore = "rebatches the retained fixture and compares replies; run by hand with --ignored --nocapture"]
 fn production_rebatch_retained_fixture() {
     use statglass_schema::durable_usage::*;
     let source = std::path::PathBuf::from(
@@ -704,7 +704,7 @@ fn production_rebatch_retained_fixture() {
 }
 
 #[test]
-#[ignore = "prepare task-owned retained fixture for public Settings growth query"]
+#[ignore = "prepares the retained fixture for the growth query; run by hand with --ignored --nocapture"]
 fn production_retained_growth_setup() {
     let path = std::path::PathBuf::from(
         std::env::var_os("STATGLASS_USAGE_FILL_PATH").expect("task fixture"),
@@ -728,7 +728,7 @@ fn production_retained_growth_setup() {
 }
 
 #[test]
-#[ignore = "rebuild only owned pre-release retained benchmark metadata to final schema"]
+#[ignore = "rebuilds the retained fixture's metadata; run by hand with --ignored --nocapture"]
 fn production_retained_membership_setup() {
     let path = std::path::PathBuf::from(
         std::env::var_os("STATGLASS_USAGE_FILL_PATH").expect("task fixture"),

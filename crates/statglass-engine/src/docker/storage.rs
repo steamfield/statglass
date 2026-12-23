@@ -958,7 +958,7 @@ mod tests {
         server.abort();
     }
     #[tokio::test]
-    #[ignore = "Mutates only explicitly supplied statglass-storage-test-* disposable fixture resources"]
+    #[ignore = "changes the statglass-storage-test-* Docker fixture you name; run by hand with --ignored --nocapture"]
     async fn installed_storage_operation() {
         let socket = std::env::var("STATGLASS_STORAGE_TEST_SOCKET").unwrap();
         let fixture_name = std::env::var("STATGLASS_STORAGE_TEST_CONTAINER").unwrap();

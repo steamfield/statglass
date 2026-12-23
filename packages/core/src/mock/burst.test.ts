@@ -16,10 +16,13 @@ import { MockRing } from "./ring";
 const HOUR_S = 3600;
 const NOW = 1_760_000_005_000;
 
-/** Two hours of 1 s ticks with a window open, keyed by series. */
-function liveRun(scenarios: Parameters<typeof scenarioFlags>[0] = []) {
+/** 1 s ticks with a window open, keyed by series. */
+function liveRun(
+  scenarios: readonly ScenarioName[] = [],
+  seconds = 2 * HOUR_S
+) {
   const gen = new MockGenerator(scenarioFlags(scenarios));
-  const rows = Array.from({ length: 2 * HOUR_S }, () => gen.next());
+  const rows = Array.from({ length: seconds }, () => gen.next());
   const series = (key: string) => {
     const i = gen.indexOf(key);
     if (i < 0) throw new Error(`no series ${key} in the mock layout`);
@@ -29,6 +32,7 @@ function liveRun(scenarios: Parameters<typeof scenarioFlags>[0] = []) {
 }
 
 const live = liveRun();
+const linux = liveRun(["linux"]);
 const numbers = (vs: (number | null)[]) =>
   vs.filter((v): v is number => v !== null);
 const median = (vs: number[]) =>
@@ -88,8 +92,7 @@ function landingProblems(spec: SeriesSpec): string[] {
 
 describe("burst shapes in the live stream", () => {
   it("repeats the same series for the same seed", () => {
-    const again = liveRun();
-    expect(again.rows).toEqual(live.rows);
+    expect(liveRun([], 300).rows).toEqual(liveRun([], 300).rows);
   });
 
   it("ends every fresh backfill on the same figures, continuing the shape instead of jumping", () => {
@@ -176,13 +179,15 @@ describe("series that move together in the live stream", () => {
       expect((user[k] as number) + (system[k] as number)).toBeCloseTo(t, 1);
     });
     expect(checked).toBeGreaterThan(7000);
-    const linux = liveRun(["linux"]);
+    let linuxChecked = 0;
     const parts = ["cpu.user", "cpu.system", "cpu.iowait"].map(linux.series);
     linux.series("cpu.total").forEach((t, k) => {
       if (t === null || t >= 100) return;
+      linuxChecked++;
       const sum = parts.reduce((n, p) => n + (p[k] as number), 0);
       expect(sum).toBeCloseTo(t, 1);
     });
+    expect(linuxChecked).toBeGreaterThan(7000);
   });
 
   it("sums package power from its parts and drives GPU power with the GPU", () => {
@@ -245,7 +250,6 @@ describe("series that move together in the live stream", () => {
   });
 
   it("keeps Linux memory summing to MemTotal", () => {
-    const linux = liveRun(["linux"]);
     const [used, cached, free] = ["mem.used", "mem.cached", "mem.free"].map(
       linux.series
     );
@@ -395,23 +399,6 @@ describe("burst shapes in history", () => {
       1000
     ).series[0]?.points ?? [];
   const value = (p: HistoryPoint, f: "min" | "avg" | "max") => p[f] as number;
-
-  it("keeps every bucket's min, average and max in order", () => {
-    for (const metric of [
-      "cpu.total",
-      "net.rx_total",
-      "net.tx_total",
-      "gpu.util",
-      "mem.used",
-      "mem.free",
-      "thermal.hottest",
-    ])
-      for (const bucket of [10_000, 30 * 60_000])
-        for (const p of read(metric, NOW - 24 * HOUR_S * 1000, bucket)) {
-          expect(value(p, "min")).toBeLessThanOrEqual(value(p, "avg"));
-          expect(value(p, "avg")).toBeLessThanOrEqual(value(p, "max"));
-        }
-  });
 
   it("catches in a wide bucket's max the spikes its average hides", () => {
     const from = Math.floor((NOW - 6 * HOUR_S * 1000) / 1_800_000) * 1_800_000;

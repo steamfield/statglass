@@ -340,12 +340,17 @@ describe("other bucketed fixtures follow the live shapes", () => {
         5
       );
       if (res.status !== "ok") throw new Error(`usage ${by} failed`);
-      for (const app of res.data.apps) {
-        const values = app.values.filter((v): v is number => v !== null);
-        if (values.length === 0 || app.avg === null) continue;
+      const measured = res.data.apps
+        .map(({ avg, values }) => ({
+          avg: avg ?? Number.NaN,
+          values: values.filter((v) => v !== null),
+        }))
+        .filter(({ values }) => values.length > 0);
+      expect(measured.length, by).toBeGreaterThan(0);
+      for (const { avg, values } of measured) {
         const mean = values.reduce((n, v) => n + v, 0) / values.length;
-        expect(Math.abs(mean - app.avg)).toBeLessThan(
-          1e-9 * Math.max(1, Math.abs(app.avg))
+        expect(Math.abs(mean - avg)).toBeLessThan(
+          1e-9 * Math.max(1, Math.abs(avg))
         );
       }
     }
@@ -379,15 +384,18 @@ function outOfRange(v: number, s: SeriesSpec | undefined): string | null {
   return null;
 }
 
-/** Problems with a history point: a field out of range, or min > avg > max. */
-function pointProblems(p: HistoryPoint, s: SeriesSpec | undefined): string[] {
-  const problems = (["min", "avg", "max"] as const).flatMap((f) => {
+/** The first field out of range, or an unordered envelope. */
+function pointProblem(
+  p: HistoryPoint,
+  s: SeriesSpec | undefined
+): string | null {
+  for (const f of ["min", "avg", "max"] as const) {
     const bad = outOfRange(field(p, f), s);
-    return bad ? [`${f} ${bad}`] : [];
-  });
+    if (bad) return `${f} ${bad}`;
+  }
   if (field(p, "min") > field(p, "avg") || field(p, "avg") > field(p, "max"))
-    problems.push(`${p.min} / ${p.avg} / ${p.max} out of order`);
-  return problems;
+    return `${p.min} / ${p.avg} / ${p.max} out of order`;
+  return null;
 }
 
 /** Adds `page`'s problems to `problems`; returns how many points it read. */
@@ -401,9 +409,10 @@ function pageProblems(
     const key = seriesKeyString(s.key);
     const spec = ring.gen.specs[ring.gen.indexOf(key)];
     points += s.points.length;
-    for (const p of s.points)
-      for (const bad of pointProblems(p, spec))
-        problems.add(`${page.bucket_ms} ms ${key}: ${bad}`);
+    for (const p of s.points) {
+      const bad = pointProblem(p, spec);
+      if (bad) problems.add(`${page.bucket_ms} ms ${key}: ${bad}`);
+    }
   }
   return points;
 }

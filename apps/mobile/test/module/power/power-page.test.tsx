@@ -6,6 +6,7 @@ import { capabilities, PROCESSES } from "@core/mock/fixtures";
 import { createMockTransport } from "@core/mock-transport";
 import { HOUR_MS, MINUTE_MS } from "@core/time-grid";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
+import { observeChartRenders } from "@test/helpers/chart-renders";
 import {
   layoutChart,
   MODULE_TEST_NOW as now,
@@ -24,7 +25,6 @@ import {
   within,
 } from "@testing-library/react-native";
 import * as Localization from "expo-localization";
-import * as moduleChart from "@/module/module-chart";
 
 beforeEach(setModuleClock);
 
@@ -231,9 +231,6 @@ test("shows Mac power figures, isolated chart history and energy-ranked live pro
     })
   );
   expect(systemArc()).toBe(offset);
-  expect(
-    screen.queryByText(/Drag across the chart|app power|Energy by app/i)
-  ).not.toBeOnTheScreen();
   expect(
     history.mock.calls.map(([request]) =>
       request.series.map(({ metric }) => metric)
@@ -521,7 +518,7 @@ test("shows passive cooling on a fanless Mac", async () => {
 
 test("a live tick on a stored range re-renders the subtitle, not the history charts", async () => {
   const transport = createMockTransport({ autoTick: false, historyRows: 3 });
-  const charts = jest.spyOn(moduleChart, "ModuleChart");
+  const charts = observeChartRenders();
   const nextTick = watchHeld(transport);
   await openModule(transport, "power");
   await nextTick();

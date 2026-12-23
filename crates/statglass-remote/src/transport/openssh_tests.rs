@@ -1,9 +1,6 @@
 use super::*;
 use statglass_session::{PinnedHostKey, STDERR_TAIL_BYTES};
-use std::{
-    ffi::OsString, fs, os::unix::fs::PermissionsExt, pin::pin, process::Command as SystemCommand,
-    time::Duration,
-};
+use std::{ffi::OsString, fs, pin::pin, process::Command as SystemCommand, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, BufReader},
     time::{sleep, timeout},
@@ -117,8 +114,21 @@ fn ssh_preserves_hardening_and_inserts_only_configured_overrides() {
 fn fake_ssh(script: &str) -> (tempfile::TempDir, OpenSshDialer) {
     let dir = tempfile::tempdir().unwrap();
     let program = dir.path().join("ssh");
-    fs::write(&program, format!("#!/bin/sh\n{script}")).unwrap();
-    fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+    // A sibling test can fork while this file is open for writing. Write it in
+    // a separate process so the sibling cannot inherit the writable descriptor.
+    assert!(
+        SystemCommand::new("/bin/sh")
+            .args([
+                "-ec",
+                "printf '#!/bin/sh\\n%s\\n' \"$1\" > \"$2\"; chmod 700 \"$2\"",
+                "write-fake-ssh",
+                script
+            ])
+            .arg(&program)
+            .status()
+            .unwrap()
+            .success()
+    );
     let dialer = OpenSshDialer::with_program(program);
     (dir, dialer)
 }

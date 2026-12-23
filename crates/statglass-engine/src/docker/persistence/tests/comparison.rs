@@ -81,6 +81,30 @@ fn comparison_keeps_removed_identity_ranks_ties_nulls_and_bounds_series() {
     assert_eq!(r.comparison(&q).unwrap().ranking[0].container.id, "c7");
     q.max_points = 361;
     assert!(r.comparison(&q).is_err());
+    for metric in [
+        api::DockerComparisonMetric::Cpu,
+        api::DockerComparisonMetric::Memory,
+    ] {
+        for to_ms in [20_000, HOUR] {
+            let custom = r
+                .comparison(&api::DockerComparisonRequest {
+                    engine_id: "daemon".into(),
+                    from_ms: 0,
+                    to_ms,
+                    metric,
+                    project: None,
+                    selected: Some(vec!["c6".into()]),
+                    max_points: 360,
+                })
+                .unwrap();
+            assert_eq!(custom.ranking.len(), 8);
+            assert_eq!(custom.series.len(), 1);
+            assert!(!custom.series[0].points.is_empty());
+            let series = serde_json::to_value(&custom.series[0]).unwrap();
+            assert_eq!(series["container"]["id"], "c6");
+            assert_eq!(series["container"]["name"], "name-6");
+        }
+    }
 }
 
 #[test]
@@ -105,6 +129,7 @@ fn comparison_ranks_before_truncating_to_500_stored_identities() {
         assert_eq!(r.status().status, "recording");
     }
     let r = DockerRecorder::new(host().id);
+    r.state.lock_ok().read_budget = Duration::MAX;
     r.attach(store.writer(), store.path().to_path_buf());
     let page = r
         .comparison(&api::DockerComparisonRequest {
@@ -113,42 +138,22 @@ fn comparison_ranks_before_truncating_to_500_stored_identities() {
             to_ms: HOUR,
             metric: api::DockerComparisonMetric::Cpu,
             project: None,
-            selected: None,
+            selected: Some(vec!["c000".into()]),
             max_points: 360,
         })
         .unwrap();
     assert_eq!(page.ranking.len(), 500);
     assert_eq!(page.ranking[0].container.id, "c509");
     assert_eq!(page.ranking[499].container.id, "c010");
-    assert_eq!(page.series.len(), 5);
-    for metric in [
-        api::DockerComparisonMetric::Cpu,
-        api::DockerComparisonMetric::Memory,
-    ] {
-        for to_ms in [20_000, HOUR] {
-            let custom = r
-                .comparison(&api::DockerComparisonRequest {
-                    engine_id: "daemon".into(),
-                    from_ms: 0,
-                    to_ms,
-                    metric,
-                    project: None,
-                    selected: Some(vec!["c000".into()]),
-                    max_points: 360,
-                })
-                .unwrap();
-            assert_eq!(custom.ranking.len(), 500);
-            assert!(custom.ranking.iter().all(|r| r.container.id != "c000"));
-            assert_eq!(custom.series.len(), 1);
-            assert!(!custom.series[0].points.is_empty());
-            let series = serde_json::to_value(&custom.series[0]).unwrap();
-            assert_eq!(
-                series["container"]["id"], "c000",
-                "selected chart metadata must survive ranking truncation"
-            );
-            assert_eq!(series["container"]["name"], template.name);
-        }
-    }
+    assert!(page.ranking.iter().all(|r| r.container.id != "c000"));
+    assert_eq!(page.series.len(), 1);
+    assert!(!page.series[0].points.is_empty());
+    let series = serde_json::to_value(&page.series[0]).unwrap();
+    assert_eq!(
+        series["container"]["id"], "c000",
+        "selected chart metadata must survive ranking truncation"
+    );
+    assert_eq!(series["container"]["name"], template.name);
 }
 
 #[test]

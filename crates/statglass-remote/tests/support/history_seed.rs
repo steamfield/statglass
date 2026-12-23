@@ -4,14 +4,22 @@ use statglass_engine::HistoryStore;
 use statglass_schema::{HostId, HostInfo, HostRecord, OsKind, SeriesKey, Tier};
 use statglass_store::{BucketRow, Retention, Writer};
 
-pub fn seed_by_retention(dir: &Path, series: &[SeriesKey], now_ms: i64) -> Arc<HistoryStore> {
-    seed_by_retention_with_layout(dir, series, now_ms, false)
+pub fn seed_by_retention(
+    dir: &Path,
+    series: &[SeriesKey],
+    now_ms: i64,
+    span_ms: i64,
+    tiers: &[Tier],
+) -> Arc<HistoryStore> {
+    seed_by_retention_with_layout(dir, series, now_ms, span_ms, tiers, false)
 }
 
 pub fn seed_by_retention_with_layout(
     dir: &Path,
     series: &[SeriesKey],
     now_ms: i64,
+    span_ms: i64,
+    tiers: &[Tier],
     wide: bool,
 ) -> Arc<HistoryStore> {
     let store = Arc::new(HistoryStore::open(dir));
@@ -19,7 +27,15 @@ pub fn seed_by_retention_with_layout(
     let writer = store.register_host(&host).expect("register fixture host");
     let retention = Retention::with_days(30);
     if wide {
-        write_layout(&writer, host.id, series.into(), now_ms, retention);
+        write_layout(
+            &writer,
+            host.id,
+            series.into(),
+            now_ms,
+            span_ms,
+            tiers,
+            retention,
+        );
     } else {
         let (cores, other): (Vec<_>, Vec<_>) = series
             .iter()
@@ -30,7 +46,15 @@ pub fn seed_by_retention_with_layout(
             .chain([cores.as_slice()])
             .filter(|l| !l.is_empty())
         {
-            write_layout(&writer, host.id, layout.into(), now_ms, retention);
+            write_layout(
+                &writer,
+                host.id,
+                layout.into(),
+                now_ms,
+                span_ms,
+                tiers,
+                retention,
+            );
         }
     }
     writer
@@ -65,6 +89,8 @@ fn write_layout(
     host: HostId,
     series: Arc<[SeriesKey]>,
     now: i64,
+    span_ms: i64,
+    tiers: &[Tier],
     keep: Retention,
 ) {
     let quarter = Tier::M15.bucket_ms().expect("M15 has a bucket width");
@@ -77,11 +103,14 @@ fn write_layout(
         (Tier::M1, minute_start - quarter, now),
         (Tier::M15, now - keep.history_ms, minute_start - quarter),
     ] {
+        if !tiers.contains(&tier) {
+            continue;
+        }
         let width = tier
             .bucket_ms()
             .expect("persisted tiers have a bucket width");
         let from = tier
-            .bucket_start(from)
+            .bucket_start(from.max(now - span_ms))
             .expect("persisted tiers have a bucket start");
         let step = usize::try_from(width).expect("bucket width fits in usize");
         for bucket_ts in (from..now.min(to)).step_by(step) {

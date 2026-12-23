@@ -3,6 +3,7 @@ import {
   burstWindows,
   NET_BURSTS,
 } from "../../packages/core/src/mock/net-apps";
+import { shot } from "./helpers/shot";
 
 /**
  * Network attribution (D-089) on the mock transport: drag across
@@ -29,7 +30,7 @@ const docker = NET_BURSTS.find((b) => b.app === "Docker Desktop");
 
 test("drag across the Docker spike, then keep it pinned off the chart", async ({
   page,
-}, info) => {
+}) => {
   if (!docker) throw new Error("the mock has no Docker Desktop burst");
   const errors = trackConsoleErrors(page);
   await page.setViewportSize({ width: 1280, height: 1100 });
@@ -69,10 +70,7 @@ test("drag across the Docker spike, then keep it pinned off the chart", async ({
   const clear = page.getByRole("button", { name: "Clear selection" });
   await expect(clear).toBeVisible();
   await expect(page.getByTestId("brush-band")).toBeVisible();
-  await page.screenshot({
-    path: `test-results/screens/network-attribution-selected-${info.project.name}.png`,
-    fullPage: true,
-  });
+  await shot(page, "network-attribution-selected", { fullPage: true });
 
   await page.getByRole("radio", { name: "5m", exact: true }).click();
   await expect(page.getByTestId("selection-summary")).toContainText(
@@ -81,10 +79,7 @@ test("drag across the Docker spike, then keep it pinned off the chart", async ({
   await expect(page.getByTestId("brush-band")).toHaveCount(0);
   await expect(clear).toBeVisible();
   await expect(table.getByRole("row").nth(1)).toContainText("Docker Desktop");
-  await page.screenshot({
-    path: `test-results/screens/network-attribution-pinned-${info.project.name}.png`,
-    fullPage: true,
-  });
+  await shot(page, "network-attribution-pinned", { fullPage: true });
 
   await clear.click();
   await expect(

@@ -1,24 +1,15 @@
+import "react-native-gesture-handler/jestSetup";
+
+import { storedReply } from "@test/helpers/history-replies";
+import { statusMessage } from "@test/helpers/live-messages";
 /**
  * The module chart's 1 Hz head (D-165): buckets before the phone's first ring row read the
  * host's recent raw samples, asked once per open, and fall back to history where the host
  * sent none or is too old to send them.
  */
-import "react-native-gesture-handler/jestSetup";
 
-import { brushBucketMs } from "@core/brush";
-import { MIRROR_MAX_BARS, mirrorBucketMs } from "@core/chart-buckets";
-import {
-  formatHistoryTime,
-  formatPercent,
-  formatRate,
-  resolutionLabel,
-} from "@core/format";
-import {
-  type HostHistoryPage,
-  type HostHistoryRequest,
-  type HostId,
-  RING_MAX_ROWS,
-} from "@core/generated/types";
+import { formatHistoryTime, formatPercent } from "@core/format";
+import { type HostId, RING_MAX_ROWS } from "@core/generated/types";
 import { MOCK_HOST_ID } from "@core/mock/fixtures";
 import { createMockTransport, type MockTransport } from "@core/mock-transport";
 import { CPU_HERO } from "@core/module-hero";
@@ -79,32 +70,6 @@ const NETWORK_SUBJECT =
   "Network history, upload above the line, download below";
 
 /** Stored history over the request, one bucket per requested point, at `STORED`. */
-function storedReply(request: HostHistoryRequest): HostHistoryPage {
-  const toMs = request.to_ms ?? request.from_ms;
-  const bucketMs = Math.ceil((toMs - request.from_ms) / request.max_points);
-  return {
-    tier: "live1s",
-    bucket_ms: bucketMs,
-    complete_to_ms: toMs,
-    series: request.series.map((key) => {
-      const avg = STORED[key.metric] ?? 0;
-      return {
-        key,
-        hold_ms: bucketMs,
-        points: Array.from({ length: request.max_points }, (_, i) => ({
-          t: request.from_ms + i * bucketMs,
-          avg,
-          min: avg,
-          max: avg,
-        })),
-      };
-    }),
-    stats: [],
-    events: [],
-    gaps: [],
-    clamped: [],
-  };
-}
 
 /** A host nearly 15 minutes into its ring, its module reads answered from `STORED`. */
 function hostWithRing(scenarios: string[] = []) {
@@ -118,7 +83,7 @@ function hostWithRing(scenarios: string[] = []) {
     .spyOn(transport, "hostHistory")
     .mockImplementation(async (request) =>
       request.events_for === "cpu" || request.events_for === "network"
-        ? { status: "ok", data: storedReply(request) }
+        ? { status: "ok", data: storedReply(request, STORED) }
         : original(request)
     );
   return transport;
@@ -299,35 +264,25 @@ test("a 7-day CPU chart draws history and never asks for recent samples", async 
   const transport = hostWithRing();
   const asked = jest.spyOn(transport, "recentSamples");
   await openPage(transport, "cpu");
-  await selectMoreRange("Last 7 days");
   asked.mockClear();
+  await selectMoreRange("Last 7 days");
   await tick(transport);
   expect(asked).not.toHaveBeenCalled();
+  await readFromNewest("CPU history", 1);
+  expect(chart("CPU history")).toHaveAccessibilityValue({
+    text: /Total: 77%, System: 7%$/,
+  });
 });
 
 test("the Network page's mirror bars before the phone's first row average the host's samples", async () => {
   setModuleClock();
   const transport = hostWithRing();
-  const rx = await hostRingValues(transport, "net.rx_total");
-  const tx = await hostRingValues(transport, "net.tx_total");
   await openPage(transport, "network");
-  const bucketMs = brushBucketMs(
-    mirrorBucketMs(15 * MINUTE_MS, SECOND, MIRROR_MAX_BARS),
-    SECOND
-  );
-
-  const startMs = FIRST_PHONE_ROW - bucketMs;
-  const mean = (values: Map<number, number | null>) => {
-    const inBar = [...values]
-      .filter(([t, v]) => t >= startMs && t < startMs + bucketMs && v !== null)
-      .map(([, v]) => v as number);
-    // The mock samples network rates less often than once a second.
-    expect(inBar.length).toBeGreaterThan(0);
-    return inBar.reduce((sum, v) => sum + v, 0) / inBar.length;
-  };
-  await readFromNewest(NETWORK_SUBJECT, (EDGE - startMs) / bucketMs);
+  // The first phone row is at 15:00:00. Step to the bar just before it,
+  // where the host's raw samples should replace the stored rates.
+  await readFromNewest(NETWORK_SUBJECT, 13);
   expect(chart(NETWORK_SUBJECT)).toHaveAccessibilityValue({
-    text: `${formatHistoryTime(startMs, false)}, ${resolutionLabel(bucketMs)}, Upload ${formatRate(mean(tx))}, Download ${formatRate(mean(rx))}`,
+    text: "14:59:50, 10 s avg, Upload 6.2 KB/s, Download 20.6 KB/s",
   });
 });
 
@@ -479,17 +434,7 @@ test("a 7-day chart does not re-render as a full ring's first row moves on each 
   );
   await waitForLiveSubscriber(transport);
   await act(() => {
-    transport.push({
-      kind: "status",
-      interval_ms: SECOND,
-      frame_period_ms: SECOND,
-      paused: false,
-      display_idle: false,
-      on_battery: false,
-      performance: "off",
-      power_source: "adapter",
-      primary_iface: null,
-    });
+    transport.push(statusMessage(SECOND));
     transport.push({
       kind: "layout",
       layout_no: LAYOUT,

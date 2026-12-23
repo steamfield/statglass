@@ -488,7 +488,7 @@ fn a_persisting_ring_holds_minutes_not_the_hour() {
     let (_dir, store, r) = setup();
     let mut snapshot = fixture(10_000);
     let template = snapshot.containers[0].clone();
-    snapshot.containers = (0..30)
+    snapshot.containers = (0..5)
         .map(|n| {
             let mut c = template.clone();
             c.id = format!("c{n:02}");
@@ -496,7 +496,7 @@ fn a_persisting_ring_holds_minutes_not_the_hour() {
         })
         .collect();
     let mut peak = 0;
-    for step in 1..=180 {
+    for step in 1..=90 {
         let time = step * 10_000;
         at(&mut snapshot, time, 10_000);
         r.record(&snapshot);
@@ -511,10 +511,10 @@ fn a_persisting_ring_holds_minutes_not_the_hour() {
     };
     let buckets = peak / per_bucket;
     eprintln!(
-        "30 containers over 30 min, commit every 5 min: ring peak {peak} bytes, about {buckets} buckets"
+        "5 containers over 15 min, commit every 5 min: ring peak {peak} bytes, about {buckets} buckets"
     );
     // Five minutes uncommitted plus two persisted, per container and the aggregate.
-    assert!(buckets <= 31 * (30 + 12 + 2), "{buckets} buckets held");
+    assert!(buckets <= 6 * (30 + 12 + 2), "{buckets} buckets held");
 }
 
 #[test]

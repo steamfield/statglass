@@ -7,7 +7,8 @@ import type {
 } from "@core/generated/types";
 import { createMockTransport } from "@core/mock-transport";
 import { expect, jest, test } from "@jest/globals";
-import { mockAppState } from "@test/helpers/mock-app-state";
+import { statusMessage } from "@test/helpers/live-messages";
+import { installTestClock } from "@test/helpers/test-clock";
 import { renderWithProviders } from "@test/render";
 import { FakeNative, installNative, ok } from "@test/transport/fake-native";
 import { HOST, REMOTE } from "@test/transport/native-fixtures";
@@ -21,6 +22,8 @@ import {
 import DebugScreen from "@/app/debug";
 import DataSettings from "@/app/settings/data";
 import { CoreProvider, NativeCoreBridge } from "@/transport";
+
+const { track } = installTestClock();
 
 const KEY_LINE = "ecdsa-sha2-nistp256 fake-public-key statglass-iphone";
 const SHA256 = `SHA256:${"A".repeat(43)}`;
@@ -54,7 +57,6 @@ const routes = getMockContext({
 });
 
 function renderDebug() {
-  mockAppState();
   return renderWithProviders(
     <CoreProvider>
       <ExpoRoot context={routes} location="/debug" />
@@ -270,17 +272,7 @@ test("a silent live stream hides the last CPU reading and looks for a new frame"
     await fireEvent.press(screen.getByRole("button", { name: "Connect" }));
     await screen.findByText("Live");
     await act(() => {
-      live(native, 1, {
-        kind: "status",
-        interval_ms: 1000,
-        frame_period_ms: 1000,
-        paused: false,
-        display_idle: false,
-        on_battery: false,
-        power_source: "adapter",
-        performance: "off",
-        primary_iface: null,
-      });
+      live(native, 1, statusMessage(1000));
       pushCpu(native, 1, 39);
     });
     expect(screen.getByText("39%")).toBeOnTheScreen();
@@ -358,7 +350,7 @@ test("clears the debug host after an in-flight Connect settles, and reports a cl
 test("does not replace the app’s selected native hosts", async () => {
   const { native } = debugModule();
   const call = native.call.getMockImplementation();
-  const hosts = await createMockTransport().listHosts();
+  const hosts = await track(createMockTransport()).listHosts();
   native.call.mockImplementation(async (method, args) =>
     method === "list_hosts" ? ok(hosts) : (call?.(method, args) ?? ok(null))
   );
@@ -402,7 +394,7 @@ test("opens a fresh stream when the replacement host becomes available", async (
     native.call.mock.calls.filter(([method]) => method === "subscribe_live")
   ).toHaveLength(2);
   replacing = false;
-  const [source] = await createMockTransport().listHosts();
+  const [source] = await track(createMockTransport()).listHosts();
   await act(() =>
     native.emit("onCoreEvent", {
       event: JSON.stringify({

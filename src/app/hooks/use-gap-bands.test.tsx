@@ -5,6 +5,7 @@ import { createMockTransport } from "@core/mock-transport";
 import { DAY_MS, HOUR_MS } from "@core/time-grid";
 import { act, screen, waitFor } from "@testing-library/react";
 import { renderWithProviders } from "@tests/test-utils";
+import { type ReactElement, useState } from "react";
 import { LiveMirrorChart } from "~/components/live-mirror-chart";
 import { CoreLoadCard } from "~/routes/dashboard/cpu/_components/core-load-card";
 import { TotalCard } from "~/routes/dashboard/cpu/_components/total-card";
@@ -38,9 +39,11 @@ function Charts({ windowMs }: { windowMs: number }) {
   );
 }
 
-async function renderCharts(window: "5m" | "1h", scenarios: ScenarioName[]) {
-  const windowMs = window === "1h" ? 60 * MIN : 5 * MIN;
-  const r = renderWithProviders(<Charts windowMs={windowMs} />, {
+async function renderCharts(
+  scenarios: ScenarioName[],
+  charts: ReactElement = <Charts windowMs={60 * MIN} />
+) {
+  const r = renderWithProviders(charts, {
     transportOptions: { now: () => NOW, scenarios, historyRows: 3600 },
     backfillMs: 60 * MIN,
   });
@@ -58,20 +61,34 @@ const historyCalls = (r: Awaited<ReturnType<typeof renderCharts>>) =>
 
 describe("gap bands on module page charts (plan 4.17)", () => {
   it("labels a sleep inside the window on the area and the mirrored chart", async () => {
-    await renderCharts("1h", ["sleep-gap"]);
+    await renderCharts(["sleep-gap"]);
     await waitFor(() =>
       expect(screen.getAllByRole("note", { name: ASLEEP })).toHaveLength(2)
     );
   });
 
   it("draws nothing for a gap outside the window", async () => {
-    const r = await renderCharts("5m", ["sleep-gap"]);
-    await waitFor(() => expect(historyCalls(r)).toBeGreaterThan(0));
+    function WindowPicker() {
+      const [windowMs, setWindowMs] = useState(60 * MIN);
+      return (
+        <>
+          <button type="button" onClick={() => setWindowMs(5 * MIN)}>
+            Last 5 minutes
+          </button>
+          <Charts windowMs={windowMs} />
+        </>
+      );
+    }
+    const { user } = await renderCharts(["sleep-gap"], <WindowPicker />);
+    await waitFor(() =>
+      expect(screen.getAllByRole("note", { name: ASLEEP })).toHaveLength(2)
+    );
+    await user.click(screen.getByRole("button", { name: "Last 5 minutes" }));
     expect(screen.queryByRole("note")).toBeNull();
   });
 
   it("asks history for the gaps once for every chart on the page", async () => {
-    const r = await renderCharts("1h", ["sleep-gap"]);
+    const r = await renderCharts(["sleep-gap"]);
     await screen.findAllByRole("note", { name: ASLEEP });
     expect(historyCalls(r)).toBe(1);
   });
@@ -79,7 +96,7 @@ describe("gap bands on module page charts (plan 4.17)", () => {
   it("marks an open pause up to now", async () => {
     vi.useFakeTimers();
     try {
-      const pending = renderCharts("1h", ["paused"]);
+      const pending = renderCharts(["paused"]);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1100);
       });

@@ -119,34 +119,33 @@ describe("StarPromptHost calm-moment guards and routes", () => {
     vi.useRealTimers();
   });
 
-  it("suppresses when focal error notice, history unavailability, incomplete onboarding, or hidden window is active", async () => {
+  it.each([
+    "a focal notice",
+    "unavailable history",
+    "incomplete onboarding",
+    "a hidden window",
+  ])("suppresses the prompt with %s", async (guard) => {
     vi.useFakeTimers();
-
-    const focalTransport = createMockTransport({
-      scenarios: ["star-prompt", "paused"],
+    const transport = createMockTransport({
+      scenarios: [
+        "star-prompt",
+        "paused",
+        ...(guard === "unavailable history"
+          ? (["history-unavailable"] as const)
+          : []),
+      ],
       historyRows: 60,
     });
-    const focal = renderWithProviders(
-      <StarPromptHost hasFocalNotice={true} delayMs={50} />,
-      { transport: focalTransport, route: "/dashboard/overview" }
-    );
-    try {
-      await act(() => vi.advanceTimersByTimeAsync(150));
-      expect(
-        screen.queryByRole("status", { name: /star statglass on github/i })
-      ).not.toBeInTheDocument();
-    } finally {
-      focal.unmount();
-      focalTransport.dispose();
+    if (guard === "incomplete onboarding") {
+      await transport.updateSettings({ onboarding: { completed: false } });
     }
-
-    const historyTransport = createMockTransport({
-      scenarios: ["star-prompt", "history-unavailable", "paused"],
-      historyRows: 60,
-    });
-    const historyView = renderWithProviders(
-      <StarPromptHost hasFocalNotice={false} delayMs={50} />,
-      { transport: historyTransport, route: "/dashboard/overview" }
+    if (guard === "a hidden window") transport.setWindowVisible(false);
+    const view = renderWithProviders(
+      <StarPromptHost
+        hasFocalNotice={guard === "a focal notice"}
+        delayMs={50}
+      />,
+      { transport, route: "/dashboard/overview" }
     );
     try {
       await act(() => vi.advanceTimersByTimeAsync(150));
@@ -154,48 +153,8 @@ describe("StarPromptHost calm-moment guards and routes", () => {
         screen.queryByRole("status", { name: /star statglass on github/i })
       ).not.toBeInTheDocument();
     } finally {
-      historyView.unmount();
-      historyTransport.dispose();
-    }
-
-    const onboardingTransport = createMockTransport({
-      scenarios: ["star-prompt", "paused"],
-      historyRows: 60,
-    });
-    await onboardingTransport.updateSettings({
-      onboarding: { completed: false },
-    });
-    const onboardingView = renderWithProviders(
-      <StarPromptHost hasFocalNotice={false} delayMs={50} />,
-      { transport: onboardingTransport, route: "/dashboard/overview" }
-    );
-    try {
-      await act(() => vi.advanceTimersByTimeAsync(150));
-      expect(
-        screen.queryByRole("status", { name: /star statglass on github/i })
-      ).not.toBeInTheDocument();
-    } finally {
-      onboardingView.unmount();
-      onboardingTransport.dispose();
-    }
-
-    const hiddenTransport = createMockTransport({
-      scenarios: ["star-prompt", "paused"],
-      historyRows: 60,
-    });
-    hiddenTransport.setWindowVisible(false);
-    const hiddenView = renderWithProviders(
-      <StarPromptHost hasFocalNotice={false} delayMs={50} />,
-      { transport: hiddenTransport, route: "/dashboard/overview" }
-    );
-    try {
-      await act(() => vi.advanceTimersByTimeAsync(150));
-      expect(
-        screen.queryByRole("status", { name: /star statglass on github/i })
-      ).not.toBeInTheDocument();
-    } finally {
-      hiddenView.unmount();
-      hiddenTransport.dispose();
+      view.unmount();
+      transport.dispose();
     }
   });
 

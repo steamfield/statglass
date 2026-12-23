@@ -6,6 +6,7 @@ import { CPU_HERO } from "@core/module-hero";
 import { FULL_TABLE } from "@core/process-interest";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 import { mockAppState } from "@test/helpers/mock-app-state";
+import { showRows } from "@test/helpers/native-tree";
 import { renderWithProviders } from "@test/render";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import { ExpoRoot, router, Stack, useLocalSearchParams } from "expo-router";
@@ -175,10 +176,7 @@ test("the list replaces compact demand on scroll and reads one scoped history pe
   await screen.findByRole("button", { name: new RegExp(one.display_name) });
   expect(send).not.toHaveBeenCalled();
   expect(history).not.toHaveBeenCalled();
-  const show = (...keys: string[]) =>
-    fireEvent(screen.getByLabelText("Hosts list"), "viewableItemsChanged", {
-      viewableItems: keys.map((key) => ({ key })),
-    });
+  const show = (...keys: string[]) => showRows(keys);
   await show(one.id);
   await waitFor(() =>
     expect(transport.demand()).toEqual([{ host: one.id, level: "compact" }])
@@ -381,9 +379,7 @@ test("a visible row recovers its summary subscription and updates readings and h
     { transport }
   );
   await screen.findByLabelText("Hosts list");
-  await fireEvent(screen.getByLabelText("Hosts list"), "viewableItemsChanged", {
-    viewableItems: [{ key: MOCK_HOST_ID }],
-  });
+  await showRows([MOCK_HOST_ID]);
   await screen.findByRole("button", { name: /Live, CPU 18%/ });
   expect(subscribe).toHaveBeenCalledTimes(1);
   await act(() => jest.advanceTimersByTimeAsync(5_000));

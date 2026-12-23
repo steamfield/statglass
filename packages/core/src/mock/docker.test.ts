@@ -233,7 +233,7 @@ it("masks a partial cycle for its own container only, as Rust does", async () =>
   ]);
   const range = {
     ...request,
-    from_ms: global.start_ms - 60_000,
+    from_ms: global.start_ms - 240_000,
     to_ms: own.end_ms + 60_000,
   };
   const comparison = await unwrap(t.dockerComparison(range));
@@ -266,18 +266,17 @@ it("masks a partial cycle for its own container only, as Rust does", async () =>
   );
   if (!inventory?.end_ms) throw new Error("No failed inventory");
   expect(inventory.masking).toBe("containers");
-  // No container claims measured time inside it (the mock leaves fully masked
-  // buckets out); the buckets around it still do.
+  // The surrounding buckets still have measurements.
   expect(
     inside("container-1", inventory.start_ms - 30_000, inventory.start_ms)
       .length
   ).toBeGreaterThan(0);
-  for (const id of ["container-0", "container-1"])
-    expect(
-      inside(id, inventory.start_ms, inventory.end_ms).every(
-        (p) => p.cpu_measured_ms === 0
-      )
-    ).toBe(true);
+  for (const id of ["container-0", "container-1"]) {
+    const points = inside(id, inventory.start_ms, inventory.end_ms);
+    expect(points.length).toBeGreaterThan(0);
+    for (const p of points)
+      expect([p.cpu_measured_ms, p.cpu_covered]).toEqual([0, false]);
+  }
   t.dispose();
 });
 

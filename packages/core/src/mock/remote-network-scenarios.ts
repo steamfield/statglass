@@ -184,7 +184,7 @@ function failAttempt(remotes: MockRemotes, id: string, waitMs: number) {
   const scheduled = publish(remotes, id, {
     dialing: false,
     attempt,
-    next_attempt_ms: Date.now() + waitMs,
+    next_attempt_ms: remotes.now() + waitMs,
   });
   if (!scheduled) return;
   const timer = setTimeout(() => dialBackoffHost(remotes, id), waitMs);
@@ -228,6 +228,12 @@ export function retryBackoffHost(remotes: MockRemotes, id: string): boolean {
   if (id !== BACKOFF_HOST_ID || !timersFor(remotes).has(id)) return false;
   dialBackoffHost(remotes, id);
   return true;
+}
+
+/** Stops the backoff schedule, so a disposed transport dials nothing. */
+export function disposeBackoff(remotes: MockRemotes) {
+  for (const { timer } of timersFor(remotes).values()) clearTimeout(timer);
+  timersFor(remotes).clear();
 }
 
 /**

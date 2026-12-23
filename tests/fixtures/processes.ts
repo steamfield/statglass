@@ -1,4 +1,5 @@
 import type { LiveProcess } from "@core/generated/types";
+import type { MockTransport } from "@core/mock-transport";
 
 /**
  * A `LiveProcess` row with nothing measured beyond 0% CPU and 0 bytes:
@@ -29,4 +30,11 @@ export function liveProcess(
     app_quit: true,
     ...over,
   };
+}
+
+/** Keep the real continuation behavior with only a few rows to render. */
+export function smallProcessPages(transport: MockTransport, pageSize: number) {
+  const read = transport.queryUsageProcesses;
+  transport.queryUsageProcesses = (query) =>
+    read({ ...query, page_size: Math.min(pageSize, query.page_size) });
 }

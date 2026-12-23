@@ -52,7 +52,14 @@ pub fn interactive(
         let payload = pairing
             .offer(host, ttl, statglass_engine::wall_ms())
             .context("installing the one-time pairing key")?;
-        let result = serve_offer(&pairing, &payload, socket_dir, interrupt).await;
+        let result = serve_offer(
+            &pairing,
+            &payload,
+            socket_dir,
+            interrupt,
+            PAIR_RECEIPT_GRACE,
+        )
+        .await;
         let cleanup = pairing
             .cancel(&payload.nonce)
             .context("removing the one-time pairing key");
@@ -181,6 +188,7 @@ async fn serve_offer(
     payload: &PairingPayload,
     socket_dir: PathBuf,
     interrupt: impl Future<Output = Option<()>>,
+    receipt_grace: Duration,
 ) -> anyhow::Result<()> {
     let pending = Arc::new(Notify::new());
     let handler = {
@@ -200,6 +208,7 @@ async fn serve_offer(
         shutdown,
         interrupt,
         terminal::terminal_decision(pairing, payload, &pending, deadline),
+        receipt_grace,
         || pairing.cancel(&payload.nonce),
     )
     .await
@@ -223,6 +232,7 @@ async fn drive_offer(
     shutdown: watch::Sender<bool>,
     interrupt: impl Future<Output = Option<()>>,
     decision: impl Future<Output = anyhow::Result<bool>>,
+    receipt_grace: Duration,
     cancel: impl FnOnce() -> Result<(), statglass_remote::PairingError>,
 ) -> anyhow::Result<()> {
     tokio::pin!(server, interrupt, decision);
@@ -253,7 +263,7 @@ async fn drive_offer(
         tokio::select! {
             stopped = &mut server => return stopped.context("serving the final pairing reply"),
             _ = &mut interrupt, if !interrupted => {},
-            () = tokio::time::sleep(PAIR_RECEIPT_GRACE) => {},
+            () = tokio::time::sleep(receipt_grace) => {},
         }
     }
     let _ = shutdown.send(true);
@@ -283,7 +293,7 @@ mod tests {
     use statglass_remote::{
         DeviceKeys, DeviceKeysError, DeviceTag, EcdsaP256Public, PairedDevice, control_request,
     };
-    use tokio::io::{AsyncBufReadExt, BufReader};
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
     struct TestKeys {
         line: PathBuf,
@@ -482,6 +492,7 @@ mod tests {
         let (polled, final_status) = tokio::sync::oneshot::channel();
         let server = async {
             outcome.await.unwrap();
+            assert!(!*closed.borrow(), "the phone can poll before shutdown");
             let response = control_reply(
                 &pairing,
                 &pending,
@@ -502,9 +513,14 @@ mod tests {
             Ok(true)
         };
         let interrupt = async { final_status.await.ok() };
-        let result = drive_offer(server, shutdown, interrupt, decision, || {
-            pairing.cancel(nonce)
-        })
+        let result = drive_offer(
+            server,
+            shutdown,
+            interrupt,
+            decision,
+            PAIR_RECEIPT_GRACE,
+            || pairing.cancel(nonce),
+        )
         .await;
         assert!(
             result
@@ -516,9 +532,36 @@ mod tests {
         assert!(*closed.borrow());
     }
 
-    const SIGNAL_FIXTURE: &str = "STATGLASS_TEST_PAIR_SIGNAL_FIXTURE";
+    #[tokio::test(start_paused = true)]
+    async fn pair_serves_the_final_reply_for_one_request_and_poll_then_closes() {
+        let (shutdown, mut closed) = watch::channel(false);
+        let decided = Instant::now();
+        let server = async {
+            closed.changed().await.unwrap();
+            Ok(())
+        };
+        tokio::time::timeout(
+            Duration::from_secs(60),
+            drive_offer(
+                server,
+                shutdown,
+                std::future::pending(),
+                std::future::ready(Ok(true)),
+                PAIR_RECEIPT_GRACE,
+                || panic!("the terminal already decided"),
+            ),
+        )
+        .await
+        .expect("a missing final poll must not hold the socket open")
+        .unwrap();
+        // A control request can take 10 s, and the phone's next poll comes 1 s later.
+        assert_eq!(decided.elapsed(), Duration::from_secs(11));
+    }
 
-    async fn pair_signal_case(signal: ProcessSignal) -> (String, bool) {
+    const SIGNAL_FIXTURE: &str = "STATGLASS_TEST_PAIR_SIGNAL_FIXTURE";
+    const SIGNAL_AFTER_DENIAL: &str = "STATGLASS_TEST_PAIR_SIGNAL_AFTER_DENIAL";
+
+    async fn pair_signal_case(signal: ProcessSignal, after_denial: bool) -> (String, bool) {
         let dir = tempfile::tempdir_in("/tmp").expect("short pairing socket directory");
         let mut command =
             tokio::process::Command::new(std::env::current_exe().expect("agent test executable"));
@@ -532,7 +575,11 @@ mod tests {
             .kill_on_drop(true)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped());
+        if after_denial {
+            command.env(SIGNAL_AFTER_DENIAL, "1");
+        }
         let mut child = command.spawn().expect("start interactive pairing fixture");
+        let mut stdin = child.stdin.take().expect("child stdin");
         let mut output = BufReader::new(child.stdout.take().expect("child stdout")).lines();
         let payload = tokio::time::timeout(Duration::from_secs(3), async {
             loop {
@@ -550,15 +597,23 @@ mod tests {
         .await
         .expect("child should print the offer");
         let socket = dir.path().join(socket_name(&payload.nonce));
+        let pairing_line = dir.path().join("pairing-line");
         assert!(socket.exists());
-        assert!(dir.path().join("pairing-line").exists());
+        assert!(pairing_line.exists());
         let waiting = control_request(&socket, &test_start(&payload.nonce))
             .await
             .expect("start pairing before signaling");
         assert_eq!(waiting.pairing, Some(PairReply::Waiting));
         let pid = Pid::from_raw(i32::try_from(child.id().expect("live child")).expect("valid PID"))
             .expect("nonzero PID");
-        kill_process(pid, signal).expect("signal the pairing child");
+        if after_denial {
+            stdin
+                .write_all(b"n\n")
+                .await
+                .expect("deny from the terminal");
+        } else {
+            kill_process(pid, signal).expect("signal the pairing child");
+        }
         let status = ControlRequest::PairStatus {
             nonce: payload.nonce,
         };
@@ -573,19 +628,26 @@ mod tests {
         })
         .await
         .unwrap_or(false);
+        let removed_before_exit = !pairing_line.exists();
+        let exit_deadline = if after_denial {
+            kill_process(pid, signal).expect("signal while the socket serves the denial");
+            Duration::from_secs(3)
+        } else {
+            Duration::from_secs(15)
+        };
         // Keep the terminal stdin alive while the child processes the signal.
-        let mut stdin = child.stdin.take();
-        let exit = tokio::time::timeout(Duration::from_secs(15), child.wait())
+        let exit = tokio::time::timeout(exit_deadline, child.wait())
             .await
             .expect("signal cleanup should finish")
             .expect("wait for child");
-        drop(stdin.take());
+        drop(stdin);
         (
-            format!("{signal:?}"),
+            format!("{signal:?}, after denial: {after_denial}"),
             denied
+                && removed_before_exit
                 && exit.success()
                 && !socket.exists()
-                && !dir.path().join("pairing-line").exists(),
+                && !pairing_line.exists(),
         )
     }
 
@@ -597,7 +659,14 @@ mod tests {
                 let dir = PathBuf::from(dir);
                 let interrupt = pairing_interrupt().unwrap();
                 let (pairing, payload) = test_offer(&dir);
-                serve_offer(&pairing, &payload, dir, interrupt)
+                let grace = if std::env::var_os(SIGNAL_AFTER_DENIAL).is_some() {
+                    // Only the signal should close the socket before the parent times out.
+                    PAIR_RECEIPT_GRACE
+                } else {
+                    // As long as the parent waits for the denial, so it can't miss it.
+                    Duration::from_secs(3)
+                };
+                serve_offer(&pairing, &payload, dir, interrupt, grace)
                     .await
                     .unwrap();
                 pairing.cancel(&payload.nonce).unwrap();
@@ -605,14 +674,23 @@ mod tests {
             runtime.shutdown_background();
             return;
         }
-        let (interrupt, terminate, hangup) = runtime.block_on(async {
-            tokio::join!(
-                pair_signal_case(ProcessSignal::INT),
-                pair_signal_case(ProcessSignal::TERM),
-                pair_signal_case(ProcessSignal::HUP)
-            )
-        });
-        let results = [interrupt, terminate, hangup];
+        let (interrupt, terminate, hangup, grace_interrupt, grace_terminate) =
+            runtime.block_on(async {
+                tokio::join!(
+                    pair_signal_case(ProcessSignal::INT, false),
+                    pair_signal_case(ProcessSignal::TERM, false),
+                    pair_signal_case(ProcessSignal::HUP, false),
+                    pair_signal_case(ProcessSignal::INT, true),
+                    pair_signal_case(ProcessSignal::TERM, true),
+                )
+            });
+        let results = [
+            interrupt,
+            terminate,
+            hangup,
+            grace_interrupt,
+            grace_terminate,
+        ];
         assert!(
             results.iter().all(|(_, cleaned)| *cleaned),
             "signal denial and cleanup: {results:?}"

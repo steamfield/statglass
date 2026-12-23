@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { shot } from "./helpers/shot";
 import { chooseTimelinePreset } from "./helpers/timeline";
 
 /**
@@ -9,6 +10,13 @@ import { chooseTimelinePreset } from "./helpers/timeline";
  */
 const THEMES = ["light", "dark"] as const;
 
+async function openSettings(page: Page, theme: string, tab: string) {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.goto(
+    `/?window=dashboard&route=/dashboard/settings/${tab}&theme=${theme}&ticks=0`
+  );
+}
+
 function trackConsoleErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on("console", (msg) => {
@@ -18,12 +26,9 @@ function trackConsoleErrors(page: Page): string[] {
   return errors;
 }
 
-const shot = (name: string, theme: string, project: string) =>
-  `test-results/screens/${name}-${theme}-${project}.png`;
-
 for (const theme of THEMES) {
   test.describe(`timeline (${theme})`, () => {
-    test("24h lanes with the overnight sleep band", async ({ page }, info) => {
+    test("24h lanes with the overnight sleep band", async ({ page }) => {
       const errors = trackConsoleErrors(page);
       await page.setViewportSize({ width: 1280, height: 860 });
       await page.goto(
@@ -36,14 +41,11 @@ for (const theme of THEMES) {
       await expect(page.locator("[data-lane-plot]")).toHaveCount(6);
       await expect(page.getByText("Asleep 5h 15m · no samples")).toBeVisible();
       await expect(page.getByText(/Sleep$/).first()).toBeVisible();
-      await page.screenshot({
-        path: shot("timeline-24h", theme, info.project.name),
-        fullPage: true,
-      });
+      await shot(page, `timeline-24h-${theme}`, { fullPage: true });
       expect(errors).toEqual([]);
     });
 
-    test("1h with a sleep gap and the crosshair", async ({ page }, info) => {
+    test("1h with a sleep gap and the crosshair", async ({ page }) => {
       const errors = trackConsoleErrors(page);
       await page.setViewportSize({ width: 1280, height: 860 });
       await page.goto(
@@ -60,83 +62,38 @@ for (const theme of THEMES) {
       await page.mouse.move(box.x + box.width * 0.85, box.y + box.height * 0.4);
       await expect(page.getByText("Top processes then")).toBeVisible();
       await expect(page.getByText("Xcode").first()).toBeVisible();
-      await page.screenshot({
-        path: shot("timeline-1h-sleep-gap", theme, info.project.name),
-        fullPage: true,
-      });
+      await shot(page, `timeline-1h-sleep-gap-${theme}`, { fullPage: true });
       expect(errors).toEqual([]);
     });
   });
 
   test.describe(`settings (${theme})`, () => {
-    test("renders and writes through update_settings", async ({
+    test("the CPU menu bar picker exposes the per-core graph", async ({
       page,
-    }, info) => {
+    }) => {
       const errors = trackConsoleErrors(page);
-      await page.setViewportSize({ width: 1280, height: 860 });
-      await page.goto(
-        `/?window=dashboard&route=/dashboard/settings/monitoring&theme=${theme}&ticks=0`
-      );
+      await openSettings(page, theme, "monitoring");
       await expect(
         page.getByRole("heading", { name: "Modules" })
       ).toBeVisible();
-      await page.screenshot({
-        path: shot("settings", theme, info.project.name),
-        fullPage: true,
-      });
-      const tab = (name: string) => page.getByRole("tab", { name }).click();
-      await tab("Menu bar");
+      await shot(page, `settings-${theme}`, { fullPage: true });
+      await page.getByRole("tab", { name: "Menu bar" }).click();
       // Own-item modes in the CPU separate item select (D-080, D-102).
       await page.getByRole("combobox", { name: "CPU separate item" }).click();
       await expect(
         page.getByRole("option", { name: "Per-core graph" })
       ).toBeVisible();
-      // Past the list's open animation, so the screenshot shows it settled.
-      await page
-        .getByRole("listbox")
-        .evaluate((el) =>
-          Promise.all(
-            el.getAnimations({ subtree: true }).map((a) => a.finished)
-          )
-        );
-      await page.screenshot({
-        path: shot("settings-cpu-menu-bar", theme, info.project.name),
-        fullPage: true,
-      });
+      await shot(page, `settings-cpu-menu-bar-${theme}`, { fullPage: true });
       await page.keyboard.press("Escape");
-
-      await tab("Monitoring");
-      const disk = page.getByRole("switch", { name: "Disk enabled" });
-      await expect(disk).toBeChecked();
-      await disk.click();
-      await expect(disk).not.toBeChecked();
-      await tab("Menu bar");
       await expect(
-        page.getByRole("combobox", { name: "Disk separate item" })
-      ).toBeDisabled();
-      await expect(
-        page.getByRole("switch", { name: "Show disk used in the menu bar" })
-      ).toBeDisabled();
-
-      await tab("History");
-      await expect(
-        page.getByText("148 MB of recorded history on this Mac.")
-      ).toBeVisible();
-      await page.getByRole("button", { name: "Clear history…" }).click();
-      await page
-        .getByRole("alertdialog")
-        .getByRole("button", { name: "Clear history" })
-        .click();
-      await expect(page.getByRole("alertdialog")).toBeHidden();
-      await expect(
-        page.getByText("0 MB of recorded history on this Mac.")
-      ).toBeVisible();
+        page.getByRole("combobox", { name: "CPU separate item" })
+      ).toBeFocused();
       expect(errors).toEqual([]);
     });
   });
 
   test.describe(`onboarding (${theme})`, () => {
-    test("step 1, Continue, step 2", async ({ page }, info) => {
+    test("step 1, Continue, step 2", async ({ page }) => {
       const errors = trackConsoleErrors(page);
       await page.setViewportSize({ width: 820, height: 566 });
       await page.goto(`/?window=onboarding&theme=${theme}&ticks=0`);
@@ -161,9 +118,7 @@ for (const theme of THEMES) {
         .boundingBox();
       const footer = await page.locator("footer").boundingBox();
       expect(last && footer && last.y + last.height <= footer.y).toBe(true);
-      await page.screenshot({
-        path: shot("onboarding-step1", theme, info.project.name),
-      });
+      await shot(page, `onboarding-step1-${theme}`);
 
       await page.getByRole("button", { name: "Continue" }).click();
       await expect(
@@ -173,10 +128,44 @@ for (const theme of THEMES) {
       await expect(
         page.getByText(/takes about \d+ MB for 30 days/)
       ).toBeVisible();
-      await page.screenshot({
-        path: shot("onboarding-step2", theme, info.project.name),
-      });
+      await shot(page, `onboarding-step2-${theme}`);
       expect(errors).toEqual([]);
     });
   });
 }
+
+test("disabling Disk turns off its menu bar controls", async ({ page }) => {
+  const errors = trackConsoleErrors(page);
+  await openSettings(page, "dark", "monitoring");
+  const disk = page.getByRole("switch", { name: "Disk enabled" });
+  await expect(disk).toBeChecked();
+  await disk.click();
+  await expect(disk).not.toBeChecked();
+  await page.getByRole("tab", { name: "Menu bar" }).click();
+  await expect(
+    page.getByRole("combobox", { name: "Disk separate item" })
+  ).toBeDisabled();
+  await expect(
+    page.getByRole("switch", { name: "Show disk used in the menu bar" })
+  ).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
+test("confirming Clear history refreshes the recorded size", async ({
+  page,
+}) => {
+  const errors = trackConsoleErrors(page);
+  await openSettings(page, "dark", "history");
+  await expect(
+    page.getByText("148 MB of recorded history on this Mac.")
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Clear history…" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "Clear history?" });
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await dialog.getByRole("button", { name: "Clear history" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(
+    page.getByText("0 MB of recorded history on this Mac.")
+  ).toBeVisible();
+  expect(errors).toEqual([]);
+});

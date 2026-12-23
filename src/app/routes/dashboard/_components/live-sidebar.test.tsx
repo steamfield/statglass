@@ -1,6 +1,7 @@
 import { MOCK_SCAN_MS } from "@core/mock/disk-space";
 import { act, screen, within } from "@testing-library/react";
 import { nextFrame } from "@tests/live-frames";
+import { installPollClock } from "@tests/poll-clock";
 import { renderWithProviders } from "@tests/test-utils";
 import { expect, it } from "vitest";
 import type { SidebarEntry } from "~/components/sidebar";
@@ -71,6 +72,7 @@ it("omits Disk space and its group in the App Store edition", async () => {
 });
 
 it("marks Disk space while a scan runs and clears the mark when it finishes", async () => {
+  const poll = installPollClock();
   let now = 1_700_000_000_000;
   const { user } = renderWithProviders(
     <>
@@ -90,10 +92,8 @@ it("marks Disk space while a scan runs and clears the mark when it finishes", as
   ).toBeVisible();
 
   now += MOCK_SCAN_MS;
-  // The running scan polls once a second.
-  expect(
-    await screen.findByRole("link", { name: "Disk space" }, { timeout: 3000 })
-  ).toBeVisible();
+  await poll();
+  expect(await screen.findByRole("link", { name: "Disk space" })).toBeVisible();
 });
 
 it("keeps the busy Utilities entries the same across live CPU frames", async () => {

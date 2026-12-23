@@ -1,11 +1,17 @@
-/** Scrub readout behavior: per-series markers, grid bucket width, gap context, and invalid inputs. */
 import "react-native-gesture-handler/jestSetup";
 
-import { formatHistoryTime, formatPercent, formatRate } from "@core/format";
-import type {
-  HostHistoryPage,
-  HostHistoryRequest,
-} from "@core/generated/types";
+import { emptyPage } from "@test/helpers/history-replies";
+import { startRing as startLiveRing } from "@test/helpers/live-ring";
+
+import { MODULE_TEST_NOW as now } from "@test/helpers/module-screen";
+/** Scrub readout behavior: per-series markers, grid bucket width, gap context, and invalid inputs. */
+
+import {
+  formatClockSeconds,
+  formatHistoryTime,
+  formatPercent,
+  formatRate,
+} from "@core/format";
 import { PAUSE_EXPLANATION } from "@core/history-state";
 import { createMockTransport, type MockTransport } from "@core/mock-transport";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "@core/time-grid";
@@ -23,10 +29,9 @@ import {
   openModule,
   selectMoreRange,
   setModuleClock,
-  waitForLiveSubscriber,
 } from "@test/helpers/module-screen";
 import { renderWithProviders } from "@test/render";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
+import { fireEvent, screen, waitFor } from "@testing-library/react-native";
 import * as Haptics from "expo-haptics";
 import { ModuleChart } from "@/module/module-chart";
 
@@ -50,41 +55,12 @@ async function pushRing(
   keys: readonly string[],
   values: readonly (number | null)[]
 ) {
-  await waitForLiveSubscriber(transport);
-  await act(() => {
-    transport.push({
-      kind: "layout",
-      layout_no: LAYOUT,
-      series: keys.map((metric) => ({ metric, labels: [] })),
-      kinds: keys.map(() => "gauge"),
-    });
-    transport.push({
-      kind: "backfill",
-      layout_no: LAYOUT,
-      timeline: 0,
-      interval_ms: SECOND,
-      start_ms: EDGE - (RING_ROWS - 1) * SECOND,
-      holds_ms: keys.map(() => SECOND),
-      rows: Array.from({ length: RING_ROWS }, () => [...values]),
-    });
+  await startLiveRing(transport, {
+    layout: LAYOUT,
+    series: keys.map((metric) => ({ metric, labels: [] })),
+    rows: Array.from({ length: RING_ROWS }, () => values),
+    endMs: EDGE,
   });
-}
-
-function historyPage(
-  request: HostHistoryRequest,
-  overrides: Partial<HostHistoryPage> = {}
-): HostHistoryPage {
-  return {
-    tier: "m1",
-    bucket_ms: MINUTE_MS,
-    complete_to_ms: request.to_ms ?? request.from_ms,
-    series: [],
-    gaps: [],
-    events: [],
-    stats: [],
-    clamped: [],
-    ...overrides,
-  };
 }
 
 async function stepChart(name: string | RegExp, actionName = "activate") {
@@ -102,7 +78,7 @@ describe("ModuleChart scrub readout", () => {
       .spyOn(transport, "hostHistory")
       .mockImplementation(async (request) => ({
         status: "ok",
-        data: historyPage(request, {
+        data: emptyPage(request, {
           tier: "m15",
           bucket_ms: 15 * MINUTE_MS,
           series: [
@@ -171,7 +147,7 @@ describe("ModuleChart scrub readout", () => {
       windowStart = request.from_ms;
       return {
         status: "ok",
-        data: historyPage(request, {
+        data: emptyPage(request, {
           tier: "m1",
           bucket_ms: MINUTE_MS,
           series: [
@@ -228,7 +204,7 @@ describe("ModuleChart scrub readout", () => {
       windowStart = request.from_ms;
       return {
         status: "ok",
-        data: historyPage(request, {
+        data: emptyPage(request, {
           tier: "m1",
           bucket_ms: MINUTE_MS,
           series: [
@@ -407,5 +383,38 @@ describe("Invalid scrub inputs", () => {
     expect(chart).toHaveAccessibilityValue({
       text: `${formatHistoryTime(endMs - MINUTE_MS, false)}, 1 min avg, No samples`,
     });
+  });
+});
+
+test("VoiceOver steps past a leading partial bucket and reads a right-aligned shorter series", async () => {
+  await renderWithProviders(
+    <ModuleChart
+      series={[
+        { key: "total", label: "Total", values: [30, 40], step: 1 },
+        { key: "system", label: "System", values: [7], step: 2 },
+      ]}
+      gaps={[]}
+      ceiling={100}
+      format={formatPercent}
+      range={{ fromMs: now - MINUTE_MS, toMs: now, rolling: false }}
+      events={[]}
+      clockOffsetMs={0}
+      height={160}
+      grid={{ endMs: now - MINUTE_MS / 2, bucketMs: MINUTE_MS }}
+      label="CPU history"
+    />
+  );
+  const plot = screen.getByRole("adjustable", { name: "CPU history" });
+  await fireEvent(plot, "accessibilityAction", {
+    nativeEvent: { actionName: "increment" },
+  });
+  expect(plot).toHaveAccessibilityValue({
+    text: `${formatClockSeconds(now - 1.5 * MINUTE_MS)}, 1 min avg, Total: 30%, System: No samples`,
+  });
+  await fireEvent(plot, "accessibilityAction", {
+    nativeEvent: { actionName: "increment" },
+  });
+  expect(plot).toHaveAccessibilityValue({
+    text: `${formatClockSeconds(now - 0.5 * MINUTE_MS)}, 1 min avg, Total: 40%, System: 7%`,
   });
 });

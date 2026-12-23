@@ -12,7 +12,8 @@ struct Fixture {
 struct FixtureState {
     count: AtomicUsize,
     running_from: AtomicUsize,
-    delay_ms: std::sync::atomic::AtomicU64,
+    stats_gate: Mutex<Option<Arc<tokio::sync::Semaphore>>>,
+    stats_requests: AtomicUsize,
     inventory_fails: AtomicBool,
     stats_fail: AtomicBool,
     /// Every stats answer advances the CPU counters, so a second sample has a rate.
@@ -20,6 +21,8 @@ struct FixtureState {
     active: AtomicUsize,
     maximum: AtomicUsize,
     stats: Mutex<BTreeSet<String>>,
+    /// Containers whose stats request got a reply.
+    answered: Mutex<BTreeSet<String>>,
     log_requests: AtomicUsize,
     log_follow_requests: AtomicUsize,
     event_requests: AtomicUsize,
@@ -38,7 +41,7 @@ impl Drop for Active {
     }
 }
 impl Fixture {
-    async fn new(count: usize, delay_ms: u64) -> Self {
+    async fn new(count: usize) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let socket = dir.path().join("docker.sock");
         let listener = UnixListener::bind(&socket).unwrap();
@@ -47,13 +50,15 @@ impl Fixture {
         let state = Arc::new(FixtureState {
             count: AtomicUsize::new(count),
             running_from: AtomicUsize::new(0),
-            delay_ms: std::sync::atomic::AtomicU64::new(delay_ms),
+            stats_gate: Mutex::new(None),
+            stats_requests: AtomicUsize::new(0),
             inventory_fails: AtomicBool::new(false),
             stats_fail: AtomicBool::new(false),
             stats_served: AtomicUsize::new(1),
             active: AtomicUsize::new(0),
             maximum: AtomicUsize::new(0),
             stats: Mutex::new(BTreeSet::new()),
+            answered: Mutex::new(BTreeSet::new()),
             log_requests: AtomicUsize::new(0),
             log_follow_requests: AtomicUsize::new(0),
             event_requests: AtomicUsize::new(0),
@@ -84,6 +89,12 @@ impl Fixture {
             state,
         }
     }
+    fn hold_stats(&self) -> Arc<tokio::sync::Semaphore> {
+        let gate = Arc::new(tokio::sync::Semaphore::new(0));
+        *self.state.stats_gate.lock_ok() = Some(gate.clone());
+        gate
+    }
+
     fn settings(&self) -> DockerSettings {
         DockerSettings {
             enabled: true,
@@ -229,11 +240,16 @@ async fn serve(mut socket: UnixStream, state: Arc<FixtureState>) {
             reply(&mut socket, b"not stats").await;
             return;
         }
-        let delay = state.delay_ms.load(Ordering::SeqCst);
-        if delay > 0 {
-            tokio::select! {_=tokio::time::sleep(Duration::from_millis(delay))=>{},_=socket.read(&mut one)=>return}
+        let gate = state.stats_gate.lock_ok().clone();
+        state.stats_requests.fetch_add(1, Ordering::SeqCst);
+        if let Some(gate) = gate {
+            tokio::select! {
+                permit = gate.acquire() => permit.unwrap().forget(),
+                _ = socket.read(&mut one) => return,
+            }
         }
         let n = state.stats_served.fetch_add(1, Ordering::SeqCst);
+        state.answered.lock_ok().insert(id.clone());
         format!(
             r#"{{"cpu_stats":{{"cpu_usage":{{"total_usage":{}}},"system_cpu_usage":{},"online_cpus":8}},"memory_stats":{{"usage":1000,"limit":10000,"stats":{{"inactive_file":100}}}},"networks":{{"eth0":{{"rx_bytes":100,"tx_bytes":200}}}}}}"#,
             1000 * n,
@@ -314,23 +330,54 @@ async fn settled(mut predicate: impl FnMut() -> bool) {
     );
 }
 
-#[tokio::test]
+async fn at_current_time<T>(future: impl std::future::Future<Output = T>) -> T {
+    tokio::pin!(future);
+    // Keep the runtime runnable while the kernel delivers socket readiness.
+    for _ in 0..10_000 {
+        if let std::task::Poll::Ready(output) = futures_util::poll!(future.as_mut()) {
+            return output;
+        }
+        tokio::task::yield_now().await;
+    }
+    panic!("socket work did not settle at the current logical time");
+}
+
+async fn drive_partial_cycle(
+    fixture: &Fixture,
+    gate: &tokio::sync::Semaphore,
+    requests: &mut usize,
+) {
+    // Two waves answer inside the 2 s request deadline. The third stays blocked
+    // past the 5 s cycle deadline, with more containers still waiting for a slot.
+    for wave in 0..3 {
+        *requests += 8;
+        settled(|| fixture.state.stats_requests.load(Ordering::SeqCst) >= *requests).await;
+        if wave < 2 {
+            tokio::time::advance(Duration::from_millis(1900)).await;
+            gate.add_permits(8);
+        } else {
+            tokio::time::advance(Duration::from_millis(1201)).await;
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn partial_cycles_never_exceed_eight_requests_and_do_not_starve_the_tail() {
-    let fixture = Fixture::new(40, 2500).await;
+    let fixture = Fixture::new(40).await;
+    let gate = fixture.hold_stats();
     let handle = fixture.handle();
     handle.set_visible(true);
     let worker = tokio::spawn(handle.clone().run());
-    tokio::time::timeout(Duration::from_secs(12), async {
-        loop {
-            if fixture.state.stats.lock_ok().len() == 40 {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .unwrap();
+    let mut requests = 0;
+    drive_partial_cycle(&fixture, &gate, &mut requests).await;
+    settled(|| !records(&handle.snapshot(), "partial_cycle").is_empty()).await;
+    // A cycle measures 16 containers, so three have to reach all 40.
+    for _ in 0..2 {
+        tokio::time::advance(Duration::from_millis(2)).await;
+        drive_partial_cycle(&fixture, &gate, &mut requests).await;
+    }
     assert!(fixture.state.maximum.load(Ordering::SeqCst) <= 8);
+    assert_eq!(fixture.state.answered.lock_ok().len(), 40);
     // Only the containers the deadline cut off lose coverage, each in its own record.
     let partial: Vec<_> = handle
         .snapshot()
@@ -342,19 +389,19 @@ async fn partial_cycles_never_exceed_eight_requests_and_do_not_starve_the_tail()
     assert!(partial.iter().all(|g| g.container_id.is_some()));
     handle.configure(DockerSettings::default()).unwrap();
     let generation = handle.snapshot().generation;
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    tokio::time::advance(Duration::from_millis(100)).await;
     assert_eq!(handle.snapshot().generation, generation);
     assert_eq!(handle.snapshot().status, DockerStatus::Disabled);
     assert!(handle.snapshot().containers.is_empty());
-    until(|| fixture.state.active.load(Ordering::SeqCst) == 0).await;
+    settled(|| fixture.state.active.load(Ordering::SeqCst) == 0).await;
     handle.shutdown();
     worker.await.unwrap();
 }
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn shared_quiet_logs_use_two_slots_and_recover_after_unsubscribe() {
-    let fixture = Fixture::new(1, 0).await;
+    let fixture = Fixture::new(1).await;
     let handle = fixture.handle();
-    let adapter = fixture.adapter().await;
+    let adapter = at_current_time(fixture.adapter()).await;
     handle.inner.lock_ok().adapter = Some(adapter);
     let request = |id: &str| DockerLogsRequest {
         engine_id: "fixture-daemon".into(),
@@ -362,52 +409,90 @@ async fn shared_quiet_logs_use_two_slots_and_recover_after_unsubscribe() {
         follow: true,
     };
     let mut first = handle.open_logs(request("one")).unwrap();
-    until(|| fixture.state.log_follow_requests.load(Ordering::SeqCst) == 1).await;
+    settled(|| fixture.state.log_follow_requests.load(Ordering::SeqCst) == 1).await;
     let _ = fixture
         .state
         .logs
         .send(("one".into(), b"cached tail\n".to_vec()));
     assert_eq!(
-        tokio::time::timeout(Duration::from_secs(1), first.receiver.recv())
-            .await
-            .unwrap()
-            .unwrap()
-            .lines,
+        at_current_time(first.receiver.recv()).await.unwrap().lines,
         ["cached tail"]
     );
     let shared = handle.open_logs(request("one")).unwrap();
     assert_eq!(shared.initial.as_ref().unwrap().lines, ["cached tail"]);
     let mut second = handle.open_logs(request("two")).unwrap();
     assert!(handle.open_logs(request("three")).is_err());
-    until(|| fixture.state.log_follow_requests.load(Ordering::SeqCst) == 2).await;
+    settled(|| fixture.state.log_follow_requests.load(Ordering::SeqCst) == 2).await;
     handle.close_logs(first.id);
     assert!(handle.open_logs(request("three")).is_err());
     handle.close_logs(shared.id);
     let third = handle.open_logs(request("three")).unwrap();
-    until(|| fixture.state.log_follow_requests.load(Ordering::SeqCst) == 3).await;
-    assert!(
-        tokio::time::timeout(Duration::from_millis(2200), second.receiver.recv())
-            .await
-            .is_err(),
-        "quiet follow remains connected without an idle timeout"
+    settled(|| fixture.state.log_follow_requests.load(Ordering::SeqCst) == 3).await;
+    let _ = fixture
+        .state
+        .logs
+        .send(("two".into(), b"second connected\n".to_vec()));
+    assert_eq!(
+        at_current_time(second.receiver.recv()).await.unwrap().lines,
+        ["second connected"]
     );
+    {
+        let quiet = tokio::time::timeout(Duration::from_millis(2200), second.receiver.recv());
+        tokio::pin!(quiet);
+        assert!(futures_util::poll!(quiet.as_mut()).is_pending());
+        tokio::time::advance(Duration::from_millis(2200)).await;
+        assert!(
+            at_current_time(quiet.as_mut()).await.is_err(),
+            "quiet follow remains connected without an idle timeout"
+        );
+    }
     let _ = fixture
         .state
         .logs
         .send(("two".into(), b"still connected\n".to_vec()));
-    let batch = tokio::time::timeout(Duration::from_secs(1), second.receiver.recv())
-        .await
-        .unwrap()
-        .unwrap();
+    let batch = at_current_time(second.receiver.recv()).await.unwrap();
     assert_eq!(batch.lines, ["still connected"]);
     assert!(!batch.complete);
     handle.close_logs(second.id);
     handle.close_logs(third.id);
     handle.shutdown();
 }
+
+#[tokio::test(start_paused = true)]
+async fn quiet_event_stream_survives_finite_request_timeout() {
+    let fixture = Fixture::new(0).await;
+    let adapter = at_current_time(fixture.adapter()).await;
+    let (forward, mut received) = tokio::sync::mpsc::unbounded_channel();
+    let reader = tokio::spawn(async move {
+        let mut events = Box::pin(adapter.events());
+        while let Some(event) = events.next().await {
+            forward.send(event).unwrap();
+        }
+    });
+    // The daemon answers with headers as it subscribes. The client has to read them
+    // before the clock moves, because the request deadline does cover the headers.
+    settled(|| fixture.state.events.receiver_count() == 1).await;
+    for _ in 0..10_000 {
+        tokio::task::yield_now().await;
+    }
+
+    // Quiet past the 2 s request deadline, before the first event and between events.
+    for time in [1_770_000_000_000_000_000_i64, 1_770_000_000_000_000_001] {
+        tokio::time::advance(Duration::from_millis(2300)).await;
+        let event = format!(
+            "{{\"Type\":\"container\",\"Action\":\"start\",\"Actor\":{{\"ID\":\"abc123\"}},\"timeNano\":{time}}}\n"
+        );
+        fixture.state.events.send(event.into_bytes()).unwrap();
+        let event = at_current_time(received.recv()).await.unwrap().unwrap();
+        assert_eq!(event.action, "start");
+        assert_eq!(event.time_ns, time.to_string());
+    }
+    reader.abort();
+}
+
 #[tokio::test]
 async fn tty_and_multiplexed_tails_are_plain_text_and_large_logs_do_not_block_other_budgets() {
-    let fixture = Fixture::new(1, 0).await;
+    let fixture = Fixture::new(1).await;
     let adapter = fixture.adapter().await;
     let (rows, _) = adapter.inventory().await.unwrap();
     let inspected = adapter
@@ -537,7 +622,7 @@ fn observed_restart_pairs_deduplicate_explicit_restart_and_do_not_infer_oom_from
 #[tokio::test]
 async fn mixed_tail_and_follow_share_one_container_slot_in_both_open_orders() {
     for first_follows in [false, true] {
-        let fixture = Fixture::new(1, 0).await;
+        let fixture = Fixture::new(1).await;
         let handle = fixture.handle();
         handle.inner.lock_ok().adapter = Some(fixture.adapter().await);
         let request = |id: &str, follow| DockerLogsRequest {
@@ -587,7 +672,7 @@ async fn mixed_tail_and_follow_share_one_container_slot_in_both_open_orders() {
 
 #[tokio::test]
 async fn retained_removed_detail_and_inspect_races_preserve_metadata_without_hiding_other_errors() {
-    let fixture = Fixture::new(1, 0).await;
+    let fixture = Fixture::new(1).await;
     let handle = fixture.handle();
     let adapter = fixture.adapter().await;
     let mut row = adapter.inventory().await.unwrap().0.remove(0);
@@ -645,7 +730,7 @@ async fn retained_removed_detail_and_inspect_races_preserve_metadata_without_hid
 
 #[tokio::test(start_paused = true)]
 async fn successful_handshake_with_repeated_event_eof_backs_off_and_shutdown_interrupts_wait() {
-    let fixture = Fixture::new(1, 0).await;
+    let fixture = Fixture::new(1).await;
     fixture.state.event_eof.store(true, Ordering::SeqCst);
     let handle = fixture.handle();
     handle.set_visible(true);
@@ -670,7 +755,7 @@ async fn successful_handshake_with_repeated_event_eof_backs_off_and_shutdown_int
 
 #[tokio::test]
 async fn tail_follow_boundary_removes_only_the_counted_timestamped_overlap() {
-    let fixture = Fixture::new(1, 0).await;
+    let fixture = Fixture::new(1).await;
     let handle = fixture.handle();
     handle.inner.lock_ok().adapter = Some(fixture.adapter().await);
     let mut follow = handle
@@ -714,7 +799,7 @@ async fn tail_follow_boundary_removes_only_the_counted_timestamped_overlap() {
 
 #[tokio::test]
 async fn finite_tail_includes_current_second_logs_with_timestamp_filters_honored() {
-    let fixture = Fixture::new(1, 0).await;
+    let fixture = Fixture::new(1).await;
     let handle = fixture.handle();
     handle.inner.lock_ok().adapter = Some(fixture.adapter().await);
     let mut tail = handle
@@ -746,7 +831,7 @@ async fn finite_tail_includes_current_second_logs_with_timestamp_filters_honored
 
 #[tokio::test]
 async fn hiding_one_log_pane_notifies_it_and_show_can_resume_shared_follow() {
-    let fixture = Fixture::new(1, 0).await;
+    let fixture = Fixture::new(1).await;
     let handle = fixture.handle();
     handle.inner.lock_ok().adapter = Some(fixture.adapter().await);
     let request = || DockerLogsRequest {
@@ -806,7 +891,7 @@ async fn hiding_one_log_pane_notifies_it_and_show_can_resume_shared_follow() {
 
 #[tokio::test]
 async fn reset_publishes_new_generation_and_drops_live_detail_and_event_cursor_immediately() {
-    let fixture = Fixture::new(1, 0).await;
+    let fixture = Fixture::new(1).await;
     let handle = fixture.handle();
     let row = fixture
         .adapter()
@@ -838,7 +923,7 @@ async fn reset_publishes_new_generation_and_drops_live_detail_and_event_cursor_i
 
 #[tokio::test]
 async fn metadata_receipt_tracks_inspection_independently_and_404_clears_live_observations() {
-    let fixture = Fixture::new(1, 0).await;
+    let fixture = Fixture::new(1).await;
     let handle = fixture.handle();
     let adapter = fixture.adapter().await;
     let mut row = adapter.inventory().await.unwrap().0.remove(0);
@@ -879,8 +964,9 @@ async fn metadata_receipt_tracks_inspection_independently_and_404_clears_live_ob
 
 #[tokio::test]
 async fn detail_inspection_does_not_steal_stats_capacity() {
-    let fixture = Fixture::new(8, 200).await;
+    let fixture = Fixture::new(8).await;
     let adapter = fixture.adapter().await;
+    let gate = fixture.hold_stats();
     let (rows, _) = adapter.inventory().await.unwrap();
     let tasks: Vec<_> = rows
         .iter()
@@ -896,6 +982,7 @@ async fn detail_inspection_does_not_steal_stats_capacity() {
         detail.is_ok(),
         "detail must not collide with an eight-request cycle: {detail:?}"
     );
+    gate.add_permits(tasks.len());
     for task in tasks {
         assert!(task.await.unwrap().is_ok());
     }
@@ -903,7 +990,7 @@ async fn detail_inspection_does_not_steal_stats_capacity() {
 
 #[tokio::test]
 async fn daemon_inventory_replaces_stopped_population_with_new_running_container() {
-    let fixture = Fixture::new(128, 0).await;
+    let fixture = Fixture::new(128).await;
     let handle = fixture.handle();
     let mut adapter = fixture.adapter().await;
     let mut inventory = Inventory::new(0);
@@ -997,7 +1084,7 @@ fn records<'a>(s: &'a DockerSnapshot, reason: &str) -> Vec<&'a DockerCoverage> {
 
 #[tokio::test]
 async fn a_failed_inventory_is_one_record_and_measures_no_container() {
-    let fixture = Fixture::new(2, 0).await;
+    let fixture = Fixture::new(2).await;
     let handle = fixture.handle();
     let mut cycles = Cycles::new(&fixture).await;
     cycles.run(&handle, true).await;
@@ -1028,20 +1115,25 @@ async fn a_failed_inventory_is_one_record_and_measures_no_container() {
     assert!(inventory[0].end_ms.is_some());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn containers_the_deadline_cuts_off_are_not_measured_this_cycle() {
-    let fixture = Fixture::new(40, 0).await;
+    let fixture = Fixture::new(40).await;
     let handle = fixture.handle();
-    let mut cycles = Cycles::new(&fixture).await;
-    cycles.run(&handle, true).await;
+    let mut cycles = at_current_time(Cycles::new(&fixture)).await;
+    at_current_time(cycles.run(&handle, true)).await;
     assert_eq!(
-        cycles.run(&handle, false).await.aggregate.memory_measured,
+        at_current_time(cycles.run(&handle, false))
+            .await
+            .aggregate
+            .memory_measured,
         40
     );
-    // Each request now answers inside its own 2 s timeout, but eight at a time
-    // cannot all answer before the 5 s cycle deadline.
-    fixture.state.delay_ms.store(1900, Ordering::SeqCst);
-    let late = cycles.run(&handle, false).await;
+    let gate = fixture.hold_stats();
+    let mut requests = fixture.state.stats_requests.load(Ordering::SeqCst);
+    let late_handle = handle.clone();
+    let late = tokio::spawn(async move { cycles.run(&late_handle, false).await });
+    drive_partial_cycle(&fixture, &gate, &mut requests).await;
+    let late = at_current_time(late).await.unwrap();
     let partial = records(&late, "partial_cycle");
     assert!(
         !partial.is_empty() && partial.len() < 40,
@@ -1061,7 +1153,7 @@ async fn containers_the_deadline_cuts_off_are_not_measured_this_cycle() {
 
 #[tokio::test(start_paused = true)]
 async fn idle_probe_resumes_within_one_minute_without_stats_while_idle() {
-    let fixture = Fixture::new(0, 0).await;
+    let fixture = Fixture::new(0).await;
     let handle = fixture.handle();
     let worker = tokio::spawn(handle.clone().run());
     settled(|| handle.snapshot().status == DockerStatus::IdleSuspended).await;
@@ -1090,7 +1182,7 @@ async fn idle_probe_resumes_within_one_minute_without_stats_while_idle() {
 #[tokio::test(start_paused = true)]
 async fn visible_transition_resumes_idle_without_waiting_for_probe() {
     for already_visible in [false, true] {
-        let fixture = Fixture::new(0, 0).await;
+        let fixture = Fixture::new(0).await;
         let handle = fixture.handle();
         if already_visible {
             handle.set_visible(true);
@@ -1110,7 +1202,7 @@ async fn visible_transition_resumes_idle_without_waiting_for_probe() {
 /// aggregate has to explain.
 #[tokio::test]
 async fn a_first_sample_opens_no_aggregate_record() {
-    let fixture = Fixture::new(2, 0).await;
+    let fixture = Fixture::new(2).await;
     let handle = fixture.handle();
     let mut cycles = Cycles::new(&fixture).await;
     let first = cycles.run(&handle, true).await;
@@ -1125,7 +1217,7 @@ async fn a_first_sample_opens_no_aggregate_record() {
 
 #[tokio::test]
 async fn a_stats_failure_keeps_the_baseline_and_explains_the_aggregate() {
-    let fixture = Fixture::new(2, 0).await;
+    let fixture = Fixture::new(2).await;
     let handle = fixture.handle();
     let mut cycles = Cycles::new(&fixture).await;
     // Real cycles are a second apart; a rate needs at least a millisecond between them.

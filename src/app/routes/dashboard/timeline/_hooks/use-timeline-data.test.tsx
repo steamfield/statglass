@@ -384,6 +384,19 @@ describe("useTimelineData at 7d and 30d (v1.1, D-076)", () => {
 });
 
 describe("useProcessesAt", () => {
+  beforeEach(() => {
+    vi.useRealTimers();
+    vi.useFakeTimers({
+      toFake: ["Date", "setTimeout", "clearTimeout"],
+      now: NOW,
+    });
+  });
+
+  async function settleCursor() {
+    await act(() => vi.advanceTimersByTimeAsync(50));
+    await act(() => vi.advanceTimersByTimeAsync(1));
+  }
+
   let setBucket: (t: number | null) => void = () => {};
   let setWidth: (ms: number) => void = () => {};
 
@@ -435,15 +448,18 @@ describe("useProcessesAt", () => {
     const recent = bucket(NOW - 1 * MIN);
     const old = bucket(NOW - 2 * 60 * MIN);
     const { state, asked } = setup(recent);
-    await screen.findByText(`${recent} none`);
+    await settleCursor();
+    expect(screen.getByText(`${recent} none`)).toBeVisible();
     expect(asked()).toBe(1);
 
     // The writer commits; the cursor leaves and comes back.
     state.committed = true;
     act(() => setBucket(old));
-    await screen.findByText(`${old} rows@${old + 5_000}`);
+    await settleCursor();
+    expect(screen.getByText(`${old} rows@${old + 5_000}`)).toBeVisible();
     act(() => setBucket(recent));
-    await screen.findByText(`${recent} rows@${recent + 5_000}`);
+    await settleCursor();
+    expect(screen.getByText(`${recent} rows@${recent + 5_000}`)).toBeVisible();
     expect(asked()).toBe(3);
   });
 
@@ -451,12 +467,14 @@ describe("useProcessesAt", () => {
     const old = bucket(NOW - 2 * 60 * MIN);
     const other = bucket(NOW - 3 * 60 * MIN);
     const { asked } = setup(old);
-    await screen.findByText(`${old} none`);
+    await settleCursor();
+    expect(screen.getByText(`${old} none`)).toBeVisible();
     act(() => setBucket(other));
-    await waitFor(() => expect(asked()).toBe(2));
-    await screen.findByText(`${other} none`);
+    await settleCursor();
+    expect(screen.getByText(`${other} none`)).toBeVisible();
     act(() => setBucket(old));
-    await screen.findByText(`${old} none`);
+    await settleCursor();
+    expect(screen.getByText(`${old} none`)).toBeVisible();
     expect(asked()).toBe(2);
   });
 
@@ -464,13 +482,15 @@ describe("useProcessesAt", () => {
     const a = bucket(NOW - 2 * 60 * MIN);
     const b = bucket(NOW - 3 * 60 * MIN);
     setup(a, true);
-    await screen.findByText(`${a} rows@${a + 5_000}`);
+    await settleCursor();
+    expect(screen.getByText(`${a} rows@${a + 5_000}`)).toBeVisible();
 
     // The cursor moves: the tooltip keeps a's rows, never "pending", until
     // b's answer replaces them.
     act(() => setBucket(b));
     expect(screen.getByText(`${b} rows@${a + 5_000}`)).toBeInTheDocument();
-    await screen.findByText(`${b} rows@${b + 5_000}`);
+    await settleCursor();
+    expect(screen.getByText(`${b} rows@${b + 5_000}`)).toBeVisible();
     expect(screen.queryByText(/pending/)).not.toBeInTheDocument();
   });
 
@@ -478,37 +498,47 @@ describe("useProcessesAt", () => {
     const a = bucket(NOW - 2 * 60 * MIN);
     const b = bucket(NOW - 3 * 60 * MIN);
     setup(a, true);
-    await screen.findByText(`${a} rows@${a + 5_000}`);
+    await settleCursor();
+    expect(screen.getByText(`${a} rows@${a + 5_000}`)).toBeVisible();
 
-    // Leave, and stay away past the 50 ms settle.
+    // Leave long enough for the empty cursor to settle.
     act(() => setBucket(null));
-    await screen.findByText("pending");
-    await act(() => new Promise((r) => setTimeout(r, 100)));
+    expect(screen.getByText("pending")).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(50));
 
     // Back at another moment: a's rows would describe the wrong time.
     act(() => setBucket(b));
     expect(screen.getByText(`${b} pending`)).toBeInTheDocument();
-    await screen.findByText(`${b} rows@${b + 5_000}`);
+    await settleCursor();
+    expect(screen.getByText(`${b} rows@${b + 5_000}`)).toBeVisible();
   });
 
   it("holds nothing across a change of bucket width", async () => {
     const start = Math.floor((NOW - 2 * 60 * MIN) / (15 * MIN)) * 15 * MIN;
     setup(start, true);
-    await screen.findByText(`${start} rows@${start + 5_000}`);
+    await settleCursor();
+    expect(screen.getByText(`${start} rows@${start + 5_000}`)).toBeVisible();
 
     act(() => setWidth(15 * MIN));
     expect(screen.getByText(`${start} pending`)).toBeInTheDocument();
-    await screen.findByText(`${start} rows@${start + 7.5 * MIN}`);
+    await settleCursor();
+    expect(
+      screen.getByText(`${start} rows@${start + 7.5 * MIN}`)
+    ).toBeVisible();
   });
 
   it("asks again when a range switch changes the bucket width at the same start", async () => {
     // A 15-minute boundary is also a 1-minute and a 10 s boundary.
     const start = Math.floor((NOW - 2 * 60 * MIN) / (15 * MIN)) * 15 * MIN;
     const { askedAt } = setup(start, true);
-    await screen.findByText(`${start} rows@${start + 5_000}`);
+    await settleCursor();
+    expect(screen.getByText(`${start} rows@${start + 5_000}`)).toBeVisible();
 
     act(() => setWidth(15 * MIN));
-    await screen.findByText(`${start} rows@${start + 7.5 * MIN}`);
+    await settleCursor();
+    expect(
+      screen.getByText(`${start} rows@${start + 7.5 * MIN}`)
+    ).toBeVisible();
     expect(askedAt()).toEqual([start + 5_000, start + 7.5 * MIN]);
   });
 
@@ -516,14 +546,16 @@ describe("useProcessesAt", () => {
     const start = Math.floor((NOW - 2 * 60 * MIN) / (15 * MIN)) * 15 * MIN;
     const next = start - 15 * MIN;
     const { askedAt } = setup(start, true);
-    await screen.findByText(`${start} rows@${start + 5_000}`);
+    await settleCursor();
+    expect(screen.getByText(`${start} rows@${start + 5_000}`)).toBeVisible();
 
     // A range switch moves the cursor's bucket and its width in one render.
     act(() => {
       setBucket(next);
       setWidth(15 * MIN);
     });
-    await screen.findByText(`${next} rows@${next + 7.5 * MIN}`);
+    await settleCursor();
+    expect(screen.getByText(`${next} rows@${next + 7.5 * MIN}`)).toBeVisible();
     expect(askedAt()).toEqual([start + 5_000, next + 7.5 * MIN]);
   });
 });

@@ -8,13 +8,13 @@ use std::{
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
-const DEADLINE: Duration = Duration::from_secs(5);
+pub(super) const DEADLINE: Duration = Duration::from_secs(5);
 
 pub(super) fn output(command: Command, input: Option<Vec<u8>>) -> io::Result<Output> {
     output_by(command, input, DEADLINE)
 }
 
-fn output_by(
+pub(super) fn output_by(
     mut command: Command,
     input: Option<Vec<u8>>,
     deadline: Duration,

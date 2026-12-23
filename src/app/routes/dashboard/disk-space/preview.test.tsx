@@ -2,6 +2,7 @@ import { MOCK_SCAN_MS } from "@core/mock/disk-space";
 import { MOCK_HOST_ID } from "@core/mock/fixtures";
 import { unwrap } from "@core/transport";
 import { screen, waitFor, within } from "@testing-library/react";
+import { installPollClock } from "@tests/poll-clock";
 import { renderWithProviders } from "@tests/test-utils";
 import DiskSpaceRoute from "./route";
 
@@ -48,6 +49,7 @@ describe("Disk space report tab parameter", () => {
   );
 
   it("rescans a seeded report with a fresh id", async () => {
+    const poll = installPollClock();
     let now = Date.now();
     const r = renderWithProviders(<DiskSpaceRoute />, {
       route: "/dashboard/disk-space?vol=/&tab=largest",
@@ -67,11 +69,8 @@ describe("Disk space report tab parameter", () => {
     const status = await unwrap(r.transport.diskSpaceStatus(MOCK_HOST_ID));
     expect(status.report_id).not.toBe(previous?.id);
     now += MOCK_SCAN_MS;
-    await screen.findByRole(
-      "button",
-      { name: "Scan again" },
-      { timeout: 3000 }
-    );
+    await poll();
+    await screen.findByRole("button", { name: "Scan again" });
     await waitFor(async () =>
       expect(
         await unwrap(r.transport.diskSpaceReport(MOCK_HOST_ID))

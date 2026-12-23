@@ -206,9 +206,11 @@ it("keeps the pending device visible when a poll returns waiting during approval
     expect(
       dialog.queryByRole("img", { name: "Pairing QR code" })
     ).not.toBeInTheDocument();
-    vi.useRealTimers();
-    await act(async () => finishApproval());
-    expect(await screen.findByText("iPhone paired.")).toBeVisible();
+    await act(async () => {
+      finishApproval();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByText("iPhone paired.")).toBeVisible();
   } finally {
     finishPoll();
     finishApproval();

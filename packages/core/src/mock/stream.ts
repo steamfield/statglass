@@ -30,6 +30,12 @@ export class MockStream {
   private nextStream = 1;
   private timer: ReturnType<typeof setInterval> | null = null;
   private lastTimerMs: number | null = null;
+  private resumeTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Subscriptions waiting out `latencyMs`: each timer and what ends its wait. */
+  private readonly waiting = new Map<
+    ReturnType<typeof setTimeout>,
+    (disposed: boolean) => void
+  >();
   constructor(
     private readonly options: MockTransportOptions,
     private readonly ring: MockRing,
@@ -51,7 +57,8 @@ export class MockStream {
       this.fastForward(30 * MINUTE_MS);
       // Shown in a later task, so anything the hidden window was sent
       // renders before it is shown, as it would sit in a real webview.
-      setTimeout(() => {
+      this.resumeTimer = setTimeout(() => {
+        this.resumeTimer = null;
         this.setWindowVisible(true);
         // The perf gate measures long tasks from here: building the messages
         // above is Rust's work, applying them is the webview's.
@@ -201,10 +208,8 @@ export class MockStream {
     onMsg,
     opts = {}
   ) => {
-    if ((this.options.latencyMs ?? 0) > 0)
-      await new Promise((resolve) =>
-        setTimeout(resolve, this.options.latencyMs)
-      );
+    if ((this.options.latencyMs ?? 0) > 0 && (await this.disposedInLatency()))
+      return this.emptySubscription(host);
     const remote = this.remote.remotes.get(host);
     if (remote) {
       this.commands.record(
@@ -234,23 +239,34 @@ export class MockStream {
           power_source: "unknown",
           primary_iface: null,
         });
-        return {
-          info: ok({
-            host,
-            stream: this.nextStream++,
-            recent_ms: RECENT_MS,
-            backfill_start_ms: null,
-            backfill_rows: 0,
-            earlier_start_ms: null,
-            earlier_rows: 0,
-          }),
-          unsubscribe: () => {},
-        };
+        return this.emptySubscription(host);
       }
       return remote.peer.subscribeLive(MOCK_HOST_ID, onMsg, opts);
     }
     return this.subscribeLocal(host, onMsg, opts);
   };
+  /** Waits out `latencyMs`; true when the transport was disposed meanwhile. */
+  private readonly disposedInLatency = () =>
+    new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => {
+        this.waiting.delete(timer);
+        resolve(false);
+      }, this.options.latencyMs);
+      this.waiting.set(timer, resolve);
+    });
+  /** A subscription that has no history and will send nothing. */
+  private readonly emptySubscription = (host: string): LiveSubscription => ({
+    info: ok({
+      host,
+      stream: this.nextStream++,
+      recent_ms: RECENT_MS,
+      backfill_start_ms: null,
+      backfill_rows: 0,
+      earlier_start_ms: null,
+      earlier_rows: 0,
+    }),
+    unsubscribe: () => {},
+  });
   private readonly subscribeLocal = (
     host: string,
     onMsg: (msg: LiveMsg) => void,
@@ -359,6 +375,13 @@ export class MockStream {
   dispose() {
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
+    if (this.resumeTimer !== null) clearTimeout(this.resumeTimer);
+    this.resumeTimer = null;
+    for (const [timer, resolve] of this.waiting) {
+      clearTimeout(timer);
+      resolve(true);
+    }
+    this.waiting.clear();
     this.channels.dispose();
   }
 

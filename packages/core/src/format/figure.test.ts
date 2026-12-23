@@ -42,10 +42,12 @@ describe("figureAt", () => {
   it("writes the formatter's own output at the end values", () => {
     for (const text of [formatBytes(10e9), formatBytes(840e6)]) {
       const f = parseFigure(text);
-      if (f) expect(figureAt(f, f.base)).toBe(text);
+      if (f === null) throw new Error("byte figure did not parse");
+      expect(figureAt(f, f.base)).toBe(text);
     }
     const r = parseFigure(formatRate(38.4e6));
-    if (r) expect(figureAt(r, r.base)).toBe("38.4 MB/s");
+    if (r === null) throw new Error("rate figure did not parse");
+    expect(figureAt(r, r.base)).toBe("38.4 MB/s");
     const grouped = parseFigure("1,840");
     if (grouped === null) throw new Error("grouped figure did not parse");
     expect(figureAt(grouped, 1203.4)).toBe("1,203");

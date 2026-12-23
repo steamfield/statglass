@@ -16,7 +16,7 @@ This file covers what's specific to the frontend suite.
 bun run test                    # Vitest, single run
 bun run test:watch              # Vitest watch mode
 bun run test -- packages/core/src/format # Scoped by path substring
-bun run test:e2e                # Playwright against the Vite dev server + mock transport
+bun run test:e2e                # Playwright against a production build + mock transport
 bun run test:e2e:ui             # Playwright with UI
 make e2e-perf                  # Production React + mock, Chromium, one worker (macOS budgets)
 ```
@@ -45,13 +45,17 @@ don't mock internal modules; the transport seam is the boundary.
 
 ## E2E (Playwright)
 
-Playwright runs against the Vite dev server in the browser with the mock transport, not
-the packaged app. tauri-driver/WebDriver does not support WKWebView on macOS, so the real
+Playwright runs a production build in the browser with the mock transport, not the packaged
+app. The specs that need development React or a dev-only page (`DEV_SERVER_SPECS` in
+`playwright.config.ts`) run against the Vite dev server in the `chromium-dev` and `webkit-dev`
+projects. tauri-driver/WebDriver does not support WKWebView on macOS, so the real
 webview is covered by Rust integration tests plus scripted manual checks.
 
 E2E is for screenshots of each screen in both themes, contrast checks, and flows that
-span routes. Every run starts its own dev server on a free port and never reuses one
-already listening (see `playwright.config.ts`).
+span routes. Every run starts its own servers on free ports and never reuses one already
+listening (see `playwright.config.ts`). Pages load with reduced motion; a spec about motion
+turns it back on. Review pictures and their light-theme copies are taken only with
+`E2E_SCREENS=1`, through `shot` in `tests/e2e/helpers/shot.ts`.
 
 `bun run test:e2e` excludes `perf-gate.spec.ts`; `make e2e-perf` selects only that
 file, using a separate production preview and one Chromium worker. Test selection

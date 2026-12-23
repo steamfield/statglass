@@ -167,7 +167,14 @@ mod tests {
 
         let plan = plan_in(&root, "/data").unwrap();
         assert_eq!(plan.root, root.path("/data"));
-        assert_eq!(plan.volume, volumes[1]);
+        let reported = &volumes[1];
+        assert_eq!(plan.volume.mount, reported.mount);
+        assert_eq!(plan.volume.name, reported.name);
+        assert_eq!(plan.volume.is_boot, reported.is_boot);
+        assert_eq!(plan.volume.total_bytes, reported.total_bytes);
+        assert_eq!(plan.volume.protected, reported.protected);
+        assert_eq!(plan.volume.used_bytes, plan.used_bytes as f64);
+        assert!((0.0..=reported.total_bytes).contains(&plan.volume.used_bytes));
         assert!(plan.skip.is_empty() && plan.siblings.is_empty());
         assert_eq!(plan.devices.len(), 1);
         assert!(matches!(

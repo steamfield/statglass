@@ -8,6 +8,7 @@ import {
 import { createMockTransport } from "@core/mock-transport";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 import { mockAppState } from "@test/helpers/mock-app-state";
+import { nativeHeaders } from "@test/helpers/native-tree";
 import { renderWithProviders } from "@test/render";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import { ExpoRoot, router, Stack, usePathname } from "expo-router";
@@ -18,6 +19,7 @@ import {
   Dimensions,
   FlatList,
   Pressable,
+  ScrollView,
   Text,
   View,
 } from "react-native";
@@ -25,7 +27,6 @@ import { useHostLiveSubscription } from "@/data/live";
 import { PHONE_LIVE_SERIES } from "@/data/live-series";
 import { useCompactStream } from "@/data/live-stream";
 import { HostScreen } from "@/host";
-import * as scrollScreen from "@/ui/screen-scroll";
 
 const context = getMockContext({
   _layout: function Layout() {
@@ -70,20 +71,8 @@ test("paging updates the native title and switches the focused subscription and 
   const linux = hosts.find((host) => host.info.os === "linux");
   if (!linux) throw new Error("The demo needs a Linux host");
 
-  const scrollTo = jest.fn();
-  const ScreenScroll = scrollScreen.ScreenScroll;
-  const scrollSpy = jest
-    .spyOn(scrollScreen, "ScreenScroll")
-    .mockImplementation((props) => (
-      <ScreenScroll
-        {...props}
-        ref={(node) => {
-          if (node) jest.spyOn(node, "scrollTo").mockImplementation(scrollTo);
-          if (props.ref && typeof props.ref !== "function")
-            props.ref.current = node;
-        }}
-      />
-    ));
+  const scrollTo = jest.spyOn(ScrollView.prototype, "scrollTo");
+  scrollTo.mockClear();
   const subscribe = jest.spyOn(transport, "subscribeLive");
   const view = await renderWithProviders(
     <ExpoRoot
@@ -104,11 +93,8 @@ test("paging updates the native title and switches the focused subscription and 
   await act(() => transport.tick());
   expect(await screen.findByText("Live · 1s")).toBeOnTheScreen();
   const headerTitles = () =>
-    view.container
-      .queryAll(
-        ({ type, props }) =>
-          type === "RNSScreenStackHeaderConfig" && props.largeTitle
-      )
+    nativeHeaders(view.container)
+      ?.filter(({ props }) => props.largeTitle)
       .map(({ props }) => props.title);
   expect(headerTitles()).toContain("MacBook Pro");
   expect(screen.queryByText("MacBook Pro")).toBeNull();
@@ -168,7 +154,6 @@ test("paging updates the native title and switches the focused subscription and 
     });
   }
   expect(scrollTo).toHaveBeenLastCalledWith({ y: -97, animated: false });
-  scrollSpy.mockRestore();
   expect(transport.subscriberCount()).toBe(1);
 });
 
@@ -311,13 +296,8 @@ test("shows frame age, announces stale and offline reads, and undims after recov
   transport.dispose();
 });
 
-test("backgrounding during setup cleans up a late stream and foregrounding subscribes again", async () => {
-  const transport = createMockTransport({
-    autoTick: false,
-    latencyMs: 500,
-    historyRows: 2,
-  });
-  const subscribe = jest.spyOn(transport, "subscribeLive");
+test("an inactive host screen releases its stream and reports display sleep on return", async () => {
+  const transport = createMockTransport({ autoTick: false, historyRows: 2 });
   const screenView = await renderWithProviders(
     <ExpoRoot
       context={context}
@@ -325,17 +305,9 @@ test("backgrounding during setup cleans up a late stream and foregrounding subsc
     />,
     { transport }
   );
-  await waitFor(() => expect(subscribe).toHaveBeenCalledTimes(1));
-
-  await changeAppState("background");
-  await act(() => jest.advanceTimersByTimeAsync(510));
-  expect(transport.subscriberCount()).toBe(0);
-  await changeAppState("active");
-  expect(subscribe).toHaveBeenCalledTimes(2);
-  await act(() => jest.advanceTimersByTimeAsync(510));
+  await waitFor(() => expect(transport.subscriberCount()).toBe(1));
   await act(() => transport.tick());
   expect(await screen.findByText("Live · 1s")).toBeOnTheScreen();
-  expect(transport.subscriberCount()).toBe(1);
   await changeAppState("inactive");
   expect(transport.subscriberCount()).toBe(0);
   transport.setDisplayIdle(true);

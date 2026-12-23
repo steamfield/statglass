@@ -468,14 +468,17 @@ fn cap_trims_process_detail_before_chart_history() {
     let h = host(1);
     w.upsert_host(h.clone()).unwrap();
     let l = wide(10);
-    fill_m1(&w, h.id, &l, T0, 3 * 24 * 60);
-    fill_usage(&w, h.id, T0, 3, 300);
+    let minutes_per_day = 24 * 12;
+    for day in 0..3 {
+        fill_m1(&w, h.id, &l, T0 + day * DAY, minutes_per_day);
+    }
+    fill_usage(&w, h.id, T0, 3, 40);
     let now = T0 + 3 * DAY;
     let full = w.prune(now, Retention::default()).unwrap();
     assert!(full.cap_trim.is_none());
     let db = raw(&store);
     let minutes = count(&db, "SELECT count(*) FROM tier_1m");
-    assert_eq!(minutes, 3 * 24 * 60);
+    assert_eq!(minutes, 3 * minutes_per_day);
 
     // Just over the cap, ~15% over its low-water mark: older detail alone covers it.
     let retention = Retention {

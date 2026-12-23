@@ -40,7 +40,7 @@ async fn read(session: &mut SshSession) -> Message {
 }
 
 #[tokio::test]
-#[ignore = "needs an SSH host running statglass-agent; see the module docs"]
+#[ignore = "needs an SSH host running statglass-agent; run by hand with --ignored --nocapture, see the module docs"]
 async fn controller_handshakes_and_streams_over_real_ssh() {
     let local = HostId(uuid::Uuid::new_v4());
     let helper = std::env::var("STATGLASS_AGENT_SSH_HELPER").unwrap();
@@ -92,7 +92,7 @@ async fn controller_handshakes_and_streams_over_real_ssh() {
 }
 
 #[tokio::test]
-#[ignore = "needs an SSH host with the statglass-agent binary; see the module docs"]
+#[ignore = "needs an SSH host with the statglass-agent binary; run by hand with --ignored --nocapture, see the module docs"]
 async fn controller_reports_a_stopped_agent_as_not_running() {
     let local = HostId(uuid::Uuid::new_v4());
     let bin = std::env::var("STATGLASS_AGENT_SSH_BIN").unwrap();

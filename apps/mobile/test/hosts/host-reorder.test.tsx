@@ -1,8 +1,11 @@
+import { refreshControl } from "@test/helpers/native-tree";
 /** Direct host moves, using the list's native callbacks and real settings writer. */
+
 import { createMockTransport } from "@core/mock-transport";
 import { hostKeys } from "@core/query-keys";
-import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
-import { mockAppState } from "@test/helpers/mock-app-state";
+import { beforeEach, expect, jest, test } from "@jest/globals";
+import { dragCallbacks } from "@test/helpers/reorderable-list-mock";
+import { installTestClock } from "@test/helpers/test-clock";
 import { renderWithProviders } from "@test/render";
 import { ExpoRoot, Stack } from "expo-router";
 import {
@@ -12,31 +15,24 @@ import {
   screen,
 } from "expo-router/testing-library";
 import { AccessibilityInfo, Alert, Text } from "react-native";
-import ReorderableList, {
-  type ReorderableListProps,
-} from "react-native-reorderable-list";
 import { PhoneSettingsProvider } from "@/data/phone-settings";
 import { HostsList } from "@/hosts/hosts-list";
 
-jest.mock("react-native-reorderable-list", () => {
-  const list = jest.requireActual<
-    typeof import("react-native-reorderable-list")
-  >("react-native-reorderable-list");
-  return {
-    ...list,
-    __esModule: true,
-    default: jest.fn((props: ReorderableListProps<unknown>) => (
-      <list.default {...props} />
-    )),
-  };
-});
+const { track } = installTestClock();
+
+jest.mock(
+  "react-native-reorderable-list",
+  () => require("@test/helpers/reorderable-list-mock").reorderableListMock
+);
 
 const roster = () =>
-  createMockTransport({
-    autoTick: false,
-    scenarios: ["hosts-dashboard", "host-incompatible"],
-    historyRows: 2,
-  });
+  track(
+    createMockTransport({
+      autoTick: false,
+      scenarios: ["hosts-dashboard", "host-incompatible"],
+      historyRows: 2,
+    })
+  );
 const open = jest.fn();
 const routes = getMockContext({
   _layout: () => <Stack />,
@@ -45,12 +41,7 @@ const routes = getMockContext({
 });
 
 beforeEach(() => {
-  jest.useFakeTimers();
-  mockAppState();
   open.mockClear();
-});
-afterEach(() => {
-  jest.useRealTimers();
 });
 
 async function launch(transport: ReturnType<typeof roster>, demo = false) {
@@ -65,7 +56,7 @@ async function launch(transport: ReturnType<typeof roster>, demo = false) {
     { transport, demo }
   );
   await screen.findByRole("button", { name: /^offline, Linux, Offline/ });
-  const list = jest.mocked(ReorderableList).mock.lastCall?.[0];
+  const list = dragCallbacks();
   if (!list?.onDragStart || !list.onDragEnd)
     throw new Error("Hosts must be directly reorderable");
   return { ...view, read: () => JSON.parse(saved), write, list };
@@ -123,17 +114,15 @@ test("holding without movement stays on Hosts and a changed drop saves the whole
   expect(open.mock.calls).toEqual([]);
   const order = ["remote-build", ...ids];
   const from = order.indexOf("remote-offline");
-  const refresh = () =>
-    screen.container.queryAll((node) => node.type === "RCTRefreshControl")[0];
-  expect(refresh()).toBeDefined();
+  expect(refreshControl()).toBeDefined();
   await act(() => list.onDragStart?.({ index: from }));
-  expect(refresh()).toBeUndefined();
+  expect(refreshControl()).toBeUndefined();
   await act(() => {
     list.onDragEnd?.({ from, to: 0, cancelled: false });
     list.onReorder({ from, to: 0 });
   });
   await act(() => jest.advanceTimersByTimeAsync(500));
-  expect(refresh()).toBeDefined();
+  expect(refreshControl()).toBeDefined();
   expect(read()).toMatchObject({
     hostOrder: [
       "remote-offline",

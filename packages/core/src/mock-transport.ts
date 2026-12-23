@@ -114,7 +114,8 @@ export function createMockTransport(
   options: MockTransportOptions = {}
 ): MockTransport {
   const flags = scenarioFlags(options.scenarios ?? ["default"]);
-  const ring = new MockRing(flags, options.now ?? (() => Date.now()), options);
+  const now = options.now ?? (() => Date.now());
+  const ring = new MockRing(flags, now, options);
   const commands = new MockCommands();
   const emitters = createMockEmitters();
   const settings = new MockSettings(options, flags, commands, emitters);
@@ -128,7 +129,7 @@ export function createMockTransport(
     emitters,
     createMockTransport
   );
-  const [scenarios, now] = [options.scenarios ?? [], options.now ?? Date.now];
+  const scenarios = options.scenarios ?? [];
   const pairing = createMockHandover(commands, now);
   const { onApprove, onRevoke, ...handover } = pairing;
   const docker = createMockDocker(scenarios, now, (next) =>

@@ -1,8 +1,9 @@
 /** Render module pages and drive their chart and live-stream inputs in Jest. */
-import type { HostHistoryPage, SeriesKey } from "@core/generated/types";
+import type { Event, HostHistoryPage, SeriesKey } from "@core/generated/types";
 import { MOCK_HOST_ID } from "@core/mock/fixtures";
 import type { MockTransport } from "@core/mock-transport";
 import { seriesKeyString } from "@core/series-key";
+import { MINUTE_MS } from "@core/time-grid";
 import { expect, jest } from "@jest/globals";
 import { mockAppState } from "@test/helpers/mock-app-state";
 import { renderWithProviders } from "@test/render";
@@ -146,3 +147,25 @@ export function reading(held: Record<string, number | null>, key: string) {
 export function expectStat(label: string, text: string) {
   expect(screen.getByLabelText(label)).toHaveAccessibilityValue({ text });
 }
+
+type Read = MockTransport["hostHistory"];
+
+/** Lists the history requests the page sent; `answer` replaces the mock's reply. */
+export function observeHistory(transport: MockTransport, answer?: Read) {
+  const read = answer
+    ? jest.spyOn(transport, "hostHistory").mockImplementation(answer)
+    : watchHistory(transport).read;
+  return { read, charts: () => read.mock.calls.map(([request]) => request) };
+}
+
+export const PROCESS_EVENT: Event = {
+  ts_ms: MODULE_TEST_NOW - MINUTE_MS,
+  start_ms: MODULE_TEST_NOW - MINUTE_MS,
+  detail: {
+    kind: "sustained_process",
+    process: "kernel_task",
+    cpu_pct: 80,
+    secs: 30,
+  },
+  processes: ["kernel_task"],
+};

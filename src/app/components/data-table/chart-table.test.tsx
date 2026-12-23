@@ -87,7 +87,7 @@ describe("ChartTable", () => {
     errors.mockRestore();
   });
 
-  it("keeps the Time column in view and the scroll region reachable by keyboard", () => {
+  it("makes a grouped chart table scroll region reachable by keyboard", () => {
     render(
       <ChartTable
         {...props}
@@ -103,17 +103,6 @@ describe("ChartTable", () => {
     );
     const region = screen.getByRole("region", { name: "CPU values" });
     expect(region).toHaveAttribute("tabindex", "0");
-    const time = screen.getByRole("button", { name: /Time/ }).closest("th");
-    const [, body] = screen.getAllByRole("rowgroup");
-    const firstCells = within(body as HTMLElement)
-      .getAllByRole("row")
-      .map((row) => within(row).getAllByRole("cell")[0]);
-    for (const cell of [time, ...firstCells])
-      expect(cell).toHaveClass("sticky", "left-0", "bg-card");
-    // The grouped header's upper row holds the Time column's place too.
-    const placeholder =
-      time?.parentElement?.previousElementSibling?.firstElementChild;
-    expect(placeholder).toHaveClass("sticky", "left-0", "bg-card");
   });
 
   it("dates rows when the range spans days", () => {

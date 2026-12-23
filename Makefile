@@ -1,10 +1,19 @@
-.PHONY: help install dev dev-web build test test-e2e test-fill test-read-perf lint format fix typecheck check rust-fmt rust-check rust-test rust-perf rust-linux-check rust-linux-test remote-scripts-test ssh-docker-test rust-portable-check rust-portable-test appstore-check agent-linux agent-linux-tools check-deps deny perf bench bench-perf-mode bench-vs-stats bindings bindings-check e2e-perf hooks clean stub-dist
+.PHONY: help install dev dev-web build test test-e2e test-fill test-read-perf lint format fix typecheck check rust-fmt rust-check rust-test nextest-hint rust-perf rust-linux-check rust-linux-test remote-scripts-test ssh-docker-test rust-portable-check rust-portable-test appstore-check agent-linux agent-linux-tools check-deps deny perf bench bench-perf-mode bench-vs-stats bindings bindings-check e2e-perf hooks clean stub-dist
 .PHONY: agent-config agent-config-check agent-config-test agent-hooks-test architecture-check architecture-test
-.PHONY: verification-test updater-patch-test mobile-check mobile-rust-check mobile-native-check mobile-archive mobile-release-check mobile-release-check-test
+.PHONY: test-layout verification-test updater-patch-test mobile-check mobile-rust-check mobile-native-check mobile-archive mobile-release-check mobile-release-check-test
 
 # All library crates are portable by default. New workspace crates enter this gate
 # automatically; only the macOS shell and separately checked helper are excluded.
 LINUX_CRATES := --workspace --exclude statglass --exclude statglass-remote-helper
+
+# nextest runs every test in its own process, all at once; `cargo test` runs one test
+# binary after another and takes several times longer. .config/nextest.toml applies only
+# to nextest. The suite has no doctests, which nextest would skip.
+ifneq ($(shell command -v cargo-nextest 2>/dev/null),)
+CARGO_TEST := cargo nextest run
+else
+CARGO_TEST := cargo test
+endif
 
 help:
 	@echo "StatGlass Development Commands"
@@ -33,12 +42,13 @@ help:
 	@echo "  make fix           Auto-fix formatting and lint issues"
 	@echo "  make typecheck     tsc + cargo check"
 	@echo "  make check         Format check, lint, typecheck, tests, frontend + Rust (the pre-push hook runs this)"
+	@echo "  make test-layout   Every test file has one runner; every ignored Rust test says how it runs"
 	@echo "  make bindings-check  Regenerate the bindings and fail if they differ from the commit"
 	@echo "  make rust-perf     Engine allocation and call budgets (perf-budget.json engine; real macOS collectors)"
 	@echo "  make e2e-perf      Playwright frontend perf gates (perf-budget.json frontend; macOS budgets)"
 	@echo "  make rust-check    cargo fmt --check + clippy -D warnings"
 	@echo "  make rust-portable-check  cargo check all portable workspace crates on the current host"
-	@echo "  make rust-portable-test   cargo test all portable workspace crates on the current host"
+	@echo "  make rust-portable-test   Test all portable workspace crates on the current host"
 	@echo "  make rust-linux-check  cargo check the portable crates for x86_64-unknown-linux-gnu"
 	@echo "  make rust-linux-test   cargo test the portable crates on Linux, in Docker (rust:1.99-bookworm; run ensure-docker first)"
 	@echo "  make remote-scripts-test  Linux agent install/update/uninstall scripts under dash and busybox, in Docker"
@@ -69,10 +79,15 @@ agent-hooks-test:
 
 verification-test:
 	python3 -B -m unittest discover -s scripts/verification -p 'test_*.py' -v
+	python3 -B scripts/test-rename-statglass.py
 
 architecture-check:
 	python3 scripts/architecture/rust_size.py
 	bash -o pipefail -c 'cargo metadata --no-deps --format-version 1 | jq -e --slurpfile allowed scripts/architecture/crate-edges.json -f scripts/architecture/crate-edges.jq'
+
+# Every test file has a runner, a name for what it covers, and a way to run it if ignored.
+test-layout:
+	python3 scripts/architecture/suite_layout.py
 
 architecture-test:
 	python3 -B -m unittest discover -s scripts/architecture -p 'test_*.py' -v
@@ -117,13 +132,16 @@ typecheck: stub-dist
 	bun run typecheck
 	cargo check --workspace --all-targets
 
-check: agent-config-check agent-config-test agent-hooks-test verification-test architecture-check architecture-test rust-check appstore-check rust-test updater-patch-test
+check: agent-config-check agent-config-test agent-hooks-test verification-test architecture-check architecture-test test-layout rust-check appstore-check rust-test updater-patch-test
 	bun run check
 
 # iPhone app checks that need no Xcode (lint, typecheck, jest, JS export,
-# Expo dependency drift, single React). Runs on Linux CI too.
+# single React, Expo dependency drift). Runs on Linux CI too, with the drift check
+# in a job of its own. That check also fails when Expo publishes a release, so it
+# blocks only a branch that changes the dependencies or the Expo config.
 mobile-check:
 	scripts/mobile/check.sh
+	scripts/mobile/expo-drift.sh --if-changed
 
 # statglass-mobile and its dependency closure for the iOS simulator target.
 mobile-rust-check:
@@ -158,8 +176,11 @@ rust-check: stub-dist
 	cargo clippy --workspace --all-targets -- -D warnings
 	cargo clippy -p statglass-engine --test perf_gates -- -D warnings
 
-rust-test: stub-dist
-	cargo test --workspace
+rust-test: stub-dist nextest-hint
+	$(CARGO_TEST) --workspace
+
+nextest-hint:
+	@command -v cargo-nextest >/dev/null 2>&1 || echo "cargo-nextest is not installed, so this runs the slower cargo test (to install it: brew install cargo-nextest)"
 
 # Engine allocation and OS-call budgets (perf-budget.json `engine`, D-062) with the
 # real macOS collectors. `test = false` keeps them out of `cargo test --workspace`;
@@ -177,8 +198,8 @@ appstore-check: stub-dist
 rust-portable-check:
 	cargo check --all-targets $(LINUX_CRATES)
 
-rust-portable-test:
-	cargo test $(LINUX_CRATES)
+rust-portable-test: nextest-hint
+	$(CARGO_TEST) $(LINUX_CRATES)
 
 rust-linux-check:
 	rustup target add x86_64-unknown-linux-gnu
