@@ -2,7 +2,7 @@ import { formatClockSeconds } from "@core/format";
 import { MOCK_HOST_ID } from "@core/mock/fixtures";
 import { createMockTransport } from "@core/mock-transport";
 import { unwrap } from "@core/transport";
-import { act, screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { renderWithProviders } from "@tests/test-utils";
 import { HostStoreProvider } from "~/stores/host-store";
 import MemoryRoute from "../memory/route";
@@ -125,7 +125,11 @@ describe("Disk and Memory pages over a range (D-099)", () => {
     try {
       act(() => brush?.focus());
       await user.keyboard("{ArrowLeft}{Enter}");
-      expect(await screen.findByText("Loading disk I/O…")).toBeVisible();
+      await waitFor(() =>
+        expect(
+          screen.getByRole("img", { name: /^Disk I\/O: read above/ })
+        ).toHaveAttribute("aria-busy", "true")
+      );
       await user.keyboard("{Escape}");
       expect(
         await screen.findByRole("heading", {
@@ -195,8 +199,10 @@ describe("Disk and Memory pages over a range (D-099)", () => {
     expect(
       transport.calls.some((c) => c.command === "list_disk_io_devices")
     ).toBe(false);
-    expect(screen.getByTestId("disk-response-current")).toHaveTextContent(
-      "Read — · Unavailable · Write — · Unavailable"
+    await waitFor(() =>
+      expect(screen.getByTestId("disk-response-current")).toHaveTextContent(
+        "Read — · Unavailable · Write — · Unavailable"
+      )
     );
     const read = within(
       screen.getByRole("region", { name: "Recorded device byte totals" })
@@ -322,9 +328,11 @@ for (const [scenario, text] of [
         chartWindow: "5m",
       },
     });
-    expect(
-      await screen.findByTestId("disk-response-current")
-    ).toHaveTextContent(text);
+    await waitFor(() =>
+      expect(screen.getByTestId("disk-response-current")).toHaveTextContent(
+        text
+      )
+    );
     expect(screen.getByTestId("disk-response-current")).not.toHaveTextContent(
       "0 ms"
     );

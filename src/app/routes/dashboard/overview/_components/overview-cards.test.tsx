@@ -169,7 +169,11 @@ it("uses the local inventory's disk3 default for current headline rates", async 
   renderWithProviders(<OverviewDiskCard origin="tl" windowMs={300000} />, {
     transport,
   });
-  await screen.findByRole("img", { name: /^Disk I\/O/ });
+  await waitFor(() =>
+    expect(screen.getByRole("img", { name: /^Disk I\/O/ })).not.toHaveAttribute(
+      "aria-busy"
+    )
+  );
   const frame = pushLayout(transport, 2, [
     seriesKey("disk.read", { dev: "disk0" }),
     seriesKey("disk.write", { dev: "disk0" }),
@@ -337,7 +341,7 @@ it.each([
   async (_name, Card, label) => {
     vi.useFakeTimers();
     const animate = mockElementAnimate();
-    document.documentElement.style.setProperty("--motion-enter", "280ms");
+    document.documentElement.style.setProperty("--motion-wipe", "560ms");
     const r = renderWithProviders(<Card origin="tl" windowMs={3_600_000} />, {
       transportOptions: { historyRows: 3600 },
       backfillMs: 3_600_000,
@@ -355,13 +359,13 @@ it.each([
         expect(chart.querySelector("path[data-line]")).not.toBeNull();
       else {
         const bars = chart.querySelector("[data-bars]");
-        expect(bars).toHaveAttribute("data-reveal");
+        expect(bars).toBeInTheDocument();
         expect(animate.mock.contexts).toContain(bars);
       }
     } finally {
       r.unmount();
       r.transport.dispose();
-      document.documentElement.style.removeProperty("--motion-enter");
+      document.documentElement.style.removeProperty("--motion-wipe");
       vi.useRealTimers();
     }
   }

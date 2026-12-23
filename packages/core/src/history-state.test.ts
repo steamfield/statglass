@@ -8,6 +8,7 @@ import {
   historyHealthNotices,
   historyUnavailable,
   isCollecting,
+  pendingToFirstRow,
   resetHistoryFailure,
 } from "./history-state";
 
@@ -448,4 +449,32 @@ it("suppresses only captions for original closed pauses shorter than five second
       showCaption: shown,
     });
   }
+});
+
+describe("history still being copied", () => {
+  const from = at(9, 0);
+  const to = at(13, 0);
+  const unsynced = [{ from_ms: at(9, 0), to_ms: at(12, 0) }];
+
+  it("is loading while the host sends it, and missing once it stops", () => {
+    const [copying] = gapBands([], from, to, { unsynced, copying: true });
+    expect(copying).toMatchObject({ label: "Loading history", pending: true });
+    const [stopped] = gapBands([], from, to, { unsynced });
+    expect(stopped?.label).toBe("Not synced yet");
+    expect(stopped?.pending).toBeUndefined();
+  });
+
+  it.each([
+    ["ends where the drawn data starts", at(12, 30), [at(12, 30)]],
+    ["is gone once data fills the chart", at(9, 0), []],
+    ["stays put while nothing is drawn", null, [at(12, 0)]],
+  ])("%s", (_name, firstMs, ends) => {
+    const bands = gapBands([], from, to, { unsynced, copying: true });
+    expect(pendingToFirstRow(bands, firstMs).map((b) => b.toMs)).toEqual(ends);
+  });
+
+  it("leaves real gaps alone", () => {
+    const bands = gapBands([], from, to, { unsynced });
+    expect(pendingToFirstRow(bands, at(12, 30))).toEqual(bands);
+  });
 });

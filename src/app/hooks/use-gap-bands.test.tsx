@@ -164,7 +164,7 @@ describe("bands over a day of a remote host's history", () => {
       from_ms: HOST_NOW - DAY_MS,
       to_ms: HOST_NOW,
     });
-    expect(bands()).toEqual(["Not synced yet: 10 h to 1 h ago"]);
+    expect(bands()).toEqual(["Loading history: 10 h to 1 h ago"]);
   });
 
   it("keeps a stored gap's own label inside that span", async () => {
@@ -177,9 +177,18 @@ describe("bands over a day of a remote host's history", () => {
       },
     ]);
     expect(bands()).toEqual([
-      "Not synced yet: 10 h to 6 h ago",
+      "Loading history: 10 h to 6 h ago",
       "Too busy to sample: 6 h to 4 h ago",
-      "Not synced yet: 4 h to 1 h ago",
+      "Loading history: 4 h to 1 h ago",
+    ]);
+  });
+
+  it("shrinks from the newest end as a new host's last hour arrives", async () => {
+    await showDay(["remote-first-sync"], "remote-first-sync", []);
+    expect(bands()).toEqual(["Loading history: 24 h to 0 h ago"]);
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(bands()).toEqual([
+      expect.stringMatching(/^Loading history: 24 h to (1|0\.99\d*) h ago$/),
     ]);
   });
 
@@ -199,25 +208,28 @@ describe("bands over a day of a remote host's history", () => {
     expect(bands()).toEqual([]);
   });
 
-  it("asks once a minute until the span is copied, then stops", async () => {
+  it("asks every few seconds while the span is copied, then stops", async () => {
     const { transport, requests } = await showDay(
       ["remote-syncing"],
       "remote-syncing",
       []
     );
     expect(requests).toHaveBeenCalledTimes(1);
-    await act(() => vi.advanceTimersByTimeAsync(59_000));
-    expect(requests).toHaveBeenCalledTimes(1);
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    expect(requests).toHaveBeenCalledTimes(2);
     act(() =>
       transport.pushRemoteStatus("remote-syncing", {
         sync: "current",
         sync_percent: null,
       })
     );
-    await act(() => vi.advanceTimersByTimeAsync(2_000));
-    expect(requests).toHaveBeenCalledTimes(2);
+    // The last part is read before anything could call it missing.
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(bands()).toEqual([expect.stringMatching(/^Loading history: 10 h/)]);
+    await act(() => vi.advanceTimersByTimeAsync(2_500));
+    expect(requests).toHaveBeenCalledTimes(3);
     expect(bands()).toEqual([]);
     await act(() => vi.advanceTimersByTimeAsync(5 * MIN));
-    expect(requests).toHaveBeenCalledTimes(2);
+    expect(requests).toHaveBeenCalledTimes(3);
   });
 });

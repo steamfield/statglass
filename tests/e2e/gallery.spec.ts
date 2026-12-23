@@ -54,7 +54,7 @@ for (const theme of THEMES) {
                       a.playState === "running" &&
                       !(
                         a instanceof CSSAnimation &&
-                        /scan/.test(a.animationName) &&
+                        /sweep/.test(a.animationName) &&
                         a.effect instanceof KeyframeEffect &&
                         a.effect.target instanceof Element &&
                         a.effect.target.closest("[data-chart-loading]")

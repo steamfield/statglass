@@ -89,7 +89,15 @@ it.each(["fixed", "rolling"])(
         })
       );
       await waitFor(() => expect(release).toBeDefined());
-      expect(screen.getByText("Loading disk I/O…")).toBeVisible();
+      // Nothing is known yet, which is not the same as a drive that can't say.
+      expect(screen.getByTestId("disk-response-current")).toHaveTextContent(
+        /^Read — · Write —$/
+      );
+      for (const plot of screen.getAllByRole("img", { name: /Read above/i }))
+        expect(plot).toHaveAttribute("aria-busy", "true");
+      expect(
+        document.querySelectorAll("[data-bars] [style*='height: 0px']")
+      ).toHaveLength(document.querySelectorAll("[data-bars] span").length);
       expect(
         screen.queryByRole("slider", { name: "Select a time range" })
       ).toBeNull();

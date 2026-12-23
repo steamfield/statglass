@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { chartsReady } from "./helpers/charts-ready";
 
 /**
@@ -12,7 +12,7 @@ import { chartsReady } from "./helpers/charts-ready";
  */
 
 /**
- * Record CSS entrances and one-shot Web Animations (chart reveals, page
+ * Record CSS entrances and one-shot Web Animations (chart wipes, page
  * entrances) from page load on. Every page-entrance target is marked
  * `data-entered` so a test can find it after the animation ends. An entrance
  * started on an element that is still entering, or inside one that entered,
@@ -24,10 +24,6 @@ async function recordAnimations(page: Page) {
     (window as unknown as { __anims: string[] }).__anims = names;
     document.addEventListener("animationstart", (e) => {
       names.push(e.animationName);
-      if (/reveal/.test(e.animationName) && e.target instanceof SVGSVGElement)
-        e.target.dataset.reveals = String(
-          Number(e.target.dataset.reveals ?? 0) + 1
-        );
     });
     // Defined in the init script: Playwright serializes only this function.
     const notePageEnter = (el: Element) => {
@@ -47,11 +43,11 @@ async function recordAnimations(page: Page) {
       if (typeof options === "object" && options.id === "page-enter")
         notePageEnter(this);
       const animation = animate.call(this, keyframes, options);
-      if (animation.id === "reveal") {
-        names.push("reveal");
+      if (animation.id === "wipe" && this.hasAttribute("data-wipe")) {
+        names.push("wipe");
         this.setAttribute(
-          "data-reveals",
-          String(Number(this.getAttribute("data-reveals") ?? 0) + 1)
+          "data-wipes",
+          String(Number(this.getAttribute("data-wipes") ?? 0) + 1)
         );
       }
       return animation;
@@ -362,7 +358,7 @@ test("live ticks never replay an entrance", async ({ page }) => {
     .getByRole("img", { name: /^CPU total and system/ })
     .locator('[data-series="cpu.total"] [data-line]');
   // The entrance window closes at 800 ms. The first tick and earlier backfill
-  // arrive at 1 s, so a chart reveal is still expected then.
+  // arrive at 1 s, so a chart wipe is still expected then.
   await page.clock.runFor(900);
   const beforeFirstTick = (await started(page)).length;
   await page.clock.runFor(200);
@@ -386,7 +382,7 @@ test("live ticks never replay an entrance", async ({ page }) => {
   expect(
     (await started(page))
       .slice(settled.length)
-      .filter((n) => /page-enter|lift|fade|swap|reveal|scan/.test(n))
+      .filter((n) => /page-enter|lift|fade|swap|wipe|sweep/.test(n))
   ).toEqual([]);
   expect(await unexpectedRunning(page)).toEqual([]);
   for (const opacity of await sectionOpacities(page)) expect(opacity).toBe("1");
@@ -474,6 +470,10 @@ test("each Overview card enters on its own, never through an animated ancestor",
   ).toBe(true);
 });
 
+/** The layer that uncovers a chart's data. */
+const wiped = (chart: Locator) =>
+  chart.locator("xpath=ancestor::*[@data-wipe]");
+
 async function openLoadingCpu(page: Page, scenario = "default") {
   await page.clock.install({ time: new Date("2026-11-10T12:00:00Z") });
   await page.clock.pauseAt(new Date("2026-11-10T12:00:01Z"));
@@ -488,15 +488,11 @@ async function openLoadingCpu(page: Page, scenario = "default") {
   await expect(page.locator("[data-chart-loading]")).toHaveCount(2);
   await expect(page.locator("path[data-line]")).toHaveCount(0);
   const heat = page.getByRole("img", { name: /^Per-core load/ });
-  expect(
-    await heat
-      .locator("[data-gap]")
-      .first()
-      .evaluate((cell) => getComputedStyle(cell).backgroundImage)
-  ).toBe("none");
+  await expect(heat).toBeVisible();
+  await expect(heat.locator("[data-gap]")).toHaveCount(0);
 }
 
-test("chart backfill scans the baseline, reveals each data svg once, then stops", async ({
+test("chart backfill sweeps the plot, uncovers the data once, then stops", async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -510,7 +506,7 @@ test("chart backfill scans the baseline, reveals each data svg once, then stops"
             .filter(
               (a) =>
                 a.playState === "running" &&
-                !(a instanceof CSSAnimation && /scan/.test(a.animationName))
+                !(a instanceof CSSAnimation && /sweep/.test(a.animationName))
             ).length
       )
     )
@@ -525,7 +521,7 @@ test("chart backfill scans the baseline, reveals each data svg once, then stops"
           .some(
             (a) =>
               a instanceof CSSAnimation &&
-              /scan/.test(a.animationName) &&
+              /sweep/.test(a.animationName) &&
               a.playState === "running"
           )
       )
@@ -535,16 +531,16 @@ test("chart backfill scans the baseline, reveals each data svg once, then stops"
   await chartsReady(page);
   const chart = page.getByRole("img", { name: /^CPU total and system/ });
   await expect(chart.locator("path[data-line]")).toHaveCount(2);
-  await expect(chart).toHaveAttribute("data-reveals", "1");
+  await expect(wiped(chart)).toHaveAttribute("data-wipes", "1");
   await chartsReady(page);
   await expect.poll(() => running(page), { timeout: 2000 }).toBe(0);
   expect(
     await coreHeader.evaluate((el) => el.getBoundingClientRect().top)
   ).toBe(top);
   await page.clock.runFor(2000);
-  await expect(chart).toHaveAttribute("data-reveals", "1");
+  await expect(wiped(chart)).toHaveAttribute("data-wipes", "1");
   const entrances = (await started(page)).filter((name) =>
-    /scan|reveal/.test(name)
+    /sweep|wipe/.test(name)
   );
   await page.evaluate(() => {
     document.documentElement.dataset.navigationLoading = "false";
@@ -583,14 +579,12 @@ test("chart backfill scans the baseline, reveals each data svg once, then stops"
     "false"
   );
   expect(
-    (await started(page)).filter((name) => /scan|reveal/.test(name))
+    (await started(page)).filter((name) => /sweep|wipe/.test(name))
   ).toEqual(entrances);
 });
 
 for (const mode of ["reduced motion", "Performance mode"] as const) {
-  test(`chart backfill in ${mode} has no scan or reveal motion`, async ({
-    page,
-  }) => {
+  test(`chart backfill in ${mode} has no sweep or wipe`, async ({ page }) => {
     await page.emulateMedia({
       reducedMotion: mode === "reduced motion" ? "reduce" : "no-preference",
     });
@@ -599,7 +593,7 @@ for (const mode of ["reduced motion", "Performance mode"] as const) {
       mode === "Performance mode" ? "performance-mode" : "default"
     );
     // Performance mode reaches the page with the stream's first status. On a
-    // slow runner the scan's 150 ms delay can end before that, so only what
+    // slow runner the sweep's 150 ms delay can end before that, so only what
     // starts once the mode is known counts. Reduced motion is known at load.
     if (mode === "Performance mode")
       await expect(page.locator("html")).toHaveAttribute(
@@ -617,7 +611,7 @@ for (const mode of ["reduced motion", "Performance mode"] as const) {
     expect(
       (await started(page))
         .slice(mode === "Performance mode" ? before : 0)
-        .filter((name) => /scan|reveal/.test(name))
+        .filter((name) => /sweep|wipe/.test(name))
     ).toEqual([]);
     expect(
       await page.evaluate(() =>
@@ -625,15 +619,15 @@ for (const mode of ["reduced motion", "Performance mode"] as const) {
           .getAnimations()
           .some(
             (a) =>
-              a.id === "reveal" ||
-              (a instanceof CSSAnimation && /scan/.test(a.animationName))
+              a.id === "wipe" ||
+              (a instanceof CSSAnimation && /sweep/.test(a.animationName))
           )
       )
     ).toBe(false);
   });
 }
 
-test("turning Performance mode off after reveal never replays chart entrances", async ({
+test("turning Performance mode off after a wipe never replays chart entrances", async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -641,27 +635,27 @@ test("turning Performance mode off after reveal never replays chart entrances", 
   await page.clock.runFor(1600);
   await chartsReady(page);
   const chart = page.getByRole("img", { name: /^CPU total and system/ });
-  await expect(chart).toHaveAttribute("data-reveals", "1");
+  await expect(wiped(chart)).toHaveAttribute("data-wipes", "1");
   await expect.poll(() => running(page), { timeout: 2000 }).toBe(0);
   // Exercise the window appearance attribute that native Low Power Mode toggles.
   await page.evaluate(() => {
     document.documentElement.dataset.performance = "";
   });
   await page.clock.runFor(100);
-  const before = (await started(page)).filter((n) => /reveal/.test(n));
+  const before = (await started(page)).filter((n) => /wipe/.test(n));
   await page.evaluate(() => {
     delete document.documentElement.dataset.performance;
   });
   await page.clock.runFor(100);
-  expect((await started(page)).filter((n) => /reveal/.test(n))).toEqual(before);
+  expect((await started(page)).filter((n) => /wipe/.test(n))).toEqual(before);
   expect(
     await page.evaluate(() =>
       document
         .getAnimations()
         .some(
           (a) =>
-            a.id === "reveal" ||
-            (a instanceof CSSAnimation && /reveal/.test(a.animationName))
+            a.id === "wipe" ||
+            (a instanceof CSSAnimation && /wipe/.test(a.animationName))
         )
     )
   ).toBe(false);
@@ -669,5 +663,5 @@ test("turning Performance mode off after reveal never replays chart entrances", 
   await page.clock.runFor(100);
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.clock.runFor(100);
-  expect((await started(page)).filter((n) => /reveal/.test(n))).toEqual(before);
+  expect((await started(page)).filter((n) => /wipe/.test(n))).toEqual(before);
 });

@@ -89,3 +89,34 @@ it("remote-gaps records the reasons a Linux host has", async () => {
   );
   expect(page.unsynced).toEqual([]);
 });
+
+it("remote-first-sync sends a new host's last hour newest first, page by page", async () => {
+  let now = NOW;
+  const transport = createMockTransport({
+    scenarios: ["remote-first-sync"],
+    autoTick: false,
+    now: () => now,
+  });
+  onTestFinished(() => transport.dispose());
+  const missingMinutes = async () => {
+    const to = now + 120_000;
+    const page = await transport.queryHistory({
+      host: "remote-first-sync",
+      selectors: [{ metric: "cpu.total", labels: [] }],
+      from_ms: to - HOUR_MS,
+      to_ms: to,
+      tier: "auto",
+      max_points: 2000,
+    });
+    if (page.status === "error") throw new Error("history failed");
+    const [span] = page.data.unsynced;
+    const points = page.data.series[0]?.points ?? [];
+    expect(points.every((p) => !span || p.t >= span.to_ms)).toBe(true);
+    return span ? (span.to_ms - span.from_ms) / 60_000 : 0;
+  };
+  expect(await missingMinutes()).toBe(60);
+  now += 3_000;
+  expect(await missingMinutes()).toBe(44);
+  now += 12_000;
+  expect(await missingMinutes()).toBe(0);
+});

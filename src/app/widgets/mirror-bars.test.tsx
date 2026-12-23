@@ -4,11 +4,9 @@ import { expectJsonRoundTrip } from "@tests/widget-json";
 import { MirrorBars, type MirrorBarsProps } from "./mirror-bars";
 
 beforeEach(() =>
-  document.documentElement.style.setProperty("--motion-enter", "280ms")
+  document.documentElement.style.setProperty("--motion-wipe", "560ms")
 );
-afterEach(() =>
-  document.documentElement.style.removeProperty("--motion-enter")
-);
+afterEach(() => document.documentElement.style.removeProperty("--motion-wipe"));
 
 const props: MirrorBarsProps = {
   up: [2, 6, null, 12],
@@ -22,7 +20,7 @@ const props: MirrorBarsProps = {
 };
 
 describe("MirrorBars", () => {
-  it("keeps empty slots without gaps while loading, then settles both halves from the axis", () => {
+  it("keeps empty slots without gaps while loading, then uncovers both halves and leaves the axis", () => {
     const animate = mockElementAnimate();
     const { container, getByRole, rerender } = render(
       <MirrorBars {...props} upHeight={24} loading />
@@ -34,26 +32,34 @@ describe("MirrorBars", () => {
     expect(container.querySelector("[data-gap]")).toBeNull();
     const data = root.querySelector<HTMLElement>("[data-bars]");
     expect(root).toHaveAttribute("aria-busy", "true");
-    expect(data).toHaveAttribute("data-reveal");
     expect(animate).not.toHaveBeenCalled();
-    const track = container.querySelector("[data-chart-loading]");
-    const axis = track?.parentElement;
-    expect(axis).toHaveClass("h-px", "bg-axis");
+    expect(container.querySelector("[data-chart-loading]")).not.toBeNull();
+    const axis = container.querySelector(".bg-axis");
+    expect(axis).toBeInTheDocument();
     rerender(<MirrorBars {...props} upHeight={24} loading={false} />);
     expect(getByRole("img")).toBe(root);
     expect(root.querySelector("[data-bars]")).toBe(data);
     expect(root).not.toHaveAttribute("aria-busy");
-    expect(animate.mock.contexts).toEqual([data]);
-    expect(data?.style.transformOrigin).toBe("50% 24px");
+    expect(animate.mock.contexts).toContain(data);
     expect(container.querySelector("[data-chart-loading]")).toBeNull();
     expect(bars().map((b) => b.style.height)).toContain("24px");
     expect(bars().map((b) => b.style.height)).toContain("30px");
     expect(container.querySelectorAll("[data-gap]")).toHaveLength(2);
-    // The axis is frame: it must not fade with the bars. The scrolled rows
-    // carry the tick transform, so the settle is not on them either.
-    expect(data).not.toContainElement(axis ?? null);
-    for (const row of data?.querySelectorAll(":scope > .flex") ?? [])
-      expect(row).not.toHaveAttribute("data-reveal");
+    // The axis is frame: it must not move with the bars. The scrolled rows
+    // carry the tick transform, so the wipe is not on them either.
+    expect(animate.mock.contexts).not.toContain(axis);
+    for (const row of data?.children ?? [])
+      expect(animate.mock.contexts).not.toContain(row);
+  });
+
+  it("draws the part still on its way as loading, beside the bars it has", () => {
+    const { container } = render(<MirrorBars {...props} pendingFrac={0.5} />);
+    const mark = container.querySelector<HTMLElement>("[data-chart-loading]");
+    expect(mark?.style.width).toBe("50.00%");
+    const heights = [...container.querySelectorAll<HTMLElement>(".flex-1")].map(
+      (bar) => bar.style.height
+    );
+    expect(heights).toContain("18px");
   });
 
   it("renders the same after a JSON round trip", () => {

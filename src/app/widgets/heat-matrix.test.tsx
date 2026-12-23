@@ -9,11 +9,9 @@ import {
 } from "./heat-matrix";
 
 beforeEach(() =>
-  document.documentElement.style.setProperty("--motion-enter", "280ms")
+  document.documentElement.style.setProperty("--motion-wipe", "560ms")
 );
-afterEach(() =>
-  document.documentElement.style.removeProperty("--motion-enter")
-);
+afterEach(() => document.documentElement.style.removeProperty("--motion-wipe"));
 
 const props: HeatMatrixProps = {
   rows: [
@@ -44,7 +42,7 @@ const cellsOf = (c: HTMLElement) => [
 const tint = (c: HTMLElement | undefined) => c?.style.getPropertyValue("--t");
 
 describe("HeatMatrix", () => {
-  it("shows a flat loading frame with labels, then reveals each row and restores gaps", () => {
+  it("shows a flat loading frame with labels, then uncovers each row and restores gaps", () => {
     const animate = mockElementAnimate();
     const data: HeatMatrixProps = {
       ...props,
@@ -55,9 +53,7 @@ describe("HeatMatrix", () => {
       <HeatMatrix {...data} loading />
     );
     const root = getByRole("img");
-    expect(root).toHaveClass("group");
     expect(root).toHaveAttribute("aria-busy", "true");
-    expect(root).toHaveAttribute("data-loading", "true");
     expect(container.querySelector("[role=note]")).toBeNull();
     const track = container.querySelector("[data-chart-loading]");
     expect(track).toBeInTheDocument();
@@ -66,22 +62,23 @@ describe("HeatMatrix", () => {
     expect(cells).toHaveLength(12);
     for (const cell of cells) {
       expect(cell.style.background).toBe("");
-      expect(cell).toHaveClass(
-        "group-data-loading:bg-none",
-        "group-data-loading:bg-track"
-      );
+      expect(cell).not.toHaveAttribute("data-gap");
     }
     for (const label of ["Zone 01", "65°", "40°", "now"])
       expect(getByText(label)).toBeInTheDocument();
-    const grids = [...container.querySelectorAll(".col-start-2.grid")];
-    for (const grid of grids) expect(grid).toHaveAttribute("data-reveal");
+    const grids = [...container.querySelectorAll(".grid.gap-px")];
+    expect(grids).toHaveLength(3);
+    for (const cover of container.querySelectorAll("[data-wipe-cover]"))
+      expect(cover).not.toHaveClass("invisible");
     expect(animate).not.toHaveBeenCalled();
     rerender(<HeatMatrix {...data} loading={false} />);
-    expect(root).not.toHaveAttribute("data-loading");
     expect(container.querySelector("[data-chart-loading]")).toBeNull();
-    expect([...container.querySelectorAll(".col-start-2.grid")]).toEqual(grids);
+    expect([...container.querySelectorAll(".grid.gap-px")]).toEqual(grids);
+    for (const cover of container.querySelectorAll("[data-wipe-cover]"))
+      expect(cover).toHaveClass("invisible");
     expect(root).not.toHaveAttribute("aria-busy");
-    expect(animate.mock.contexts).toEqual(grids);
+    expect(animate.mock.contexts).toEqual(expect.arrayContaining(grids));
+    const moved = animate.mock.calls.length;
     rerender(
       <HeatMatrix
         {...data}
@@ -92,9 +89,34 @@ describe("HeatMatrix", () => {
         loading={false}
       />
     );
-    expect(animate).toHaveBeenCalledTimes(grids.length);
+    expect(animate).toHaveBeenCalledTimes(moved);
     expect(getByRole("note", { name: "Asleep" })).toBeInTheDocument();
     expect(tint(cellsOf(container)[0])).toBe("6%");
+  });
+
+  it("leaves columns on their way empty, and hatches only real gaps", () => {
+    const { container, queryByRole } = render(
+      <HeatMatrix
+        {...props}
+        rows={[
+          {
+            id: "a",
+            label: "Zone 01",
+            now: 65,
+            buckets: [null, null, null, 65],
+          },
+        ]}
+        endMs={30_000}
+        gaps={[{ fromMs: 0, toMs: 20_000, label: "Loading", pending: true }]}
+      />
+    );
+    expect(
+      cellsOf(container).map((cell) => cell.hasAttribute("data-gap"))
+    ).toEqual([false, false, true, false]);
+    expect(queryByRole("note")).toBeNull();
+    expect(
+      container.querySelector<HTMLElement>("[data-chart-loading]")?.style.width
+    ).toBe("50.00%");
   });
 
   it("does not draw a loading mark without rows", () => {

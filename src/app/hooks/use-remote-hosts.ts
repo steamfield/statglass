@@ -1,7 +1,8 @@
 import type { RemoteHostRecord } from "@core/generated/types";
 import { hostKeys } from "@core/query-keys";
 import { focusManager, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { COPY_POLL_MS } from "~/lib/queries/timing";
 import { useTransport } from "~/lib/transport-context";
 
 /** Remote status and card vitals, shared by every consumer in the window. */
@@ -42,13 +43,27 @@ export function useRemoteHostsChanged() {
   );
 }
 
-/** Whether a host is connected and sending the history this Mac has yet to copy. */
+/** Long enough for a chart's next read to pick up what was copied last. */
+const LAST_READ_MS = 2 * COPY_POLL_MS;
+
+/**
+ * Whether a host is connected and sending the history this Mac has yet to copy. Stays
+ * true a moment after the copy ends: a chart would otherwise mark the last part as
+ * missing until its next slow read.
+ */
 export function useCopyingHistory(hostId: string): boolean {
-  const copying = useRemoteHosts((hosts) =>
-    hosts.some(
-      ({ config, status }) =>
-        config.id === hostId && status.sync === "catching_up"
-    )
+  const { data: sync } = useRemoteHosts(
+    (hosts) => hosts.find(({ config }) => config.id === hostId)?.status.sync
   );
-  return copying.data ?? false;
+  const copying = sync === "catching_up";
+  const [settled, setSettled] = useState(true);
+  useEffect(() => {
+    if (sync !== "current") {
+      setSettled(!copying);
+      return;
+    }
+    const timer = setTimeout(() => setSettled(true), LAST_READ_MS);
+    return () => clearTimeout(timer);
+  }, [sync, copying]);
+  return copying || (sync === "current" && !settled);
 }

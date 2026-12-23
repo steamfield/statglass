@@ -237,7 +237,7 @@ it("flushes a pending missing reading at the next bucket without further ticks",
   expect(vi.getTimerCount()).toBe(0);
 });
 
-it("marks the part of a host's day this Mac has not copied yet", async () => {
+it("draws the part of a host's day still being copied as loading, not as a gap", async () => {
   const transport = createMockTransport({
     autoTick: false,
     historyRows: 1,
@@ -249,9 +249,15 @@ it("marks the part of a host's day this Mac has not copied yet", async () => {
     transport,
   });
   const card = await screen.findByRole("region", { name: "syncing" });
+  await waitFor(() =>
+    expect(within(card).getByRole("img", { name: /^CPU/ })).not.toHaveAttribute(
+      "aria-busy"
+    )
+  );
+  expect(card.querySelector("[data-chart-loading]")).toBeInTheDocument();
   expect(
-    await within(card).findByRole("note", { name: "Not synced yet" })
-  ).toBeVisible();
+    within(card).queryByRole("note", { name: /synced|Loading/ })
+  ).toBeNull();
   expect(
     within(card).getByText("Tailscale · syncing history 40%")
   ).toBeVisible();

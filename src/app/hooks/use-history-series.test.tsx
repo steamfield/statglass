@@ -208,7 +208,7 @@ it("keeps fixed chart samples and summary bounds fixed when new live frames arri
   expect(scope.range?.toMs).toBe(NOW + 120_000);
 });
 
-it("draws history copied into a fixed range within a minute", async () => {
+it("draws history copied into a fixed range within seconds", async () => {
   vi.useFakeTimers({ now: NOW });
   const transport = createMockTransport({
     scenarios: ["remote-syncing"],
@@ -240,6 +240,6 @@ it("draws history copied into a fixed range within a minute", async () => {
       sync_percent: null,
     })
   );
-  await act(() => vi.advanceTimersByTimeAsync(60_000));
+  await act(() => vi.advanceTimersByTimeAsync(4_000));
   expect(drawn()).toBeGreaterThan(before);
 });

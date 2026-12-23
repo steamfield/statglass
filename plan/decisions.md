@@ -128,6 +128,7 @@ See [README](README.md) for the roadmap and [architecture.md](architecture.md) f
 | D-164 | The iPhone app matches the Mac, and the Mac is the spec | Accepted |
 | D-165 | Phones ask for recent raw samples, and pairing carries the Mac's units | Accepted |
 | D-166 | The Linux agent reads bounded sync pages and uses mimalloc | Accepted |
+| D-167 | Charts load and fill in one motion, from now toward the past, and the newest hour arrives first | Accepted |
 | D-163 | The engine-core allocation gate counts only ticks with no process churn | Accepted |
 
 ---
@@ -5135,3 +5136,45 @@ Idle is still higher, which is well inside the limit; the old allocator's growth
 Not measured yet: a host with 16 KiB pages. m1-linux has them (Fedora Asahi), with
 transparent huge pages at `madvise`, which mimalloc does not ask for by default. A host set
 to `always` could keep more resident; `MIMALLOC_ALLOW_THP=0` in the unit is the way out.
+
+## D-167: Charts load and fill in one motion, from now toward the past
+
+Date: 2026-12-23. Amends D-133 (its scan line and reveal) and D-086 (its cut of a chart
+draw-in). The owner approved a recording of the flow before it went to every chart.
+
+### What happened
+
+Watching home hosts from another continent, charts stayed blank or hatched for minutes.
+A viewer without a host's history showed "Not synced yet" hatching over data that was
+arriving at that moment, and looked for more only once a minute. When data came, it
+popped in at once with a small settle.
+
+### Decision
+
+1. A plot draws its frame at once and never changes size. Light crosses it from now toward
+   the past while history is on its way, and says "Loading history" after one pass.
+2. Data is uncovered along the same edge and in the same direction. It does not move or
+   scale. D-086 cut a draw-in that showed "now" last; this one shows it first.
+3. History a connected host is still sending is loading, not a gap (`copying` in
+   `gapBands`). Hatching keeps one meaning: nothing was recorded, or nobody is sending it.
+4. While a host is sending, charts re-read every 3 s, and for 6 s after it ends so the last
+   part is never marked missing. Otherwise the minute poll stays.
+5. The order matches the sync: a viewer fetches a host's newest hour first, newest page
+   first, in pages that start at 64 KiB. On a link that queues, process rows (the largest
+   live messages) slow down, from every 8 s until the link is known up to 16 times their
+   normal period, so they don't hold up history.
+
+### Measurements
+
+A new viewer's hour of CPU history, 250 ms round trip, against a release agent on Linux:
+
+| Link | Before | After |
+| --- | --- | --- |
+| 1 MB/s | not run | 8 s |
+| 60 KB/s | about 110 s | about 55 s |
+| 35 KB/s | not filled after 170 s | just under 2 min |
+
+### Consequences
+
+Disk I/O pages carry no `unsynced` spans, so a remote host's disk charts show loading for
+the first answer only. Hosts far away show process rows up to several seconds old.

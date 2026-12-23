@@ -79,6 +79,27 @@ function fillPoint(tip: HTMLElement, point: DiskIoPoint | null | undefined) {
   );
 }
 
+function currentResponse(
+  secondary: IoSecondary,
+  last: DiskIoPoint | null | undefined
+) {
+  const say = (ms: number | null, ops: number | null) =>
+    secondary === "time"
+      ? requestTime(ms, ops)
+      : ops === null
+        ? MISSING
+        : operations(ops);
+  const read = say(
+    last?.read_request_ms ?? null,
+    last?.read_ops_per_sec ?? null
+  );
+  const write = say(
+    last?.write_request_ms ?? null,
+    last?.write_ops_per_sec ?? null
+  );
+  return `Read ${read} · Write ${write}`;
+}
+
 /** Two views of the same backend buckets, with a shared DOM crosshair. */
 export function DiskIoCharts({
   page,
@@ -169,9 +190,9 @@ export function DiskIoCharts({
           className="figures text-label text-muted-foreground"
           data-testid="disk-response-current"
         >
-          {secondary === "time"
-            ? `Read ${requestTime(last?.read_request_ms ?? null, last?.read_ops_per_sec ?? null)} · Write ${requestTime(last?.write_request_ms ?? null, last?.write_ops_per_sec ?? null)}`
-            : `Read ${last?.read_ops_per_sec == null ? MISSING : operations(last.read_ops_per_sec)} · Write ${last?.write_ops_per_sec == null ? MISSING : operations(last.write_ops_per_sec)}`}
+          {loading
+            ? `Read ${MISSING} · Write ${MISSING}`
+            : currentResponse(secondary, last)}
         </p>
       </div>
       {/* A new series fits its own ceiling: a fixed range never advances

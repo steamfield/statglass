@@ -20,10 +20,10 @@ describe("CoreHeatmap", () => {
     const { container, getByRole, rerender } = render(
       <CoreHeatmap {...props} loading />
     );
-    expect(getByRole("img")).toHaveAttribute("data-loading", "true");
+    expect(getByRole("img")).toHaveAttribute("aria-busy", "true");
     expect(container.querySelector("[data-chart-loading]")).toBeInTheDocument();
     rerender(<CoreHeatmap {...props} loading={false} />);
-    expect(getByRole("img")).not.toHaveAttribute("data-loading");
+    expect(getByRole("img")).not.toHaveAttribute("aria-busy");
     expect(container.querySelector("[data-chart-loading]")).toBeNull();
   });
 
@@ -50,7 +50,9 @@ describe("CoreHeatmap", () => {
     const band = getByRole("note", { name: "Asleep" });
     expect(band.style.left).toBe("25.00%");
     expect(band.style.width).toBe("25.00%");
-    expect(band.parentElement?.style.gridRow).toBe("1 / 4");
+    expect(band.closest<HTMLElement>(".col-start-2")?.style.gridRow).toBe(
+      "1 / 4"
+    );
   });
 
   it("hatches buckets with no samples instead of tinting them", () => {

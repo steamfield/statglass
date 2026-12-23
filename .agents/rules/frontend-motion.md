@@ -24,13 +24,15 @@ is visible, everything else runs once per interaction.
 | `--motion-count` | 450ms | A headline number counting to its next value (`NumberTicker`, read from JS) | off |
 | `--motion-fast` | 150ms | Hover/press feedback, toggles, segmented thumb, menus, sidebar pill | off |
 | `--motion-entry` | 300ms | Hover glow, dialogs | off |
-| `--motion-enter` | 280ms | One-shot entrance (lift), chart reveal | off |
+| `--motion-enter` | 280ms | One-shot entrance (lift), a chart's fast answer fading in | off |
 | `--motion-page` | 280ms | A dashboard page's header and cards entering (`usePageEntrance`); opacity done at 75% | off |
 | `--motion-stagger` | 20ms | Delay step between entering items, index capped at 8 | off |
 | `--motion-crossfade` | 150ms | Keyed state swap | off |
-| `--motion-scan` | 900ms | One pass of the chart loading mark (`ChartLoading`) | off |
+| `--motion-sweep` | 1600ms | One pass of light across a plot that is loading (`ChartPending`) | off |
+| `--motion-wipe` | 560ms | Chart data uncovered from now toward the past (`useWipe`) | off |
 | `--ease-out` | `cubic-bezier(0.16,1,0.3,1)` | Everything except per-tick tweens | |
 | `--ease-tick` | `cubic-bezier(0.33,1,0.68,1)` | Per-tick tweens | |
+| `--ease-sweep` | `cubic-bezier(0.45,0,0.55,1)` | The loading sweep | |
 | `--ease-enter` | `cubic-bezier(0.25,1,0.5,1)` | Page entrances: a quartic settle that is seen, where expo-out reads as a pop | |
 
 Every token is 0ms outside `prefers-reduced-motion: no-preference`, so reduced motion needs
@@ -58,12 +60,13 @@ and keyframe rules inside that media block anyway.
   (status pill, pressure badge). Never wrap a canvas, a uPlot chart, a store subscriber or
   a `role="status"` region: remounting destroys them.
 
-- `useReveal(loading)` returns a ref for the element holding a chart's data layers. When
-  `loading` goes from true to false it settles every `[data-reveal]` element inside from
-  the baseline once (D-133): one Web Animations call in a layout effect, reading
-  `--motion-enter` like `useTickScroll`, so a 0ms token means no animation and nothing is
-  left on the element to replay. The chart widgets apply it from their `loading` prop;
-  mark the data element, never the one `useTickScroll` transforms.
+- `useWipe(pending)` returns a ref for a chart's plot (D-167). `pending` is the share of the
+  plot still loading, from its left edge (`pendingLead`). When it shrinks, the data that
+  arrived is uncovered from its right edge toward the past, once, with Web Animations in a
+  layout effect; 0ms tokens mean no animation, and nothing is left on an element to replay.
+  Mark a clip around the data `data-wipe` and give it exactly one child: the two slide in
+  opposite directions, so the data stands still. Never mark the element `useTickScroll`
+  transforms. Marks that explain the data (gaps, annotations) go in `data-wipe-late`.
 
 Rules for anything new:
 
@@ -114,7 +117,7 @@ motion (`make bench` popover/overview scenarios, `perf-gate.spec.ts`).
 - Don't add `will-change` by hand; it pins layers in memory in a long-lived panel.
 - No infinite animations (`animate-pulse`, spinners) unless something is actually loading,
   and stop them when it isn't. A hidden-but-warm popover keeps running CSS animations.
-  The one CSS loop is `ChartLoading`, which a chart renders only while `loading` is true; a
+  The one CSS loop is `ChartPending`, which a chart renders only over history on its way; a
   new loading state uses it instead of adding another. Error-state `<Gif />` clips
   (`@steamfield/ui/react/gif`) are the single scoped media exception: they play only while in
   view, the native window is visible (`transport.onWindowVisibility`), Reduced Motion is off,
