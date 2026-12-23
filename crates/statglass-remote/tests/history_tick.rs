@@ -1,4 +1,4 @@
-//! Compare the same fake ticker with and without a pending history read on each tick.
+//! Every live tick keeps its timestamp while a history read is pending.
 
 #[path = "support/history_seed.rs"]
 mod history_seed;

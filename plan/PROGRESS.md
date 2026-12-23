@@ -14,10 +14,10 @@ The Mac app, iPhone app and shared Rust suites run on controlled clocks, with no
 
 | Suite | Before | After |
 | --- | --- | --- |
-| Rust on the Mac | 2,365 tests, 103 s with `cargo test` | 2,365 tests, 16 to 20 s with cargo-nextest |
-| Vitest | 3,325 tests, 26 in `src/app` over 1 s | 3,259 tests, none in `src/app` over 1 s |
+| Rust on the Mac | 2,365 tests, 103 s with `cargo test` | 2,365 tests, 16 to 21 s with cargo-nextest |
+| Vitest | 3,325 tests, 26 in `src/app` over 1 s | 3,260 tests, none in `src/app` over 1 s |
 | iPhone (prod runner) | 958 tests, 50 s | 945 tests, 25 s |
-| Playwright | 634 tests, two retries in CI | 582 tests against a production build, no retries |
+| Playwright | 634 tests, two retries in CI | 584 tests against a production build, no retries |
 
 A WebKit stall caused 39 of the 65 retries seen in CI. With motion on it hit 12 of 147 runs on a
 Linux runner, and 0 of 294 with reduced motion, which is now the default for browser tests. GitHub's
