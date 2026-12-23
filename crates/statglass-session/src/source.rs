@@ -33,12 +33,14 @@ mod quiesce;
 mod recent;
 mod route_watch;
 mod status;
+mod transition_log;
 use backoff::Backoff;
 use control::Control;
 pub use policy::{NETWORK_CHANGE_PROBE, SourceOptions};
 use quiesce::{ActiveRun, MirrorWork, MirrorWrite, RunStatus};
 use route_watch::RouteWatch;
 pub use status::{ConnectionFailureKind, ConnectionStatus, IncompatibleSide, RouteFailure};
+use transition_log::TransitionLog;
 
 pub type StatusCallback = Arc<dyn Fn(ConnectionStatus) + Send + Sync>;
 #[derive(Clone, Default)]
@@ -105,6 +107,7 @@ impl RemoteSource {
     ) -> Arc<Self> {
         let (control, _) = watch::channel(ControlState::default());
         let (parked, _) = watch::channel(None);
+        let on_status = logged(record.id, on_status);
         Arc::new(Self {
             record,
             local,
@@ -201,6 +204,14 @@ impl Source for RemoteSource {
             runner: control::Runner::Thread(Some(thread)),
         })))
     }
+}
+/// `on_status`, with every status it gets also seen by the connection log.
+fn logged(host: HostId, on_status: StatusCallback) -> StatusCallback {
+    let log = Mutex::new(TransitionLog::default());
+    Arc::new(move |status| {
+        log.lock_ok().observe(host, &status);
+        on_status(status);
+    })
 }
 async fn run(source: Arc<RemoteSource>, sink: SourceSink, active: Arc<ActiveRun>) {
     let mut control = source.control.subscribe();

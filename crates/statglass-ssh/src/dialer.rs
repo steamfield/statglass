@@ -41,11 +41,11 @@ pub struct RusshConfig {
 }
 
 impl Default for RusshConfig {
-    /// 5 s to connect, matching the desktop's `ConnectTimeout`; keepalive every 15 s
+    /// 10 s to connect, matching the desktop's `ConnectTimeout`; keepalive every 15 s
     /// with at most 3 misses, matching its `ServerAliveInterval`/`ServerAliveCountMax`.
     fn default() -> Self {
         Self {
-            connect_timeout: Duration::from_secs(5),
+            connect_timeout: Duration::from_secs(10),
             keepalive_interval: Duration::from_secs(15),
             keepalive_max: 3,
         }

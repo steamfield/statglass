@@ -30,7 +30,7 @@ pub struct EndpointConfig {
 }
 
 /// SSH's own limit for TCP connect and authentication on one route, 5 s.
-const SSH_CONNECT_TIMEOUT_ARG: &str = "-oConnectTimeout=5";
+const SSH_CONNECT_TIMEOUT_ARG: &str = "-oConnectTimeout=10";
 const SSH_PROGRAM: &str = "/usr/bin/ssh";
 impl EndpointConfig {
     pub fn validate(&self) -> Result<()> {
@@ -362,7 +362,7 @@ fn the_dial_limit_covers_the_ssh_connect_limit() {
         .parse()
         .unwrap();
     assert!(connect_secs * 1000 < crate::DIAL_TIMEOUT_MS);
-    assert_eq!(crate::DIAL_TIMEOUT_MS, 10_000);
+    assert_eq!(crate::DIAL_TIMEOUT_MS, 20_000);
 }
 
 #[cfg(test)]

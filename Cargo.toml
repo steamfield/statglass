@@ -60,9 +60,9 @@ uniffi = { version = "=0.32.2", default-features = false }
 # The phone's SSH client (statglass-ssh). Exact pin: the client `Signer` trait the
 # Secure Enclave adapter implements changes shape between releases (RFC 4.2). ring is
 # the crypto backend: it builds for iOS and Linux with only a C compiler (aws-lc-rs
-# needs CMake) and is already in the tree through rustls. No RSA, DSA or compression:
-# the phone's keys are P-256 only.
-russh = { version = "=0.65.4", default-features = false, features = ["ring"] }
+# needs CMake) and is already in the tree through rustls. No RSA or DSA: the phone's
+# keys are P-256 only. flate2 compresses the stream, which matters on slow links.
+russh = { version = "=0.65.4", default-features = false, features = ["flate2", "ring"] }
 
 # The Linux agent's allocator (D-166). Exact pin: it decides the agent's resident memory,
 # so a bump is re-measured with tests/rss_gate.rs. Built from bundled C source. `override`

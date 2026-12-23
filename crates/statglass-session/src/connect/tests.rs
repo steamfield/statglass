@@ -554,7 +554,7 @@ async fn hello_timeout_includes_dial_time_and_closes_before_classifying() {
 #[tokio::test(start_paused = true)]
 async fn dial_that_exceeds_the_deadline_is_cancelled() {
     let (dialer, endpoint, _) = fixture(vec![Step {
-        dial_ms: 11_000,
+        dial_ms: 21_000,
         ..Step::default()
     }]);
     let start = Instant::now();

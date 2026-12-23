@@ -195,6 +195,9 @@ pub struct ConnectionStatus {
     pub history_error: Option<String>,
     pub last_seen_ms: Option<i64>,
     pub catching_up: bool,
+    /// How much of a long catch-up has arrived, 0 to 100. `None` when history is current,
+    /// only briefly behind, or not syncing.
+    pub sync_percent: Option<u8>,
     pub clock_offset_ms: i64,
     /// The connected peer's `Hello.app_version`, kept after it disconnects so the
     /// shell can offer an agent update while the host is offline.
@@ -294,6 +297,7 @@ impl ConnectionStatus {
         self.connected = false;
         self.retrying = false;
         self.catching_up = false;
+        self.sync_percent = None;
         self.dialing = false;
         self.next_attempt_ms = None;
         self.waiting_for_network = false;
@@ -331,6 +335,7 @@ impl ConnectionStatus {
             _ => None,
         };
         self.catching_up = false;
+        self.sync_percent = None;
         self.retrying = e.retryable();
     }
 }

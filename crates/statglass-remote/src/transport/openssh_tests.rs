@@ -63,7 +63,7 @@ fn ssh_preserves_hardening_and_inserts_only_configured_overrides() {
         "-T",
         "-oBatchMode=yes",
         "-oStrictHostKeyChecking=yes",
-        "-oConnectTimeout=5",
+        "-oConnectTimeout=10",
         "-oConnectionAttempts=1",
         "-oServerAliveInterval=15",
         "-oServerAliveCountMax=3",

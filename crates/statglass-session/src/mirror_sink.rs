@@ -30,6 +30,12 @@ pub trait MirrorSink: Send + Sync + 'static {
     ) -> std::result::Result<(), MirrorError> {
         Ok(())
     }
+    /// Takes a page of the newest hour's 10 s rows, ahead of the durable cursor. Held in
+    /// memory only and never advances a cursor. Pages of one head arrive in order; `first`
+    /// starts a new head and drops the old one.
+    fn head(&self, _page: SyncPage, _first: bool) -> std::result::Result<(), MirrorError> {
+        Ok(())
+    }
     fn truncated(
         &self,
         _tier: Tier,

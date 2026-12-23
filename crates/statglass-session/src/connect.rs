@@ -18,7 +18,7 @@ use tokio::{
 
 /// How long one target gets for its dial and StatGlass handshake, counted from the
 /// dial start. Failed streams are closed before their error is classified.
-pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);
 /// The dial and handshake budget in milliseconds, exposed to connection status.
 pub const DIAL_TIMEOUT_MS: i64 = HANDSHAKE_TIMEOUT.as_millis() as i64;
 /// How long a less-preferred success waits for a more-preferred target still pending.

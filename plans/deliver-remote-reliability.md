@@ -98,6 +98,7 @@ impl HistoryLane {
 
 Demo: `cargo-zigbuild test -p statglass-agent --test rss_gate --target aarch64-unknown-linux-musl` in a Linux container: four clients sync a full history at the smallest page while live frames and Pongs keep arriving, and RSS stays under the gate.
 Scaffold: fe901ac5051a69a7eeecf0c8013188df0eba2853
+Tag: deliver-remote-reliability-phase-1
 
 Test cases:
 - Page: rows, gaps and events merge in `seq` order across a byte cut with none skipped or repeated; paging to the end at any budget equals one unbounded read; `more` is false only on the last page; a first row over the budget is still returned; the encoded page never passes the cap for rows, many layouts, gaps and events with large payloads; the read steps at most one row past the budget per table.
@@ -166,7 +167,7 @@ Sync, connections, mirror and linger. The full briefs follow the table.
 
 Lanes own the tests they write; each brief lists the cases. Lane b is `Review: lane`, because it changes what a host-key, sign-in or identity failure does.
 
-Phase 2 scaffold: `MirrorSink::head` with a default that accepts and ignores; `ConnectionStatus.sync_percent: Option<u8>`; stub `source/transition_log.rs`, called from `run_loop` and `run`; the new deadlines with `make bindings`; russh's `flate2` feature; `Reader::set_memory_from` and `HistoryStore::set_memory_from` stubs; `crates/statglass-remote/examples/link_probe.rs`, a real client over a shaped link.
+Phase 2 scaffold: `MirrorSink::head` with a default that accepts and ignores; `ConnectionStatus.sync_percent: Option<u8>`, cleared wherever `catching_up` is on a disconnect; stub `source/transition_log.rs`, already fed every status a source publishes (`logged` in `source.rs`), so lane b only fills in `observe`; `HANDSHAKE_TIMEOUT` 20 s and SSH connect 10 s, with bindings; russh's `flate2` feature; `crates/statglass-remote/examples/link_probe.rs`, a real client over a shaped link. `Reader::set_memory_from` and `HistoryStore::set_memory_from` are lane c's alone, so they are not stubbed.
 
 ```rust
 // mirror_sink.rs
@@ -209,7 +210,7 @@ impl TransitionLog { pub(super) fn observe(&mut self, host: HostId, status: &Con
   - `connect_routes`: a non-retryable failure joins `failures` like any other. A session wins by the same preference and grace rules as today. Two sessions with different identities still fail as `Identity`. With no session: any retryable failure gives `RemoteError::Routes` (retryable, as today); otherwise the first non-retryable failure in target order, unchanged. Single-target endpoints are unchanged.
   - `record_failure` reads `identity_changed`, `incompatible`, `incompatible_side` and `remote_version` from the first route in a `Routes` error that carries them. `failure_kind` keeps its priority order.
   - `preferred_error` (used by one-shot `connect`) returns the most telling cause as today; check it with mixed failures.
-  - `HANDSHAKE_TIMEOUT` 20 s and SSH connect 10 s on both dialers (scaffold sets the constants).
+  - `HANDSHAKE_TIMEOUT` is 20 s and SSH connect 10 s on both dialers (done in the scaffold).
   - `-oCompression=yes` on the monitoring session only (`OpenSshDialer::command`), not on install or upload commands. russh: prefer `zlib@openssh.com`, then `none`; never legacy `zlib`, which compresses before authentication.
   - `TransitionLog::observe`: info for connected (host, route, version), session ended (seconds, reason) and a failed attempt (reason, attempt, seconds to the next); the same failure repeating logs once until it changes or a connection succeeds. No addresses or user names beyond what today's error text holds.
 - Entry points: `connect`, `connect_routes`, `next_session`, `promote` in `route_watch.rs` (calls `connect`); `record_failure`, `record_connected`, `record_panic`, `record_stopped`.
@@ -269,3 +270,6 @@ Rust publishes the facts, both apps word them from `@statglass/core`: sync progr
 - 2026-12-23: phase 1 review (opus): one block and three follow-ups, all held. A sync page now reads its tables in one snapshot (a commit between them moved the cursor past rows for good; the old code had this too). Process pacing forgives up to 250 ms, so a batch slightly early is not dropped. Lag recovery asks `ServerProvider::capabilities`, which never touches SQLite. m1-linux's huge pages are at `madvise`; measuring the agent on its 16 KiB pages is left for the exercise.
 
 ## Follow-ups
+
+- `make mobile-check` ends red on `expo install --check`: Expo has published newer patch versions (jest-expo 58.0.18 and others). It is not from this branch.
+- `ce` plan_graph: `check-lane` reads `fn exit(` as an `xit(` test marker.
