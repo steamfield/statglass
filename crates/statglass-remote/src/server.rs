@@ -644,6 +644,69 @@ pub(crate) mod tests {
             Some(&RemoteInterest::default())
         );
     }
+    #[tokio::test(start_paused = true)]
+    async fn a_host_summary_goes_out_every_five_seconds_until_a_viewer_wants_detail() {
+        let p = provider();
+        p.hub
+            .publish(BusMsg::Frame(Arc::new(statglass_engine::LiveFrame {
+                ts_ms: 123000,
+                interval_ms: 1000,
+                timeline: 3,
+                layout: Arc::new(statglass_engine::FrameLayout {
+                    layout_no: 7,
+                    series: vec![SeriesKey::bare(MetricId::from_static("cpu.total"))].into(),
+                }),
+                values: vec![41.0].into(),
+                held: vec![41.0].into(),
+                holds: vec![2500].into(),
+            })));
+        let (mut client, server) = tokio::io::duplex(1024 * 1024);
+        let task = tokio::spawn(serve_connection(server, p));
+        ack(&mut client).await;
+        let connected = tokio::time::Instant::now();
+        let mut sent = Vec::new();
+        for _ in 0..3 {
+            let next = tokio::time::timeout(Duration::from_secs(30), codec::read(&mut client))
+                .await
+                .expect("summaries keep coming");
+            let Message::HostSummary(summary) = next.unwrap() else {
+                panic!("expected a host summary")
+            };
+            assert!(summary.online);
+            assert_eq!(summary.ts_ms, 123000);
+            sent.push(connected.elapsed());
+        }
+        assert_eq!(sent, [0, 5, 10].map(Duration::from_secs));
+
+        codec::write(
+            &mut client,
+            &Message::Interest(RemoteInterest {
+                detail: true,
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+        let watched_until = tokio::time::Instant::now() + Duration::from_secs(30);
+        let mut received = Vec::new();
+        while let Ok(message) =
+            tokio::time::timeout_at(watched_until, codec::read(&mut client)).await
+        {
+            received.push(message.unwrap());
+        }
+        assert!(
+            matches!(
+                received[..],
+                [
+                    Message::SourceStatus(_),
+                    Message::LayoutDef(_),
+                    Message::Live(_)
+                ]
+            ),
+            "{received:?}"
+        );
+        task.abort();
+    }
     /// Queries answer off the session loop: a ping sent after them comes back first, each
     /// reply carries its request's id, and one past the in-flight cap is refused at once.
     #[tokio::test]
