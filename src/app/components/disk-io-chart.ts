@@ -8,6 +8,30 @@ import { useMemo } from "react";
 import { useHostRecord } from "~/hooks/use-host-record";
 import type { MirrorChartProps } from "./charts/mirror-chart";
 
+const PENDING_BUCKETS = 60;
+
+/** Stands in for a live range until the host's first row says when "now" is. */
+export function provisionalRange(windowMs: number): TimeRange {
+  const toMs = Date.now();
+  return { fromMs: toMs - windowMs, toMs };
+}
+
+/** An empty page over `range`, so the plots stand in place while the first answer is on its way. */
+export function pendingDiskIoPage({ fromMs, toMs }: TimeRange): DiskIoPage {
+  return {
+    from_ms: fromMs,
+    to_ms: toMs,
+    tier: "s10",
+    bucket_ms: Math.max(1, Math.ceil((toMs - fromMs) / PENDING_BUCKETS)),
+    points: [],
+    gaps: [],
+    read_bytes: null,
+    write_bytes: null,
+    read_covered_ms: 0,
+    write_covered_ms: 0,
+  };
+}
+
 /**
  * Read/write chart props from backend Disk I/O buckets, right-aligned to the
  * requested range with explicit gaps. A null fixed end follows live time;

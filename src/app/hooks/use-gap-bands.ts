@@ -9,8 +9,9 @@ import { historyKeys, sameRingGaps } from "@core/query-keys";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useHostRecord } from "~/hooks/use-host-record";
+import { useCopyingHistory } from "~/hooks/use-remote-hosts";
 import { holdWhile } from "~/lib/queries/hold";
-import { MINUTE_POLL_MS } from "~/lib/queries/timing";
+import { COPY_POLL_MS, MINUTE_POLL_MS } from "~/lib/queries/timing";
 import { useTransport } from "~/lib/transport-context";
 import { useModuleRange } from "~/stores/chart-range";
 import { useHost, useHostId, useHostStore } from "~/stores/host-store";
@@ -32,7 +33,11 @@ const NOTHING_MISSING: MissingSpans = { gaps: [], unsynced: [] };
  * line already breaks there. A fixed range is read once, or every minute while
  * part of it is still to be copied. History unavailable means no bands.
  */
-function useRingGaps(windowMs: number, endMs: number | null): MissingSpans {
+function useRingGaps(
+  windowMs: number,
+  endMs: number | null,
+  copying: boolean
+): MissingSpans {
   const transport = useTransport();
   const hostId = useHostId();
   const store = useHostStore();
@@ -58,8 +63,11 @@ function useRingGaps(windowMs: number, endMs: number | null): MissingSpans {
     // Charts have no axis before the first row, and the query needs its time.
     enabled: started || endMs !== null,
     staleTime: REFRESH_MS,
-    refetchInterval: (query) =>
-      endMs === null || query.state.data?.unsynced.length ? REFRESH_MS : false,
+    refetchInterval: ({ state }) => {
+      const unsynced = Boolean(state.data?.unsynced.length);
+      if (unsynced && copying) return COPY_POLL_MS;
+      return endMs === null || unsynced ? REFRESH_MS : false;
+    },
     placeholderData: holdWhile(queryKey, sameRingGaps),
   });
   return data ?? NOTHING_MISSING;
@@ -80,13 +88,20 @@ export function useGapBands(
   const context = useModuleRange();
   const range = override ?? context;
   const agent = useHostRecord()?.info.os === "linux";
+  const copying = useCopyingHistory(useHostId());
   const { gaps, unsynced } = useRingGaps(
     range?.windowMs ?? RING_SPAN_MS,
-    range?.endMs ?? null
+    range?.endMs ?? null,
+    copying
   );
   return useMemo(
     () =>
-      gapBands(gaps, 0, Number.MAX_SAFE_INTEGER, { module, agent, unsynced }),
-    [gaps, unsynced, agent, module]
+      gapBands(gaps, 0, Number.MAX_SAFE_INTEGER, {
+        module,
+        agent,
+        unsynced,
+        copying,
+      }),
+    [gaps, unsynced, agent, module, copying]
   );
 }

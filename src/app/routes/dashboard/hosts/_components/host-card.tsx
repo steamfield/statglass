@@ -152,6 +152,8 @@ export const HostCard = memo(function HostCard({
   );
 });
 
+const NO_GAPS: [] = [];
+
 /** CPU leads at full width; memory is one compact meter row beneath it. */
 const MetricLanes = memo(function MetricLanes({
   local,
@@ -179,7 +181,8 @@ const MetricLanes = memo(function MetricLanes({
         endMs={history?.endMs ?? 0}
         intervalMs={history?.bucketMs ?? 10000}
         yMax={100}
-        gaps={history?.cpuGaps ?? []}
+        gaps={history?.cpuGaps ?? NO_GAPS}
+        loading={history === null}
       />
       <HostMemoryMeter local={local} value={memory} fraction={memoryFraction} />
     </div>

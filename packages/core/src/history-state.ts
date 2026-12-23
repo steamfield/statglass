@@ -124,6 +124,8 @@ export interface GapBandSpec {
   /** Original duration before clipping; null while the gap is open. */
   closedDurationMs: number | null;
   showCaption: boolean;
+  /** Unsynced history that is being copied right now: a chart draws it as loading. */
+  pending?: boolean;
   /** Set for a module-scoped gap (`module_disabled`): it covers that module only. */
   module: Module | null;
 }
@@ -139,6 +141,8 @@ export interface GapBandOptions {
   agent?: boolean;
   /** The page's spans still to be copied (`HistoryPage.unsynced`), oldest first. */
   unsynced?: readonly UnsyncedSpan[];
+  /** The host is connected and sending those spans now. */
+  copying?: boolean;
 }
 
 /**
@@ -149,7 +153,8 @@ function unsyncedBands(
   { from_ms, to_ms }: UnsyncedSpan,
   bands: readonly GapBandSpec[],
   fromMs: number,
-  toMs: number
+  toMs: number,
+  copying: boolean
 ): GapBandSpec[] {
   const out: GapBandSpec[] = [];
   const end = Math.min(toMs, to_ms);
@@ -159,8 +164,9 @@ function unsyncedBands(
     out.push({
       fromMs: start,
       toMs: to,
-      label: "Not synced yet",
+      label: copying ? "Loading history" : "Not synced yet",
       reason: "unsynced",
+      ...(copying && { pending: true }),
       closedDurationMs: null,
       showCaption: true,
       module: null,
@@ -184,7 +190,13 @@ export function gapBands(
   gaps: readonly Gap[],
   fromMs: number,
   toMs: number,
-  { module, style = "clock", agent = false, unsynced = [] }: GapBandOptions = {}
+  {
+    module,
+    style = "clock",
+    agent = false,
+    unsynced = [],
+    copying = false,
+  }: GapBandOptions = {}
 ): GapBandSpec[] {
   const out: GapBandSpec[] = [];
   for (const g of dedupeGaps(gaps)) {
@@ -209,9 +221,27 @@ export function gapBands(
   out.sort((a, b) => a.fromMs - b.fromMs);
   if (unsynced.length === 0) return out;
   const missing = unsynced.flatMap((span) =>
-    unsyncedBands(span, out, fromMs, toMs)
+    unsyncedBands(span, out, fromMs, toMs, copying)
   );
   return [...out, ...missing].sort((a, b) => a.fromMs - b.fromMs);
+}
+
+/**
+ * Pending bands for a chart drawn from the live ring: the ring takes the copied hour in
+ * one go, so loading runs to its first row, wherever the copy has got to.
+ *
+ * @param firstMs - The chart's first drawn value, or null when it draws none.
+ */
+export function pendingToFirstRow(
+  bands: GapBandSpec[],
+  firstMs: number | null
+): GapBandSpec[] {
+  const lead = bands.find((band) => band.pending);
+  if (!lead || firstMs === null || lead.toMs === firstMs) return bands;
+  return bands.flatMap((band) => {
+    if (band !== lead) return [band];
+    return firstMs > lead.fromMs ? [{ ...lead, toMs: firstMs }] : [];
+  });
 }
 
 /**

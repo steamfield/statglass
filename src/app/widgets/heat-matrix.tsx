@@ -1,4 +1,11 @@
 import { cssPercent } from "@core/format";
+import { DAY_MS } from "@core/time-grid";
+import {
+  gapBandsModel,
+  isPendingLead,
+  type PlacedGapBand,
+  pendingLead,
+} from "@core/widget-models/gap-band";
 import {
   type HeatMatrixRow,
   heatMatrixCellAlpha,
@@ -6,10 +13,10 @@ import {
   heatScaleLegendModel,
 } from "@core/widget-models/heat-matrix";
 import { type CSSProperties, memo, type ReactElement, useRef } from "react";
-import { useReveal } from "~/lib/motion/reveal";
+import { useWipe } from "~/lib/motion/wipe";
 import { cn } from "~/lib/utils";
-import { ChartLoading } from "./chart-loading";
-import { GapBands, type GapSpan } from "./gap-band";
+import { CAPTION_MIN_HEIGHT, ChartPending, WipeEdge } from "./chart-pending";
+import { type GapSpan, PlacedGapBands } from "./gap-band";
 import { type Accent, accentVars } from "./lib/accent";
 import { historyTicks } from "./lib/chart-labels";
 import { WindowTicks } from "./window-ticks";
@@ -47,19 +54,20 @@ export interface HeatMatrixProps {
 
 interface CellProps {
   v: number | null;
+  /** Its bucket's history is on its way: an empty cell is not a gap. */
+  pending: boolean;
   min: number;
   max: number;
 }
 
-const Cell = memo(function Cell({ v, min, max }: CellProps) {
+const Cell = memo(function Cell({ v, pending, min, max }: CellProps) {
   const a = heatMatrixCellAlpha(v, min, max);
   return (
     <span
-      data-gap={a === null || undefined}
+      data-gap={(a === null && !pending) || undefined}
       className={cn(
         "h-2.5 rounded-hair",
-        a === null &&
-          "bg-gap-hatch-dense group-data-loading:bg-none group-data-loading:bg-track"
+        a === null && !pending && "bg-gap-hatch-dense"
       )}
       style={
         a === null
@@ -73,22 +81,36 @@ const Cell = memo(function Cell({ v, min, max }: CellProps) {
   );
 });
 
+interface ColumnSpan {
+  from: number;
+  to: number;
+}
+
+const within = (span: ColumnSpan, i: number) => i >= span.from && i < span.to;
+
 interface ClosedCellsProps {
   values: readonly (number | null)[];
   /** Key of the first cell; the rest count up from it. */
   firstKey: number;
+  /** Buckets from `from` up to `to` (positions) are still on their way. */
+  pending: ColumnSpan;
   min: number;
   max: number;
 }
 
 const sameCells = (a: ClosedCellsProps, b: ClosedCellsProps) =>
   a.firstKey === b.firstKey &&
+  a.pending.from === b.pending.from &&
+  a.pending.to === b.pending.to &&
   a.min === b.min &&
   a.max === b.max &&
   a.values.length === b.values.length &&
   a.values.every((v, i) => v === b.values[i]);
 
-type CellCache = Map<number, { v: number | null; el: ReactElement }>;
+type CellCache = Map<
+  number,
+  { v: number | null; pending: boolean; el: ReactElement }
+>;
 
 /**
  * The closed columns of one row. Only the newest column changes between
@@ -101,6 +123,7 @@ type CellCache = Map<number, { v: number | null; el: ReactElement }>;
 const ClosedCells = memo(function ClosedCells({
   values,
   firstKey,
+  pending,
   min,
   max,
 }: ClosedCellsProps) {
@@ -118,19 +141,50 @@ const ClosedCells = memo(function ClosedCells({
   const cells = values.map((v, i) => {
     // The bucket number (or the position, without `endMs`), not the index.
     const key = firstKey + i;
+    const waits = within(pending, i);
     const prev = reuse?.get(key);
     const el =
-      prev && prev.v === v ? (
+      prev && prev.v === v && prev.pending === waits ? (
         prev.el
       ) : (
-        <Cell key={key} v={v} min={min} max={max} />
+        <Cell key={key} v={v} pending={waits} min={min} max={max} />
       );
-    next.set(key, { v, el });
+    next.set(key, { v, pending: waits, el });
     return el;
   });
   last.current = { min, max, cells: next };
   return cells;
 }, sameCells);
+
+/** A row's height with its gap, px. */
+const ROW_PX = 12;
+
+/** The columns under the first pending band. */
+function pendingColumns(
+  lead: number,
+  bands: readonly PlacedGapBand[],
+  cols: number
+): ColumnSpan {
+  if (lead > 0) return { from: 0, to: Math.ceil(lead * cols) };
+  const band = bands.find((b) => b.pending);
+  if (!band) return { from: 0, to: 0 };
+  return {
+    from: Math.floor(band.leftFrac * cols),
+    to: Math.ceil((band.leftFrac + band.widthFrac) * cols),
+  };
+}
+
+/** The plain track under the part of a row still to come. */
+function PendingTrack({ frac }: { frac: number }) {
+  return (
+    <span
+      data-wipe-cover
+      aria-hidden
+      className={cn("absolute inset-0 bg-track", frac === 0 && "invisible")}
+      style={{ transform: `translateX(${(frac - 1) * 100}%)` }}
+    />
+  );
+}
 
 /**
  * A metric over time per row: one row per series, one cell per bucket,
@@ -153,7 +207,6 @@ export function HeatMatrix({
   gaps,
   loading,
 }: HeatMatrixProps) {
-  const reveal = useReveal<HTMLDivElement>(loading);
   const model = heatMatrixModel({
     rows,
     domain: [scale.min, scale.max],
@@ -165,18 +218,23 @@ export function HeatMatrix({
   });
   const { columns: cols, firstKey } = model;
   const right = (endMs ?? 0) + bucketMs;
-  const ticks = historyTicks(right - cols * bucketMs, right, live, 3);
+  const left = right - cols * bucketMs;
+  const bands =
+    loading || endMs === null ? [] : gapBandsModel(gaps ?? [], left, right);
+  const pending = pendingLead(loading, bands);
+  const plotRef = useWipe<HTMLDivElement>(pending);
+  const waiting = pendingColumns(pending, bands, cols);
+  const ticks = historyTicks(left, right, live, 3);
   // Rows are placed explicitly so the gap band can span the cell column of
   // every row without the auto-placement flowing around it.
   const row = (k: number) => ({ gridRow: k + 1 });
   return (
     <div
-      ref={reveal}
+      ref={plotRef}
       role="img"
       aria-busy={loading || undefined}
       aria-label={model.spoken}
-      className="group grid items-center gap-x-2.5 gap-y-0.5"
-      data-loading={loading || undefined}
+      className="grid items-center gap-x-2.5 gap-y-0.5"
       style={{
         ...accentVars(model.accent),
         gridTemplateColumns: `${labelWidth}px minmax(0, 1fr) 40px`,
@@ -195,24 +253,32 @@ export function HeatMatrix({
             {r.label}
           </span>
           <div
-            data-reveal
-            className="col-start-2 grid origin-bottom gap-px"
-            style={{
-              ...row(k),
-              gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
-            }}
+            className="relative col-start-2 overflow-hidden rounded-hair"
+            style={row(k)}
           >
-            <ClosedCells
-              values={r.values.slice(0, -1)}
-              firstKey={firstKey}
-              min={scale.min}
-              max={scale.max}
-            />
-            <Cell
-              v={r.values[cols - 1] ?? null}
-              min={scale.min}
-              max={scale.max}
-            />
+            <PendingTrack frac={pending} />
+            <div data-wipe className="overflow-hidden">
+              <div
+                className="grid gap-px"
+                style={{
+                  gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+                }}
+              >
+                <ClosedCells
+                  values={r.values.slice(0, -1)}
+                  firstKey={firstKey}
+                  pending={waiting}
+                  min={scale.min}
+                  max={scale.max}
+                />
+                <Cell
+                  v={r.values[cols - 1] ?? null}
+                  pending={within(waiting, cols - 1)}
+                  min={scale.min}
+                  max={scale.max}
+                />
+              </div>
+            </div>
           </div>
           <span
             className="figures col-start-3 text-right text-label"
@@ -222,28 +288,22 @@ export function HeatMatrix({
           </span>
         </div>
       ))}
-      {!loading &&
-        gaps &&
-        gaps.length > 0 &&
-        endMs !== null &&
-        rows.length > 0 && (
-          <div
-            className="pointer-events-none relative col-start-2 self-stretch"
-            style={{ gridRow: `1 / ${rows.length + 1}` }}
-          >
-            <GapBands
-              gaps={gaps}
-              rangeFromMs={endMs - (cols - 1) * bucketMs}
-              rangeToMs={endMs + bucketMs}
-            />
-          </div>
-        )}
-      {loading && rows.length > 0 && (
+      {rows.length > 0 && (
         <div
-          className="pointer-events-none relative col-start-2 self-stretch"
+          className="pointer-events-none relative col-start-2 self-stretch overflow-x-clip"
           style={{ gridRow: `1 / ${rows.length + 1}` }}
         >
-          <ChartLoading className="inset-x-0 bottom-0" />
+          <PlacedGapBands
+            bands={bands.filter((band) => !isPendingLead(band))}
+            labelPosition={right - left > DAY_MS ? "none" : "bottom"}
+          />
+          <WipeEdge />
+          {pending > 0 && (
+            <ChartPending
+              widthFrac={pending}
+              caption={rows.length * ROW_PX >= CAPTION_MIN_HEIGHT}
+            />
+          )}
         </div>
       )}
       <span className="col-start-1" style={row(rows.length)} />

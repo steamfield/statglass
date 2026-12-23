@@ -18,7 +18,7 @@ import { NET_MAX_SPAN_MS } from "./net-apps";
 import type { MockPower } from "./power";
 import { fail, invalid, ok, STORE } from "./protocol";
 import type { MockRemotes } from "./remote";
-import { mirroredPage } from "./remote-sync-scenarios";
+import { arrivedHead, mirroredPage } from "./remote-sync-scenarios";
 import type { MockRing } from "./ring";
 import type { MockStore } from "./store";
 export class MockQueries {
@@ -86,6 +86,7 @@ export class MockQueries {
           )
         )
     );
+  private firstHistoryMs: number | null = null;
   readonly queryHistory: MockTransport["queryHistory"] = async (request) => {
     if ((this.options.latencyMs ?? 0) > 0)
       await new Promise((resolve) =>
@@ -98,14 +99,17 @@ export class MockQueries {
           host: MOCK_HOST_ID,
         });
         if (result.status === "error") return result;
+        const status = this.remote.remotes.get(request.host)?.record.status;
+        this.firstHistoryMs ??= this.ring.now();
         return ok(
           mirroredPage(
-            this.remote.remotes.get(request.host)?.record.status,
+            status,
             request,
             result.data,
             this.ring.now(),
             // The phone's records already carry it on the host's clock.
-            demoHostOf(this.remote.remotes) === null ? "viewer" : "host"
+            demoHostOf(this.remote.remotes) === null ? "viewer" : "host",
+            arrivedHead(status, this.ring.now() - this.firstHistoryMs)
           )
         );
       }) ??

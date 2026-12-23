@@ -46,6 +46,7 @@ export const HostMetricLane = memo(function HostMetricLane({
   intervalMs,
   yMax,
   gaps,
+  loading = false,
 }: {
   local?: boolean;
   window: ChartWindow;
@@ -58,19 +59,32 @@ export const HostMetricLane = memo(function HostMetricLane({
   intervalMs: number;
   yMax: number;
   gaps: readonly GapSpan[];
+  /** No answer yet for this range. */
+  loading?: boolean;
 }) {
   const readingId = useId();
   const { span, ticks, windowMs } = useMemo(() => axis(window), [window]);
   const label = `CPU, ${span}`;
   // Store buckets can end short of the range. Place gaps against the requested bounds.
+  const pending = useMemo(() => gaps.filter((gap) => gap.pending), [gaps]);
   const overlay = useMemo(
     () => (
       <>
-        <GapBands gaps={gaps} rangeFromMs={toMs - windowMs} rangeToMs={toMs} />
-        <BoundaryDots values={values} yMax={yMax} />
+        <GapBands
+          gaps={gaps.filter((gap) => !gap.pending)}
+          rangeFromMs={toMs - windowMs}
+          rangeToMs={toMs}
+        />
+        <div data-wipe-late className="pointer-events-none absolute inset-0">
+          <BoundaryDots
+            values={values}
+            yMax={yMax}
+            loading={pending.length > 0}
+          />
+        </div>
       </>
     ),
-    [gaps, toMs, windowMs, values, yMax]
+    [gaps, pending, toMs, windowMs, values, yMax]
   );
   return (
     <div className="flex min-w-0 flex-col gap-1.5" style={accentVars("cpu")}>
@@ -86,6 +100,8 @@ export const HostMetricLane = memo(function HostMetricLane({
         )}
       </div>
       <StreamArea
+        loading={loading}
+        gaps={pending}
         series={[{ key: "CPU", values, step: 1 }]}
         tEndMs={endMs}
         intervalMs={intervalMs}
@@ -152,15 +168,18 @@ function MetricFigure({
 function BoundaryDots({
   values,
   yMax,
+  loading,
 }: {
   values: (number | null)[];
   yMax: number;
+  /** Older values are on their way, so the first one borders no gap. */
+  loading: boolean;
 }) {
   const first = values.findIndex((value) => value !== null);
   let last = values.length - 1;
   while (last >= 0 && values[last] == null) last--;
   const indices: number[] = [];
-  if (first > 0 && values[first + 1] != null) indices.push(first);
+  if (!loading && first > 0 && values[first + 1] != null) indices.push(first);
   if (last >= 0 && last < values.length - 1 && values[last - 1] != null)
     indices.push(last);
   return indices.map((index) => {

@@ -78,7 +78,7 @@ export const RemoteHostCard = memo(function RemoteHostCard({
         />
         <QueryNotice
           query={query}
-          loading="Loading recent history…"
+          loading={<span className="sr-only">Loading recent history…</span>}
           error={(error) =>
             commandErrorText(
               error,
@@ -171,7 +171,7 @@ function LocalCardData({
       />
       <QueryNotice
         query={query}
-        loading="Loading recent history…"
+        loading={<span className="sr-only">Loading recent history…</span>}
         error={(error) =>
           commandErrorText(error, "Couldn't load recent history for This Mac.")
         }

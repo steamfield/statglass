@@ -12,8 +12,9 @@ import {
   type ChartWindowState,
   useChartWindow,
 } from "~/hooks/use-chart-window";
+import { useCopyingHistory } from "~/hooks/use-remote-hosts";
 import { useHostSelection } from "~/lib/host-selection";
-import { MINUTE_POLL_MS } from "~/lib/queries/timing";
+import { COPY_POLL_MS, MINUTE_POLL_MS } from "~/lib/queries/timing";
 import { useTransport } from "~/lib/transport-context";
 
 const KEYS = ["cpu.total", "mem.used"];
@@ -80,7 +81,8 @@ function cardHistory(
     fromMs: number;
     toMs: number;
   },
-  agent: boolean
+  agent: boolean,
+  copying: boolean
 ) {
   const grid = historyGrid(page, KEYS, fromMs, toMs);
   const gaps = (module: "cpu" | "memory") =>
@@ -88,6 +90,7 @@ function cardHistory(
       module,
       agent,
       unsynced: page.unsynced,
+      copying,
     }).map((gap) => ({
       ...gap,
       showCaption: false,
@@ -108,6 +111,7 @@ export function useHostRecentHistory(
   agent = false
 ) {
   const transport = useTransport();
+  const copying = useCopyingHistory(hostId);
   const range = useChartWindow();
   const { windowMs, endMs, bucketMs, points, queryKey } = cardRange(
     hostId,
@@ -136,16 +140,18 @@ export function useHostRecentHistory(
       );
       return { page, fromMs, toMs };
     },
-    refetchInterval:
-      endMs === null
-        ? () => bucketMs - (Math.floor(clock.current()) % bucketMs)
-        : ({ state }) =>
-            state.data?.page.unsynced.length ? MINUTE_POLL_MS : false,
+    refetchInterval: ({ state }) => {
+      const unsynced = Boolean(state.data?.page.unsynced.length);
+      if (unsynced && copying) return COPY_POLL_MS;
+      if (endMs === null)
+        return bucketMs - (Math.floor(clock.current()) % bucketMs);
+      return unsynced ? MINUTE_POLL_MS : false;
+    },
     ...(endMs === null ? {} : { staleTime: "static" }),
   });
   const history = useMemo(
-    () => (query.data ? cardHistory(query.data, agent) : null),
-    [query.data, agent]
+    () => (query.data ? cardHistory(query.data, agent, copying) : null),
+    [query.data, agent, copying]
   );
   return { history, query, window: range?.window ?? null };
 }

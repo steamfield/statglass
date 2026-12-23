@@ -9,6 +9,7 @@ import {
 } from "@core/widget-models/gap-band";
 import { Pause } from "lucide-react";
 import { cn } from "~/lib/utils";
+import { ChartPending } from "./chart-pending";
 
 export type { GapSpan };
 
@@ -152,12 +153,24 @@ export function PlacedGapBands({
   bands: readonly PlacedGapBand[];
   labelPosition?: GapBandProps["labelPosition"];
 }) {
-  return bands.map(({ key, ...band }) => (
-    <GapBandMark
-      key={key}
-      {...band}
-      labelPosition={labelPosition}
-      position={band}
-    />
-  ));
+  const loading = bands.filter((band) => band.pending);
+  return (
+    <>
+      <div data-wipe-late className="pointer-events-none absolute inset-0">
+        {bands
+          .filter((band) => !band.pending)
+          .map(({ key, ...band }) => (
+            <GapBandMark
+              key={key}
+              {...band}
+              labelPosition={labelPosition}
+              position={band}
+            />
+          ))}
+      </div>
+      {loading.map(({ leftFrac, widthFrac, toMs }) => (
+        <ChartPending key={toMs} leftFrac={leftFrac} widthFrac={widthFrac} />
+      ))}
+    </>
+  );
 }

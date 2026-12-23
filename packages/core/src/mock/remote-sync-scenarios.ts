@@ -1,6 +1,7 @@
 /**
  * Mock scenarios for a long, slow link: a host whose history is still being
- * copied (`remote-syncing`), one whose connection just dropped
+ * copied (`remote-syncing`), a new one whose last hour is arriving
+ * (`remote-first-sync`), one whose connection just dropped
  * (`remote-reconnecting`), and one with every kind of gap a Linux host records
  * (`remote-gaps`).
  */
@@ -53,6 +54,15 @@ export function seedSyncHosts(
         seen + (record.status.clock_offset_ms ?? 0) - 10 * HOUR_MS,
     };
   }
+  if (scenarios.includes("remote-first-sync")) {
+    const record = seedLinuxHost(remotes, "first-sync", []);
+    record.status = {
+      ...record.status,
+      sync: "catching_up",
+      sync_percent: 0,
+      synced_through_ms: null,
+    };
+  }
   if (scenarios.includes("remote-reconnecting")) {
     // Its frames stop, as they do when the link drops; the readings stay.
     const record = seedLinuxHost(remotes, "reconnecting", ["stale"]);
@@ -80,6 +90,23 @@ export function staysReconnecting(
   );
 }
 
+/** One page of the newest history arrives this often, on a link far away. */
+const HEAD_PAGE_MS = 1_500;
+const HEAD_PAGE_SPAN_MS = 8 * MINUTE_MS;
+
+/** How much of the newest history has arrived, `sinceMs` after the first request. */
+export function arrivedHead(
+  status: RemoteHostStatus | undefined,
+  sinceMs: number
+): number {
+  if (status?.sync !== "catching_up" || status.synced_through_ms !== null)
+    return HOUR_MS;
+  return Math.min(
+    HOUR_MS,
+    Math.floor(sinceMs / HEAD_PAGE_MS) * HEAD_PAGE_SPAN_MS
+  );
+}
+
 /** A Linux host's bad day: starved of memory, its agent stopped, then off. */
 export function agentGaps(nowMs: number): Gap[] {
   const hours = (from: number, to: number, reason: Gap["reason"]): Gap => ({
@@ -104,20 +131,23 @@ export function agentGaps(nowMs: number): Gap[] {
 /**
  * What this Mac's copy of a remote host's page holds, and which parts of the
  * range it is missing (`unsynced`). A host that is still syncing has everything
- * up to `synced_through_ms` and, copied first, the newest hour. A host that
+ * up to `synced_through_ms` (nothing, when that is null) and, copied first, the
+ * newest hour. A host that
  * isn't connected has nothing after it was last seen.
  *
  * @param seenBy - Whose clock `last_seen_ms` is on. Rust stamps the desktop's
  *   records with this Mac's time and the phone's with the host's.
+ * @param headMs - How much of the newest history has arrived.
  */
 export function mirroredPage(
   status: RemoteHostStatus | undefined,
   request: Pick<HistoryRequest, "from_ms" | "to_ms">,
   page: HistoryPage,
   nowMs: number,
-  seenBy: "viewer" | "host"
+  seenBy: "viewer" | "host",
+  headMs = HOUR_MS
 ): HistoryPage {
-  const missing = status && missingSpan(status, nowMs, seenBy);
+  const missing = status && missingSpan(status, nowMs, seenBy, headMs);
   if (!missing) return page;
   const [from, to] = missing;
   const clipped = {
@@ -143,7 +173,8 @@ const ORDINARY_LAG_MS = 12 * MINUTE_MS;
 function missingSpan(
   status: RemoteHostStatus,
   nowMs: number,
-  seenBy: "viewer" | "host"
+  seenBy: "viewer" | "host",
+  headMs: number
 ): [from: number, to: number] | null {
   const offset = status.clock_offset_ms ?? 0;
   const hostNow = nowMs + offset;
@@ -151,7 +182,9 @@ function missingSpan(
     const seen = status.last_seen_ms ?? Number.NEGATIVE_INFINITY;
     return [seenBy === "viewer" ? seen + offset : seen, hostNow];
   }
-  if (status.sync_percent === null || status.synced_through_ms === null)
-    return null;
+  if (status.sync !== "catching_up") return null;
+  if (status.synced_through_ms === null)
+    return [Number.NEGATIVE_INFINITY, hostNow - headMs];
+  if (status.sync_percent === null) return null;
   return [status.synced_through_ms, hostNow - HOUR_MS];
 }

@@ -41,3 +41,14 @@ export function useRemoteHostsChanged() {
     [transport, cache]
   );
 }
+
+/** Whether a host is connected and sending the history this Mac has yet to copy. */
+export function useCopyingHistory(hostId: string): boolean {
+  const copying = useRemoteHosts((hosts) =>
+    hosts.some(
+      ({ config, status }) =>
+        config.id === hostId && status.sync === "catching_up"
+    )
+  );
+  return copying.data ?? false;
+}

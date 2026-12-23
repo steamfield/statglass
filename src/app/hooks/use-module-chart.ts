@@ -1,6 +1,7 @@
 import { seriesRange } from "@core/chart-math";
 import type { Module } from "@core/generated/types";
-import type { GapBandSpec } from "@core/history-state";
+import { RING_SPAN_MS } from "@core/generated/types";
+import { type GapBandSpec, pendingToFirstRow } from "@core/history-state";
 import { spanWords } from "@core/live-window";
 import { useGapBands } from "~/hooks/use-gap-bands";
 import { useModuleEnd } from "~/hooks/use-module-end";
@@ -27,6 +28,18 @@ export interface ModuleChart {
   windowMs: number;
 }
 
+/** When the first drawn value of any series is, null while there is none. */
+function firstValueMs({ values, tEndMs, intervalMs }: WindowSeries) {
+  let first: number | null = null;
+  for (const column of Object.values(values)) {
+    const index = column.findIndex((value) => value !== null);
+    if (index === -1) continue;
+    const ms = tEndMs - (column.length - 1 - index) * intervalMs;
+    if (first === null || ms < first) first = ms;
+  }
+  return first;
+}
+
 /**
  * The series, gap bands, span words and x ticks of one module history chart
  * over the module range (D-091). With `brush` the series is read on the
@@ -45,9 +58,17 @@ export function useModuleChart(
 ): ModuleChart {
   const endMs = useModuleEnd();
   const series = useModuleSeries(keys, windowMs, { brush });
-  const gaps = useGapBands(module);
+  const bands = useGapBands(module);
   const live = endMs === null;
-  const { fromMs, toMs } = seriesRange(series);
+  const gaps =
+    live && windowMs <= RING_SPAN_MS
+      ? pendingToFirstRow(bands, firstValueMs(series))
+      : bands;
+  // Before the first answer the axis already spans the range the chart will show.
+  const { fromMs, toMs } =
+    series.tEndMs === 0 && live
+      ? { fromMs: -windowMs, toMs: 0 }
+      : seriesRange(series);
   return {
     series,
     gaps,

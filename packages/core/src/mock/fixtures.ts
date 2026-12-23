@@ -67,6 +67,7 @@ export const SCENARIOS = [
   "mac-offline",
   "host-backoff",
   "remote-syncing",
+  "remote-first-sync",
   "remote-reconnecting",
   "remote-gaps",
   "host-offline-history",

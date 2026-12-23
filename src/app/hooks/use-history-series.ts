@@ -8,9 +8,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useModuleEnd } from "~/hooks/use-module-end";
 import { useOpenEdge } from "~/hooks/use-range-scope";
+import { useCopyingHistory } from "~/hooks/use-remote-hosts";
 import { useHostClock } from "~/lib/host-clock";
 import { holdWhile } from "~/lib/queries/hold";
-import { MINUTE_POLL_MS } from "~/lib/queries/timing";
+import { COPY_POLL_MS, MINUTE_POLL_MS } from "~/lib/queries/timing";
 import { useTransport } from "~/lib/transport-context";
 import { useHost, useHostId } from "~/stores/host-store";
 import { currentLayout } from "~/stores/live-selectors";
@@ -27,6 +28,7 @@ export function useHistorySeries(
   const clock = useHostClock();
   const hostId = useHostId();
   const transport = useTransport();
+  const copyPollMs = useCopyingHistory(hostId) ? COPY_POLL_MS : MINUTE_POLL_MS;
   const width = Math.max(
     HISTORY_TIERS[0].bucket_ms,
     Math.min(MINUTE_MS, Math.ceil(windowMs / points))
@@ -72,7 +74,7 @@ export function useHistorySeries(
     enabled: enabled && stableKeys.length > 0,
     // A remote host's copied history can land anywhere in the range.
     refetchInterval: ({ state }) =>
-      state.data?.unsynced.length ? MINUTE_POLL_MS : false,
+      state.data?.unsynced.length ? copyPollMs : false,
     placeholderData: holdWhile(queryKey, sameModuleSeries),
   });
   const grid = useMemo(

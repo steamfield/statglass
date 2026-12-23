@@ -16,5 +16,8 @@ export const QUERY_GC_MS = 30_000;
 /** Slow re-reads: ring gaps, battery history, a remote host's history health, overhead. */
 export const MINUTE_POLL_MS = MINUTE_MS;
 
+/** Re-reads while a remote host's history is being copied, so a chart fills as it lands. */
+export const COPY_POLL_MS = 3_000;
+
 /** Lists that change rarely but should notice a change: disk devices and volumes. */
 export const HALF_MINUTE_POLL_MS = 30_000;

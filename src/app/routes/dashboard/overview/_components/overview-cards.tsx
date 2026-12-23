@@ -319,6 +319,7 @@ export function OverviewDiskCard({ origin, windowMs }: CardProps) {
         <OverviewDiskChart
           query={query}
           range={range}
+          windowMs={windowMs}
           fixedEnd={fixedEnd}
           devicesFailed={devicesFailed}
         />
