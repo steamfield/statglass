@@ -31,6 +31,17 @@ describe("buildLaneModel gap edges on long ranges", () => {
     expect(model.series[0]?.edges).toHaveLength(4);
   });
 
+  it("puts no dots beside history still on its way", () => {
+    const model = buildLaneModel(CPU, buckets, HOLDS, BUCKET, [
+      { ...night, pending: true },
+      away,
+    ]);
+    expect(model.series[0]?.edges.map((i) => model.x[i])).toEqual([
+      away.fromMs - BUCKET,
+      away.toMs,
+    ]);
+  });
+
   it("leaves narrow gaps to their band alone", () => {
     const model = buildLaneModel(CPU, buckets, HOLDS, BUCKET, gaps, 12 * HOUR);
     const x = model.x;

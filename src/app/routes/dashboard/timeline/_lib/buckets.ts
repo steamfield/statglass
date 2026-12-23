@@ -60,6 +60,8 @@ export function combineSeries(
 export interface GapSpan {
   fromMs: number;
   toMs: number;
+  /** Not a gap: history on its way. */
+  pending?: boolean;
 }
 
 /**
