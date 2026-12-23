@@ -10,8 +10,8 @@ use statglass_engine::{
     NoScaleStore, SourceSink,
 };
 use statglass_proto::{
-    Answer, ErrorCode, Hello, HistoryAnswer, HistoryQuery, LiveTier, Message, Offer, Query,
-    RemoteInterest, SyncRequest, WireHistorySeries,
+    Answer, ErrorCode, Hello, HistoryQuery, LiveTier, Message, Offer, Query, RemoteInterest,
+    SyncRequest,
 };
 use statglass_remote::{
     HostServer, ServedHost, ServerProvider,
@@ -23,14 +23,14 @@ use statglass_schema::{
     floor_to,
 };
 use statglass_session::codec;
-use statglass_store::{BucketRow, HistoryQuery as StoreQuery, TierChoice};
+use statglass_store::{HistoryQuery as StoreQuery, TierChoice};
 use tokio::{
     io::DuplexStream,
     sync::{mpsc, oneshot},
     time::timeout,
 };
 
-const DAY_MS: i64 = 86_400_000;
+const HISTORY_SPAN_MS: i64 = 3 * 3_600_000;
 const SERIES: usize = 32;
 const TICKS: u32 = 16;
 const DEADLINE: Duration = Duration::from_secs(5);
@@ -58,9 +58,6 @@ impl ServedHost for Host {
 
 struct Session {
     server: HostServer<Host>,
-    host: Arc<Host>,
-    history: Arc<HistoryStore>,
-    scaffold: bool,
     started: mpsc::UnboundedSender<Read>,
 }
 
@@ -86,19 +83,9 @@ impl ServerProvider for Session {
     }
 
     fn answer(&self, session: u64, query: Query) -> Answer {
-        let Query::History(history) = &query else {
+        let Query::History(_) = &query else {
             return self.server.answer(session, query);
         };
-        if self.scaffold {
-            // Hold the query inside the SQLite reader, after it has scanned durable
-            // rows and before it merges the recent snapshot and finishes.
-            return self.read_scaffold(history, || {
-                if let Some(released) = self.observe_read() {
-                    let _ = released.blocking_recv();
-                }
-                Vec::new()
-            });
-        }
         let released = self.observe_read();
         let answer = self.server.answer(session, query);
         // Run the real query concurrently with the tick, keeping its reply pending
@@ -115,83 +102,6 @@ impl Session {
         let (release, released) = oneshot::channel();
         self.started.send(release).ok().map(|()| released)
     }
-
-    fn read_scaffold(&self, query: &HistoryQuery, recent: impl Fn() -> Vec<BucketRow>) -> Answer {
-        let to_ms = query.to_ms.expect("fixed end for the tick test");
-        let result = self
-            .history
-            .history_through_now(
-                &statglass_store::HistoryQuery {
-                    host: self.host.record.id,
-                    selectors: query.series.clone(),
-                    from_ms: query.from_ms,
-                    to_ms,
-                    tier: TierChoice::Fixed(Tier::M15),
-                    max_points: query.max_points,
-                },
-                recent,
-            )
-            .expect("read retained history");
-        Answer::History(HistoryAnswer {
-            tier: result.tier,
-            bucket_ms: result.bucket_ms,
-            complete_to_ms: to_ms,
-            series: result
-                .series
-                .into_iter()
-                .map(|series| WireHistorySeries {
-                    key: series.key,
-                    points: series
-                        .points
-                        .into_iter()
-                        .map(|p| (p.t, p.avg, p.min, p.max))
-                        .collect(),
-                    hold_ms: result.bucket_ms,
-                })
-                .collect(),
-            gaps: result.gaps,
-            events: Vec::new(),
-            stats: Vec::new(),
-            clamped: Vec::new(),
-        })
-    }
-}
-
-fn fixture(dir: &Path, series: &[SeriesKey], now_ms: i64) -> (Arc<HistoryStore>, HostRecord, bool) {
-    let history = history_seed::seed_by_retention(dir, series, now_ms);
-    if let Some(host) = history
-        .read(|r| r.hosts())
-        .expect("read seeded hosts")
-        .pop()
-    {
-        return (history, host, false);
-    }
-
-    // The scaffold seed opens an empty store. Give it real rows until lane j1 lands.
-    let host = statglass_engine::host_record(HostId(uuid::Uuid::nil()));
-    let writer = history
-        .register_host(&host)
-        .expect("register scaffold host");
-    let series: Arc<[SeriesKey]> = series.into();
-    for (tier, from, to) in [
-        (Tier::M15, now_ms - 30 * DAY_MS, now_ms - DAY_MS),
-        (Tier::M1, now_ms - DAY_MS, now_ms),
-    ] {
-        let step = tier.bucket_ms().expect("persisted tier") as usize;
-        for bucket_ts in (from..to).step_by(step) {
-            writer
-                .write_bucket(BucketRow {
-                    host: host.id,
-                    tier,
-                    bucket_ts,
-                    series: series.clone(),
-                    stats: vec![1.0; series.len() * 3],
-                })
-                .expect("seed a retained history bucket");
-        }
-    }
-    writer.flush().expect("commit scaffold seed");
-    (history, host, true)
 }
 
 async fn receive(client: &mut DuplexStream) -> Message {
@@ -274,7 +184,7 @@ async fn history_pair(
     for id in 1..=2 {
         let query = Query::History(HistoryQuery {
             series: selectors.to_vec(),
-            from_ms: now_ms - 30 * DAY_MS,
+            from_ms: now_ms - HISTORY_SPAN_MS,
             to_ms: Some(now_ms),
             max_points: 200 + 2 * session + id,
             events_for: None,
@@ -391,7 +301,9 @@ fn memory_points(history: &HistoryStore, host: HostId, from_ms: i64, to_ms: i64)
 }
 
 async fn run_ticks(dir: &Path, now_ms: i64, series: &[SeriesKey], with_history: bool) -> Vec<i64> {
-    let (history, record, scaffold) = fixture(dir, series, now_ms);
+    let history =
+        history_seed::seed_by_retention(dir, series, now_ms, HISTORY_SPAN_MS, &[Tier::S10]);
+    let record = history_seed::host_record();
     let host = Arc::new(Host {
         record,
         hub: LiveHub::default(),
@@ -425,9 +337,6 @@ async fn run_ticks(dir: &Path, now_ms: i64, series: &[SeriesKey], with_history: 
     let (started, reads) = mpsc::unbounded_channel();
     let session = Arc::new(Session {
         server: HostServer::new(host.clone(), history.clone()),
-        host: host.clone(),
-        history: history.clone(),
-        scaffold,
         started,
     });
     let (mut client, server) = connect(session.clone()).await;
