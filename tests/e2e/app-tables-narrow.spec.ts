@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { shot } from "./helpers/shot";
 
 /**
  * The grouped app tables scroll inside their card on a narrow window: no
@@ -11,9 +12,8 @@ const PAGES = [
 ] as const;
 
 for (const p of PAGES) {
-  test(`${p.table} fits a 360 px window`, async ({ page }, info) => {
+  test(`${p.table} fits a 360 px window`, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 900 });
-    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(`/?window=dashboard&route=${p.route}&theme=dark&ticks=0`);
     const table = page.getByRole("table", { name: p.table });
     await expect(table.getByRole("row").nth(1)).toBeVisible();
@@ -33,8 +33,6 @@ for (const p of PAGES) {
       )
       .toEqual({ pageOverflow: 0, cardOverflow: 0 });
     await table.scrollIntoViewIfNeeded();
-    await page.screenshot({
-      path: `test-results/screens/app-table-360-${p.route.split("/").pop()}-${info.project.name}.png`,
-    });
+    await shot(page, `app-table-360-${p.route.split("/").pop()}`);
   });
 }

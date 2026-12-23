@@ -63,12 +63,23 @@ const started = (page: Page) =>
   page.evaluate(() => (window as unknown as { __anims: string[] }).__anims);
 
 /** Every element that enters with a page: its header, its cards, and anything marked entering. */
+const entranceTargets = "main header, main [data-card], [data-entered]";
+
 const sectionOpacities = (page: Page) =>
-  page.evaluate(() =>
-    Array.from(
-      document.querySelectorAll("main header, main [data-card], [data-entered]")
-    ).map((el) => getComputedStyle(el).opacity)
-  );
+  page
+    .locator(entranceTargets)
+    .evaluateAll((elements) =>
+      elements.map((el) => getComputedStyle(el).opacity)
+    );
+
+const settledEntrance = (page: Page) =>
+  page.locator(entranceTargets).evaluateAll((elements) => ({
+    running: document.getAnimations().filter((a) => a.playState === "running")
+      .length,
+    unsettled: elements
+      .map((el) => getComputedStyle(el).opacity)
+      .filter((opacity) => opacity !== "1"),
+  }));
 
 /** Elements on screen that entered with their page (StrictMode calls twice). */
 const entrances = (page: Page) =>
@@ -308,8 +319,12 @@ test("Overview's header and cards enter, then settle with nothing running", asyn
   // The header, This Mac and the eight module cards at least.
   await expect.poll(() => entrances(page)).toBeGreaterThanOrEqual(10);
   await chartsReady(page);
-  await expect.poll(() => running(page), { timeout: 2000 }).toBe(0);
-  for (const opacity of await sectionOpacities(page)) expect(opacity).toBe("1");
+  await expect
+    .poll(() => settledEntrance(page), { timeout: 2000 })
+    .toEqual({
+      running: 0,
+      unsettled: [],
+    });
   expect(await misplaced(page)).toEqual([]);
 });
 
@@ -340,8 +355,12 @@ test("navigating replays the page entrance and slides the sidebar pill", async (
     await pill.evaluate((el) => getComputedStyle(el).transitionDuration)
   ).not.toBe("0s");
   await chartsReady(page);
-  await expect.poll(() => running(page), { timeout: 2000 }).toBe(0);
-  for (const opacity of await sectionOpacities(page)) expect(opacity).toBe("1");
+  await expect
+    .poll(() => settledEntrance(page), { timeout: 2000 })
+    .toEqual({
+      running: 0,
+      unsettled: [],
+    });
   expect(await misplaced(page)).toEqual([]);
 });
 

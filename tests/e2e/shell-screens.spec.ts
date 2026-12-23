@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { chartsReady } from "./helpers/charts-ready";
+import { shot } from "./helpers/shot";
 
 /**
  * Popover, dashboard shell, Overview and the plan 4.17 states on the mock
@@ -18,40 +18,26 @@ function trackConsoleErrors(page: Page): string[] {
   return errors;
 }
 
-const shot = async (
-  page: Page,
-  name: string,
-  project: string,
-  fullPage = false
-) => {
-  await chartsReady(page);
-  return page.screenshot({
-    animations: "disabled",
-    path: `test-results/screens/${name}-${project}.png`,
-    fullPage,
-  });
-};
-
 const popoverViewport = (page: Page) =>
   page.locator("[data-radix-scroll-area-viewport]");
 
 for (const theme of THEMES) {
-  test(`popover (${theme}) default and scrolled`, async ({ page }, info) => {
+  test(`popover (${theme}) default and scrolled`, async ({ page }) => {
     const errors = trackConsoleErrors(page);
     await page.setViewportSize({ width: 360, height: 760 });
     await page.goto(`/?window=popover&theme=${theme}&ticks=0`);
     await expect(page.getByText("Open dashboard")).toBeVisible();
     await expect(page.getByText("Battery", { exact: true })).toBeAttached();
-    await shot(page, `popover-${theme}`, info.project.name);
+    await shot(page, `popover-${theme}`, { waitForCharts: true });
     await popoverViewport(page).evaluate((el) => {
       el.scrollTop = el.scrollHeight;
     });
     await expect(page.getByText("Battery", { exact: true })).toBeInViewport();
-    await shot(page, `popover-${theme}-scrolled`, info.project.name);
+    await shot(page, `popover-${theme}-scrolled`, { waitForCharts: true });
     expect(errors).toEqual([]);
   });
 
-  test(`overview (${theme})`, async ({ page }, info) => {
+  test(`overview (${theme})`, async ({ page }) => {
     const errors = trackConsoleErrors(page);
     await page.setViewportSize({ width: 1280, height: 833 });
     await page.goto(`/?window=dashboard&theme=${theme}&ticks=0`);
@@ -68,7 +54,7 @@ for (const theme of THEMES) {
     await expect(
       page.getByRole("img", { name: /^Battery charge/ })
     ).toBeAttached();
-    await shot(page, `overview-${theme}`, info.project.name);
+    await shot(page, `overview-${theme}`, { waitForCharts: true });
     expect(errors).toEqual([]);
   });
 }
@@ -110,7 +96,7 @@ test("a sidebar tab opens its page scrolled to the top", async ({ page }) => {
 
 test("unknown chip hides Power & Sensors and offers the sensor dump", async ({
   page,
-}, info) => {
+}) => {
   const errors = trackConsoleErrors(page);
   await page.setViewportSize({ width: 1280, height: 1000 });
   await page.goto(
@@ -151,9 +137,12 @@ test("unknown chip hides Power & Sensors and offers the sensor dump", async ({
   await expect.poll(noticeGap).toBe(16);
   await page.getByRole("button", { name: "Share sensor dump" }).click();
   await expect(page.getByTestId("sensor-dump-json")).toContainText("model");
-  await shot(page, "state-unknown-chip-dump", info.project.name);
+  await shot(page, "state-unknown-chip-dump", { waitForCharts: true });
   await page.keyboard.press("Escape");
-  await shot(page, "state-unknown-chip", info.project.name, true);
+  await shot(page, "state-unknown-chip", {
+    fullPage: true,
+    waitForCharts: true,
+  });
 
   await page.setViewportSize({ width: 360, height: 760 });
   await page.goto("/?window=popover&theme=dark&ticks=0&scenario=unknown-chip");
@@ -164,11 +153,11 @@ test("unknown chip hides Power & Sensors and offers the sensor dump", async ({
   await expect(
     page.getByRole("heading", { name: "Power", exact: true })
   ).toHaveCount(0);
-  await shot(page, "state-unknown-chip-popover", info.project.name);
+  await shot(page, "state-unknown-chip-popover", { waitForCharts: true });
   expect(errors).toEqual([]);
 });
 
-test("no battery and no fans", async ({ page }, info) => {
+test("no battery and no fans", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 833 });
   await page.goto("/?window=dashboard&theme=dark&ticks=0&scenario=no-battery");
   await expect(page.getByText("Mac mini (M4 Pro)")).toBeVisible();
@@ -181,33 +170,41 @@ test("no battery and no fans", async ({ page }, info) => {
   await expect(
     page.getByRole("heading", { name: "Battery", exact: true })
   ).toHaveCount(0);
-  await shot(page, "state-no-battery", info.project.name);
+  await shot(page, "state-no-battery", { waitForCharts: true });
 
   await page.goto("/?window=dashboard&theme=dark&ticks=0&scenario=no-fans");
   await expect(page.getByText("Passive cooling")).toBeVisible();
-  await shot(page, "state-no-fans", info.project.name);
+  await shot(page, "state-no-fans", { waitForCharts: true });
 });
 
-test("paused and stale", async ({ page }, info) => {
+test("paused and stale", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 833 });
   await page.goto("/?window=dashboard&theme=dark&ticks=0&scenario=paused");
   await expect(page.getByRole("main").getByText("Paused")).toBeVisible();
-  await shot(page, "state-paused", info.project.name);
+  await shot(page, "state-paused", { waitForCharts: true });
 
-  // Stale: no frame for three intervals.
+  const start = new Date("2026-11-10T12:00:00Z");
+  // The clock can tick between install and pause.
+  await page.clock.install({ time: start.getTime() - 60_000 });
+  await page.clock.pauseAt(start);
+  // The initial frame starts the watchdog. Step past three 1 s intervals.
   await page.goto("/?window=dashboard&theme=dark&ticks=0&scenario=stale");
-  await expect(page.locator("main[data-stale]")).toBeVisible({
-    timeout: 6000,
-  });
+  await expect(
+    page.getByRole("main").getByText("Live", { exact: true })
+  ).toBeVisible();
+  await page.clock.runFor(3100);
+  await expect(page.locator("main[data-stale]")).toBeVisible();
   await expect(page.getByText("Stale · no new data")).toBeVisible();
-  await shot(page, "state-stale", info.project.name);
+  await shot(page, "state-stale", { waitForCharts: true });
 
   await page.setViewportSize({ width: 360, height: 760 });
   await page.goto("/?window=popover&theme=dark&ticks=0&scenario=stale");
-  await expect(page.getByText("Stale", { exact: true })).toBeVisible({
-    timeout: 6000,
-  });
-  await shot(page, "state-stale-popover", info.project.name);
+  await expect(
+    page.getByRole("button", { name: "Open dashboard" })
+  ).toBeVisible();
+  await page.clock.runFor(3100);
+  await expect(page.getByText("Stale", { exact: true })).toBeVisible();
+  await shot(page, "state-stale-popover", { waitForCharts: true });
 });
 
 test("fixed-range Overview headers stay aligned at 300 px through live ticks", async ({
@@ -274,7 +271,6 @@ test("returning from a module restores the Overview position", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1080, height: 580 });
-  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/?window=dashboard&route=/dashboard/overview&ticks=0");
   const main = page.locator("main");
   const network = main.getByRole("link", { name: /^Network/ });
@@ -300,7 +296,6 @@ test("Overview remembers the vertical position across machine changes", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1080, height: 580 });
-  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/?route=/dashboard/overview&scenario=hosts-many&ticks=0");
   const trigger = page.getByRole("combobox", { name: "Selected machine" });
   const main = page.locator("main");

@@ -1,4 +1,5 @@
-import { expect, type Page, type TestInfo, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
+import { reviewScreens, shot } from "./helpers/shot";
 
 const settings = "/?window=dashboard&route=/dashboard/settings/access";
 
@@ -17,7 +18,8 @@ async function enableMonitoring(page: Page) {
   await expect(monitoring).toBeChecked();
 }
 
-async function screenshotBothThemes(page: Page, info: TestInfo, name: string) {
+async function screenshotBothThemes(page: Page, name: string) {
+  if (!reviewScreens) return;
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     await expect
@@ -25,36 +27,42 @@ async function screenshotBothThemes(page: Page, info: TestInfo, name: string) {
         page.evaluate(() => document.documentElement.classList.contains("dark"))
       )
       .toBe(colorScheme === "dark");
-    await page.screenshot({
-      path: info.outputPath(`${name}-${colorScheme}.png`),
-      animations: "disabled",
-    });
+    await shot(page, `${name}-${colorScheme}`);
   }
   await page.emulateMedia({ colorScheme: "light" });
 }
 
-test("pairs and revokes an iPhone", async ({ page }, info) => {
+test("the pairing dialog explains why it cannot start and returns keyboard focus", async ({
+  page,
+}) => {
+  await page.goto(settings);
+  const trigger = page.getByRole("button", { name: "Pair iPhone" });
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Pair iPhone" });
+  await expect(dialog.getByRole("alert")).toContainText(
+    "Remote monitoring is off on this host."
+  );
+  await shot(page, "pairing-monitoring-off");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+});
+
+test("pairs an iPhone after the desktop approves it", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.emulateMedia({ colorScheme: "light" });
   await page.clock.install();
   await page.goto(settings);
-  const monitoringOff = await openPairing(page);
-  await expect(monitoringOff.getByRole("alert")).toContainText(
-    "Remote monitoring is off on this host."
-  );
-  await page.screenshot({
-    path: info.outputPath("pairing-monitoring-off.png"),
-    animations: "disabled",
-  });
-  await page.clock.resume();
-  await monitoringOff.getByRole("button", { name: "Close" }).click();
-
   await enableMonitoring(page);
   const panel = page.getByRole("region", { name: "iPhones" });
   await expect(panel.getByText("Home iPhone")).toBeVisible();
-  const monitoring = page.getByRole("region", { name: "Other Macs" });
-  await monitoring.scrollIntoViewIfNeeded();
-  await screenshotBothThemes(page, info, "remote-monitoring");
+  if (reviewScreens) {
+    await page
+      .getByRole("region", { name: "Other Macs" })
+      .scrollIntoViewIfNeeded();
+    await screenshotBothThemes(page, "remote-monitoring");
+  }
 
   const dialog = await openPairing(page);
   await expect(
@@ -62,7 +70,7 @@ test("pairs and revokes an iPhone", async ({ page }, info) => {
   ).toBeVisible();
   await expect(dialog.getByText("K7M2RX", { exact: true })).toBeVisible();
   await expect(dialog.getByText(/Expires in/)).toBeVisible();
-  await screenshotBothThemes(page, info, "pairing-qr");
+  await screenshotBothThemes(page, "pairing-qr");
 
   await page.clock.runFor(4000);
   await expect(
@@ -73,7 +81,7 @@ test("pairs and revokes an iPhone", async ({ page }, info) => {
     dialog.getByText("Scan in StatGlass on your iPhone.")
   ).toBeHidden();
   await expect(dialog.getByText("K7M2RX", { exact: true })).toBeVisible();
-  await screenshotBothThemes(page, info, "pairing-pending");
+  await screenshotBothThemes(page, "pairing-pending");
 
   await page.clock.resume();
   await dialog.getByRole("button", { name: "Approve" }).click();
@@ -81,23 +89,30 @@ test("pairs and revokes an iPhone", async ({ page }, info) => {
   await expect(
     dialog.getByText("Scan in StatGlass on your iPhone.")
   ).toBeHidden();
-  await screenshotBothThemes(page, info, "pairing-approved");
+  await screenshotBothThemes(page, "pairing-approved");
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(panel.getByText("Travel iPhone")).toBeVisible();
-  await panel.getByRole("button", { name: "Revoke Travel iPhone" }).click();
+});
+
+test("revokes a paired iPhone only after confirmation", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto(settings);
+  const panel = page.getByRole("region", { name: "iPhones" });
+  const revoke = panel.getByRole("button", { name: "Revoke Home iPhone" });
+  await revoke.click();
   const confirmation = page.getByRole("alertdialog", {
-    name: "Revoke Travel iPhone?",
+    name: "Revoke Home iPhone?",
   });
-  await confirmation.getByRole("button", { name: "Cancel" }).click();
-  await expect(panel.getByText("Travel iPhone")).toBeVisible();
-  await panel.getByRole("button", { name: "Revoke Travel iPhone" }).click();
-  await screenshotBothThemes(page, info, "revoke-confirm");
+  await expect(
+    confirmation.getByRole("button", { name: "Cancel" })
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(confirmation).toBeHidden();
+  await expect(panel.getByText("Home iPhone")).toBeVisible();
+  await revoke.click();
+  await screenshotBothThemes(page, "revoke-confirm");
   await confirmation.getByRole("button", { name: "Revoke access" }).click();
-  await expect(panel.getByText("Travel iPhone")).toBeHidden();
-  await panel.getByRole("button", { name: "Revoke Home iPhone" }).click();
-  await page
-    .getByRole("alertdialog")
-    .getByRole("button", { name: "Revoke access" })
-    .click();
+  await expect(panel.getByText("Home iPhone")).toBeHidden();
   await expect(panel.getByText("No paired devices.")).toBeVisible();
 });

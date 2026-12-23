@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { mockGiphyMedia } from "./helpers/mock-giphy";
@@ -44,14 +44,20 @@ test.describe.configure({ mode: "serial" });
 
 let dist = "";
 
-test.beforeAll(({ browserName }) => {
-  dist = path.join(ROOT, "test-results", `csp-dist-${browserName}`);
-  rmSync(dist, { recursive: true, force: true });
+test.beforeAll(() => {
+  const results = path.join(ROOT, "test-results");
+  mkdirSync(results, { recursive: true });
+  // Repeat workers for the same browser can build while another serves files.
+  dist = mkdtempSync(path.join(results, "csp-dist-"));
   execFileSync(
     path.join(ROOT, "node_modules/.bin/vite"),
     ["build", "--outDir", dist, "--emptyOutDir", "--logLevel", "error"],
     { cwd: ROOT, stdio: "pipe", env: { ...process.env, VITE_TRANSPORT: "" } }
   );
+});
+
+test.afterAll(() => {
+  if (dist) rmSync(dist, { recursive: true, force: true });
 });
 
 /** Serve the bundle at ORIGIN; record every CSP violation the page sees. */

@@ -119,6 +119,15 @@ for (const theme of ["dark", "light"] as const) {
     await expect(
       page.getByRole("button", { name: "Last 90 days" })
     ).toBeVisible();
+    await page
+      .locator('[aria-label="Choose time range"]')
+      .evaluate((picker) =>
+        Promise.allSettled(
+          picker
+            .getAnimations({ subtree: true })
+            .map((animation) => animation.finished)
+        )
+      );
     const picker = await new AxeBuilder({ page })
       .include('[aria-label="Choose time range"]')
       .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
@@ -211,7 +220,6 @@ test("CPU figures fill their slots without moving the chart or range totals", as
   page,
 }) => {
   await page.setViewportSize({ width: 870, height: 800 });
-  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/?route=/dashboard/cpu&ticks=0&latency=800");
   const card = page.getByRole("region", { name: "CPU total" });
   const geometry = () =>

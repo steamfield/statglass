@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { reviewScreens, shot } from "./helpers/shot";
 import { chooseTimelinePreset } from "./helpers/timeline";
 
 /**
@@ -8,6 +9,7 @@ import { chooseTimelinePreset } from "./helpers/timeline";
  * not compared against a baseline.
  */
 const THEMES = ["light", "dark"] as const;
+const NOW = new Date(2026, 9, 4, 22, 40);
 
 function trackConsoleErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -20,10 +22,9 @@ function trackConsoleErrors(page: Page): string[] {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-/** Local `h:m` on the day `n` days before today (the browser shares this zone). */
+/** Local `h:m` on the day `n` days before the fixture date. */
 function daysAgo(n: number, h: number, m = 0): Date {
-  const t = new Date();
-  return new Date(t.getFullYear(), t.getMonth(), t.getDate() - n, h, m);
+  return new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate() - n, h, m);
 }
 
 const dateStamp = (d: Date) =>
@@ -31,15 +32,17 @@ const dateStamp = (d: Date) =>
 const header = (page: Page) =>
   page.getByRole("heading", { name: "Timeline", exact: true }).locator("..");
 
-const shot = (name: string, theme: string, project: string) =>
-  `test-results/screens/${name}-${theme}-${project}.png`;
-
-async function open(page: Page, theme: string) {
+async function openTimeline(page: Page, theme: string) {
+  await page.clock.setFixedTime(NOW);
   await page.setViewportSize({ width: 1280, height: 860 });
   await page.goto(
     `/?window=dashboard&route=/dashboard/timeline&theme=${theme}&ticks=0`
   );
   await expect(page.getByRole("heading", { name: "Timeline" })).toBeVisible();
+}
+
+async function open(page: Page, theme: string) {
+  await openTimeline(page, theme);
   await chooseTimelinePreset(page, "Last 1 day");
   const card = page.getByRole("region", { name: "Last 30 days, by hour" });
   await expect(card.getByRole("gridcell")).toHaveCount(720);
@@ -66,7 +69,7 @@ for (const theme of THEMES) {
   test.describe(`timeline heatmap (${theme})`, () => {
     test("draws 30 days by hour and switches to temperature", async ({
       page,
-    }, info) => {
+    }) => {
       const errors = trackConsoleErrors(page);
       const card = await open(page, theme);
       await expect(card.getByRole("heading")).toHaveText(
@@ -80,13 +83,8 @@ for (const theme of THEMES) {
       await expect(card.getByText("80%+")).toBeVisible();
       await expect.poll(() => paintedPixels(page)).toBeGreaterThan(10_000);
       await card.scrollIntoViewIfNeeded();
-      await page.screenshot({
-        path: shot("timeline-heatmap", theme, info.project.name),
-        fullPage: true,
-      });
-      await card.screenshot({
-        path: shot("timeline-heatmap-card", theme, info.project.name),
-      });
+      await shot(page, `timeline-heatmap-${theme}`, { fullPage: true });
+      await shot(card, `timeline-heatmap-card-${theme}`);
 
       await card.getByRole("radio", { name: "Temperature" }).click();
       await expect(
@@ -95,15 +93,14 @@ for (const theme of THEMES) {
           .first()
       ).toBeAttached();
       await expect(card.getByText("90 °C+")).toBeVisible();
-      await card.screenshot({
-        path: shot("timeline-heatmap-temp", theme, info.project.name),
-      });
+      await shot(card, `timeline-heatmap-temp-${theme}`);
       expect(errors).toEqual([]);
     });
+    if (theme === "light" && !reviewScreens) return;
 
     test("a cell opens its hour; an old one opens 6 hours; Live returns", async ({
       page,
-    }, info) => {
+    }) => {
       const errors = trackConsoleErrors(page);
       const card = await open(page, theme);
       // Yesterday 14:00: within the minutes, so the hour itself.
@@ -138,10 +135,7 @@ for (const theme of THEMES) {
       await expect(range.getByRole("radio")).toHaveCount(2);
       await expect(range.getByRole("radio", { checked: true })).toHaveCount(0);
       await expect(range.locator("[data-state=on]")).toHaveCount(0);
-      await page.screenshot({
-        path: shot("timeline-6h", theme, info.project.name),
-        animations: "disabled",
-      });
+      await shot(page, `timeline-6h-${theme}`);
 
       await page.getByRole("button", { name: "Live" }).click();
       await expect(header(page)).toContainText("Live ·");
@@ -152,14 +146,27 @@ for (const theme of THEMES) {
       page,
     }) => {
       const errors = trackConsoleErrors(page);
-      const card = await open(page, theme);
-      // 7 days ago at 00:00 is past the minutes, so 6 hours: 28 steps to now.
-      await card.locator('[data-cell="22-0"]').click();
+      await openTimeline(page, theme);
+      // The first six-hour step stays recorded. The second crosses into Live.
+      const picker = page.getByRole("button", { name: /^Time range:/ });
+      await picker.click();
+      await page
+        .getByRole("radio", { name: "Date range", exact: true })
+        .click();
+      const from = dateStamp(daysAgo(0, 9, 40));
+      const to = dateStamp(daysAgo(0, 15, 40));
+      await page.getByRole("textbox", { name: "From", exact: true }).fill(from);
+      await page.getByRole("textbox", { name: "To", exact: true }).fill(to);
+      await page.getByRole("button", { name: "Apply", exact: true }).click();
+      await expect(picker).toBeFocused();
       await expect(header(page)).toContainText("Recorded ·");
+      await expect(header(page)).toContainText(`${from} to ${to}`);
       const next = page.getByRole("button", { name: "Next range" });
-      for (let i = 0; i < 40 && (await next.isVisible()); i++) {
-        await next.click();
-      }
+      await next.click();
+      await expect(header(page)).toContainText(
+        `${to} to ${dateStamp(daysAgo(0, 21, 40))}`
+      );
+      await next.click();
       await expect(next).toBeHidden();
       await expect(header(page)).toContainText("Live ·");
       await expect(
@@ -170,13 +177,12 @@ for (const theme of THEMES) {
 
     test("Export CSV saves the visible range and says where", async ({
       page,
-    }, info) => {
+    }) => {
       const errors = trackConsoleErrors(page);
       await open(page, theme);
       const button = page.getByRole("button", { name: "Export CSV" });
       await expect(button).toBeVisible();
-      await page.screenshot({
-        path: shot("timeline-header", theme, info.project.name),
+      await shot(page, `timeline-header-${theme}`, {
         clip: { x: 0, y: 0, width: 1280, height: 120 },
       });
       await button.click();

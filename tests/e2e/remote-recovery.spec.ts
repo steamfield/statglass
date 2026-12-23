@@ -1,14 +1,14 @@
 import { expect, test } from "@playwright/test";
 import { abortGiphyMedia, mockGiphyMedia } from "./helpers/mock-giphy";
+import { shot } from "./helpers/shot";
 
 for (const theme of ["light", "dark"]) {
   test(`a never-connected host keeps navigation and recovery actions (${theme})`, async ({
     page,
-  }, info) => {
+  }) => {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await mockGiphyMedia(page);
-    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 1280, height: 833 });
     await page.goto(
       `/?route=/dashboard/hosts&scenario=host-unreachable&theme=${theme}&ticks=0`
@@ -30,9 +30,7 @@ for (const theme of ["light", "dark"]) {
     await expect(
       page.getByText("Sampling every 0s", { exact: true })
     ).toHaveCount(0);
-    await page.screenshot({
-      path: `test-results/screens/remote-unreachable-${theme}-${info.project.name}.png`,
-    });
+    await shot(page, `remote-unreachable-${theme}`);
     await page.getByText("Technical details", { exact: true }).click();
     await expect(page.getByText(/SSH command failed \(127\)/)).toBeVisible();
     await page
@@ -51,9 +49,7 @@ for (const theme of ["light", "dark"]) {
     await expect(
       page.getByText("This view hit a snag", { exact: true })
     ).toHaveCount(0);
-    await page.screenshot({
-      path: `test-results/screens/remote-empty-cpu-${theme}-${info.project.name}.png`,
-    });
+    await shot(page, `remote-empty-cpu-${theme}`);
     await page.getByRole("link", { name: "Open Hosts", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "Hosts", exact: true })
@@ -68,11 +64,10 @@ for (const theme of ["light", "dark"]) {
 
   test(`an offline host with mirrored history shows banner below header and keeps history usable (${theme})`, async ({
     page,
-  }, info) => {
+  }) => {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await mockGiphyMedia(page);
-    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 1280, height: 833 });
     await page.goto(
       `/?route=/dashboard/hosts&scenario=host-offline-history&theme=${theme}&ticks=0`
@@ -101,9 +96,7 @@ for (const theme of ["light", "dark"]) {
       page.getByText("m4-mini.local", { exact: true })
     ).toBeVisible();
     await expect(page.getByText("m4-mini-ts", { exact: true })).toBeVisible();
-    await page.screenshot({
-      path: `test-results/screens/remote-offline-history-memory-${theme}-${info.project.name}.png`,
-    });
+    await shot(page, `remote-offline-history-memory-${theme}`);
     await page
       .getByRole("button", { name: "Jump to saved history", exact: true })
       .click();
@@ -127,11 +120,10 @@ for (const theme of ["light", "dark"]) {
 
 test("falls back cleanly to a semantic icon when Giphy media is unreachable offline", async ({
   page,
-}, info) => {
+}) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await abortGiphyMedia(page);
-  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 1280, height: 833 });
   await page.goto(
     "/?route=/dashboard/hosts&scenario=host-offline-history&theme=dark&ticks=0"
@@ -149,8 +141,6 @@ test("falls back cleanly to a semantic icon when Giphy media is unreachable offl
     page.getByRole("heading", { name: "Can’t connect to M4 Mini" })
   ).toBeVisible();
   await expect(page.getByTestId("error-media-fallback")).toBeVisible();
-  await page.screenshot({
-    path: `test-results/screens/remote-offline-history-fallback-dark-${info.project.name}.png`,
-  });
+  await shot(page, "remote-offline-history-fallback-dark");
   expect(errors).toEqual([]);
 });

@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { shot } from "./helpers/shot";
 
 // The mock scan finishes 8 s after it starts (MOCK_SCAN_MS); the page's clock
 // runs past it with the 1 Hz stream still ticking, so the page never goes stale.
@@ -79,19 +80,15 @@ test("the treemap fills in while scanning, then opens folders two levels deep", 
 });
 
 for (const theme of ["dark", "light"]) {
-  test(`the finished report passes axe (${theme})`, async ({ page }, info) => {
+  test(`the finished report passes axe (${theme})`, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 1000 });
-    await page.emulateMedia({ reducedMotion: "reduce" });
     await scanBoot(page, theme);
     await finish(page);
     await tile(page, "Applications").click(header);
     await expect(
       page.getByRole("heading", { name: "In Applications", exact: true })
     ).toBeVisible();
-    await page.screenshot({
-      path: `test-results/screens/disk-space-${theme}-${info.project.name}.png`,
-      fullPage: true,
-    });
+    await shot(page, `disk-space-${theme}`, { fullPage: true });
     const result = await new AxeBuilder({ page }).include("main").analyze();
     expect(result.violations).toEqual([]);
   });
@@ -117,7 +114,6 @@ test("a long folder name keeps its size visible in the narrow landing", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 760, height: 900 });
-  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(space);
   const list = page.getByRole("list", { name: "Largest folders" });
   const size = list.getByText("38.2 GB", { exact: true });
@@ -174,7 +170,7 @@ test("keyboard navigation returns to the sorted largest file at its scroll posit
 
 test("developer files keep the volume and active sort across a second scan", async ({
   page,
-}, info) => {
+}) => {
   await page.setViewportSize({ width: 1100, height: 1300 });
   await scanBoot(page);
   await finish(page);
@@ -199,10 +195,7 @@ test("developer files keep the volume and active sort across a second scan", asy
   ).toHaveAttribute("aria-sort", "descending");
   await table.getByRole("button", { name: /statglass/ }).click();
   await expect(table.getByText("18.6 GB → 18.6 GB")).toBeVisible();
-  await page.screenshot({
-    path: `test-results/screens/developer-files-${info.project.name}.png`,
-    fullPage: true,
-  });
+  await shot(page, "developer-files", { fullPage: true });
   await page.setViewportSize({ width: 760, height: 900 });
   await expect(
     table.getByRole("columnheader", { name: "Builds" })

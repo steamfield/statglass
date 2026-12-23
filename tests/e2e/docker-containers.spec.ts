@@ -1,5 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { chartsReady } from "./helpers/charts-ready";
+import { reviewScreens, shot } from "./helpers/shot";
 
 const overview = "/?route=/dashboard/containers&scenario=docker-32&ticks=0";
 const activity = "/?route=/dashboard/containers&scenario=docker-11&ticks=0";
@@ -47,18 +49,18 @@ test("search leaves total usage intact and Back restores the table filter", asyn
   ).toHaveValue("worker");
 });
 
-// Two browsers × two themes × two viewports × six populations = 48 CPU captures,
-// plus eight matching RAM captures for the representative 11-container case.
-for (const theme of ["dark", "light"] as const) {
+// One theme covers the layout checks. Review captures include both themes.
+for (const theme of reviewScreens ? ["dark", "light"] : ["dark"]) {
   for (const size of [
     { width: 1280, height: 900 },
     { width: 800, height: 600 },
   ]) {
-    for (const count of [0, 1, 11, 32, 128, 200]) {
-      test(`population screenshot ${count}, ${theme}, ${size.width}x${size.height}`, async ({
+    for (const count of reviewScreens
+      ? [0, 1, 11, 32, 128, 200]
+      : [0, 11, 200]) {
+      test(`${count} containers fit the Activity view at ${size.width}x${size.height} (${theme})`, async ({
         page,
-      }, info) => {
-        await page.emulateMedia({ reducedMotion: "reduce" });
+      }) => {
         await page.setViewportSize(size);
         await page.goto(
           `/?route=/dashboard/containers&scenario=docker-${count}&ticks=0&theme=${theme}`
@@ -79,11 +81,11 @@ for (const theme of ["dark", "light"] as const) {
           await expect(
             page.getByText("No containers match this view.")
           ).toBeVisible();
-        if (count > 100)
+        if (theme === "dark" && count === 200)
           expect(
             await page.locator("[data-container-id]").count()
           ).toBeLessThan(100);
-        if (size.height === 900 && count >= 11) {
+        if (theme === "dark" && size.height === 900 && count === 11) {
           const fifth = await page
             .locator("[data-container-id]")
             .nth(4)
@@ -93,10 +95,10 @@ for (const theme of ["dark", "light"] as const) {
             (fifth?.y ?? Infinity) + (fifth?.height ?? 0)
           ).toBeLessThanOrEqual(size.height);
         }
-        await page.screenshot({
-          path: `test-results/screens/containers-${count}-${theme}-${size.width}x${size.height}-${info.project.name}.png`,
-          animations: "disabled",
-        });
+        await shot(
+          page,
+          `containers-${count}-${theme}-${size.width}x${size.height}`
+        );
         if (count === 11) {
           await page
             .getByRole("radio", { name: "Memory", exact: true })
@@ -107,18 +109,20 @@ for (const theme of ["dark", "light"] as const) {
           await expect(
             page.getByText("Loading recorded measurements…")
           ).toHaveCount(0);
-          await page.screenshot({
-            path: `test-results/screens/containers-memory-${theme}-${size.width}x${size.height}-${info.project.name}.png`,
-            animations: "disabled",
-          });
+          await shot(
+            page,
+            `containers-memory-${theme}-${size.width}x${size.height}`
+          );
         }
       });
     }
   }
+}
+
+for (const theme of ["dark", "light"] as const) {
   test(`360px Activity keeps page width and text, ${theme}`, async ({
     page,
-  }, info) => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
+  }) => {
     await page.setViewportSize({ width: 360, height: 760 });
     await page.goto(`${activity}&theme=${theme}`);
     await expect(
@@ -148,11 +152,7 @@ for (const theme of ["dark", "light"] as const) {
         () => document.documentElement.scrollWidth <= window.innerWidth
       )
     ).toBe(true);
-    await page.screenshot({
-      path: `test-results/screens/containers-360-${theme}-${info.project.name}.png`,
-      animations: "disabled",
-      fullPage: true,
-    });
+    await shot(page, `containers-360-${theme}`, { fullPage: true });
     await page
       .getByRole("table", { name: "Containers now" })
       .scrollIntoViewIfNeeded();
@@ -161,16 +161,10 @@ for (const theme of ["dark", "light"] as const) {
       .boundingBox();
     // Allow one pixel for collapsed table borders around the 44px content row.
     expect(firstRow?.height).toBeLessThanOrEqual(45);
-    await page.screenshot({
-      path: `test-results/screens/containers-360-table-${theme}-${info.project.name}.png`,
-      animations: "disabled",
-    });
+    await shot(page, `containers-360-table-${theme}`);
   });
-  test(`Activity and detail accessibility, ${theme}`, async ({
-    page,
-  }, info) => {
+  test(`Activity and detail accessibility, ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
-    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(`${activity}&theme=${theme}`);
     await expect(
       page.getByRole("img", { name: /^CPU by container/ })
@@ -182,10 +176,7 @@ for (const theme of ["dark", "light"] as const) {
     await expect(
       page.getByRole("heading", { name: "worker", exact: true })
     ).toBeVisible();
-    await page.screenshot({
-      path: `test-results/screens/container-detail-${theme}-${info.project.name}.png`,
-      fullPage: true,
-    });
+    await shot(page, `container-detail-${theme}`, { fullPage: true });
   });
 }
 
@@ -281,7 +272,7 @@ test("local Docker surfaces stay scoped when switching to another Mac", async ({
 
 test("retained investigation remains available after disabling and on a fresh disabled startup", async ({
   page,
-}, info) => {
+}) => {
   await page.goto(overview);
   await page.getByRole("button", { name: "Monitoring…", exact: true }).click();
   await page
@@ -314,10 +305,7 @@ test("retained investigation remains available after disabling and on a fresh di
   await expect(
     page.getByRole("button", { name: "Enable monitoring" })
   ).toBeVisible();
-  await page.screenshot({
-    path: `test-results/screens/docker-retained-disabled-${info.project.name}.png`,
-    animations: "disabled",
-  });
+  await shot(page, "docker-retained-disabled");
   await page.getByRole("link", { name: "Previous worker" }).click();
   await expect(page.getByText(/Retained engine · not selected/)).toBeVisible();
   await expect(page.getByText(/Last observed · CPU/)).toBeVisible();
@@ -455,7 +443,7 @@ test("chart chooser limits six lines without changing recording settings", async
 
 test("historical mode includes a removed spike and opens its retained detail", async ({
   page,
-}, info) => {
+}) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const end = 1_791_900_000_000;
   const from = end - 900_000;
@@ -490,10 +478,7 @@ test("historical mode includes a removed spike and opens its retained detail", a
   expect(new URL(href, "http://localhost").searchParams.get("end")).toBe(
     String(spikeTime + 10_000 + 300_000)
   );
-  await page.screenshot({
-    path: `test-results/screens/containers-historical-removed-${info.project.name}.png`,
-    animations: "disabled",
-  });
+  await shot(page, "containers-historical-removed");
   await removedLink.click();
   await expect(
     page.getByRole("heading", { name: "retired-worker", exact: true })
@@ -509,6 +494,8 @@ test("chart keyboard table alternative preserves real gaps and partial readings"
   await page.goto(activity);
   const chart = page.getByRole("img", { name: /^CPU by container/ });
   const brush = page.getByRole("slider", { name: "Select a time range" });
+  await expect(brush).toBeVisible();
+  await chartsReady(page);
   await brush.focus();
   await brush.press("ArrowLeft");
   await expect(page.getByRole("tooltip").first()).toBeVisible();
@@ -551,7 +538,7 @@ for (const [scenario, notice, detailText] of [
     "Lost connection to Docker events",
   ],
 ] as const) {
-  test(`one history notice explains ${scenario}`, async ({ page }, info) => {
+  test(`one history notice explains ${scenario}`, async ({ page }) => {
     await page.goto(
       `/?route=/dashboard/containers&scenario=docker-11,${scenario}&ticks=0`
     );
@@ -560,17 +547,13 @@ for (const [scenario, notice, detailText] of [
     await expect(
       page.getByRole("dialog", { name: "History details" })
     ).toContainText(detailText);
-    await page.screenshot({
-      path: `test-results/screens/containers-${scenario}-${info.project.name}.png`,
-      animations: "disabled",
-    });
+    await shot(page, `containers-${scenario}`);
   });
 }
 
 test("row actions show in-flight states, keep rows fixed and show a failed Start", async ({
   page,
-}, info) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
+}) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(activity);
   await expect(
@@ -588,10 +571,7 @@ test("row actions show in-flight states, keep rows fixed and show a failed Start
     .getByRole("button", { name: "Stop", exact: true })
     .click();
   await expect(api.getByText("Stopping…", { exact: true })).toBeVisible();
-  await page.screenshot({
-    path: `test-results/screens/containers-stop-inflight-${info.project.name}.png`,
-    animations: "disabled",
-  });
+  await shot(page, "containers-stop-inflight");
   await api.hover();
   await page.clock.runFor(750);
   await expect(
@@ -600,10 +580,7 @@ test("row actions show in-flight states, keep rows fixed and show a failed Start
   expect((await api.boundingBox())?.y).toBe(before?.y);
   await api.getByRole("button", { name: "Start api", exact: true }).click();
   await expect(api.getByText("Starting…", { exact: true })).toBeVisible();
-  await page.screenshot({
-    path: `test-results/screens/containers-start-inflight-${info.project.name}.png`,
-    animations: "disabled",
-  });
+  await shot(page, "containers-start-inflight");
   await page.clock.runFor(750);
   await expect(
     api.getByRole("button", { name: "Stop api", exact: true })
@@ -625,10 +602,7 @@ test("row actions show in-flight states, keep rows fixed and show a failed Start
   await expect(
     worker.getByText("Port 8080 is already in use", { exact: true })
   ).toBeVisible();
-  await page.screenshot({
-    path: `test-results/screens/containers-start-failed-${info.project.name}.png`,
-    animations: "disabled",
-  });
+  await shot(page, "containers-start-failed");
   await page.clock.runFor(10_000);
   await expect(
     worker.getByText("Port 8080 is already in use", { exact: true })
@@ -637,7 +611,7 @@ test("row actions show in-flight states, keep rows fixed and show a failed Start
 
 test("Monitoring follows automatic inventory and has only display preferences", async ({
   page,
-}, info) => {
+}) => {
   await page.goto(activity);
   await page.getByRole("button", { name: "Monitoring…", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Monitoring", exact: true });
@@ -663,10 +637,7 @@ test("Monitoring follows automatic inventory and has only display preferences", 
   await expect(
     dialog.getByRole("button", { name: /^(Apply|Cancel)$/ })
   ).toHaveCount(0);
-  await page.screenshot({
-    path: `test-results/screens/containers-automatic-monitoring-${info.project.name}.png`,
-    animations: "disabled",
-  });
+  await shot(page, "containers-automatic-monitoring");
   await dialog.getByRole("button", { name: "Done", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(
@@ -690,10 +661,7 @@ test("Monitoring follows automatic inventory and has only display preferences", 
   await expect(
     dialog.getByRole("heading", { name: "Automatic collection", exact: true })
   ).toBeVisible();
-  await page.screenshot({
-    path: `test-results/screens/containers-automatic-monitoring-dark-${info.project.name}.png`,
-    animations: "disabled",
-  });
+  await shot(page, "containers-automatic-monitoring-dark");
 });
 
 test("shared row context menu uses the current running or exited container", async ({
@@ -794,7 +762,7 @@ test("a chart brush scopes the historical table and Live clears it", async ({
 
 test("failed Stop keeps the container running and explains the outcome", async ({
   page,
-}, info) => {
+}) => {
   await page.goto(
     "/?route=/dashboard/containers&scenario=docker-11,docker-stop-failed&ticks=0"
   );
@@ -815,16 +783,12 @@ test("failed Stop keeps the container running and explains the outcome", async (
   await expect(
     api.getByRole("button", { name: "Stop api", exact: true })
   ).toBeVisible();
-  await page.screenshot({
-    path: `test-results/screens/containers-stop-failed-${info.project.name}.png`,
-    animations: "disabled",
-  });
+  await shot(page, "containers-stop-failed");
 });
 
 test("an expensive newcomer is visible in the table before automatic chart promotion", async ({
   page,
-}, info) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
+}) => {
   await page.clock.install({ time: new Date("2026-10-13T18:00:00Z") });
   await page.clock.pauseAt(new Date("2026-10-13T18:00:01Z"));
   await page.goto(
@@ -849,10 +813,7 @@ test("an expensive newcomer is visible in the table before automatic chart promo
   // TanStack Query publishes the new selected series on a queued notification.
   await page.clock.runFor(100);
   await expect(chart).toHaveAttribute("aria-label", /tempo/);
-  await page.screenshot({
-    path: `test-results/screens/containers-new-top-consumer-${info.project.name}.png`,
-    animations: "disabled",
-  });
+  await shot(page, "containers-new-top-consumer");
 });
 
 test("need attention reveals a filtered container in a collapsed project", async ({
@@ -882,7 +843,6 @@ for (const via of ["table", "tooltip", "keyboard"] as const) {
   test(`container detail Back restores comparison and scroll via ${via}`, async ({
     page,
   }) => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 1280, height: 700 });
     const route =
       "/dashboard/containers?project=&q=service&chart=container-4,container-9&metric=memory&range=1h&end=1791900000000";
@@ -921,6 +881,10 @@ for (const via of ["table", "tooltip", "keyboard"] as const) {
     await scroller.evaluate((element) => {
       element.scrollTop = 150;
     });
+    const tooltipLink = page
+      .getByRole("tooltip")
+      .getByRole("link", { name: "service-4", exact: true });
+    if (via === "keyboard") await tooltipLink.focus();
     const saved = await page.evaluate(() => ({
       main: document.querySelector("main")?.scrollTop ?? 0,
       table:
@@ -936,15 +900,9 @@ for (const via of ["table", "tooltip", "keyboard"] as const) {
         .first()
         .dispatchEvent("click", { button: 0 });
     } else if (via === "tooltip") {
-      await page
-        .getByRole("tooltip")
-        .getByRole("link", { name: "service-4", exact: true })
-        .dispatchEvent("click", { button: 0 });
+      await tooltipLink.dispatchEvent("click", { button: 0 });
     } else {
-      await page
-        .getByRole("tooltip")
-        .getByRole("link", { name: "service-4", exact: true })
-        .press("Enter");
+      await page.keyboard.press("Enter");
     }
     await expect(
       page.getByRole("button", { name: "← Containers", exact: true })
@@ -979,7 +937,7 @@ for (const via of ["table", "tooltip", "keyboard"] as const) {
 for (const metric of ["cpu", "memory"] as const) {
   test(`container ${metric} selection keeps the plot, supports hover and shares all clear gestures`, async ({
     page,
-  }, info) => {
+  }) => {
     const end = 1791900000000;
     await page.goto(
       `/?route=${encodeURIComponent(`/dashboard/containers?metric=${metric}&chart=container-0&end=${end}`)}&scenario=docker-11&ticks=0`
@@ -1019,10 +977,7 @@ for (const metric of ["cpu", "memory"] as const) {
     const text = await tip.textContent();
     await page.mouse.move(box.x + box.width * 0.9, box.y + box.height * 0.5);
     await expect(tip).not.toHaveText(text ?? "");
-    await page.screenshot({
-      path: `test-results/screens/containers-${metric}-selected-hover-${info.project.name}.png`,
-      animations: "disabled",
-    });
+    await shot(page, `containers-${metric}-selected-hover`);
     await page.mouse.click(box.x + box.width * 0.9, box.y + box.height * 0.5);
     await expect(page.getByTestId("brush-band")).toHaveCount(0);
     await drag();
@@ -1043,7 +998,7 @@ for (const metric of ["cpu", "memory"] as const) {
 for (const metric of ["cpu", "memory"] as const) {
   test(`container ${metric} statistics tooltip fits a narrow window`, async ({
     page,
-  }, info) => {
+  }) => {
     await page.setViewportSize({ width: 360, height: 900 });
     await page.goto(
       `/?route=${encodeURIComponent(`/dashboard/containers?metric=${metric}&chart=container-0&end=1791900000000`)}&scenario=docker-11&ticks=0`
@@ -1058,9 +1013,6 @@ for (const metric of ["cpu", "memory"] as const) {
         (element) => element.scrollWidth <= element.clientWidth + 1
       )
     ).toBe(true);
-    await page.screenshot({
-      path: `test-results/screens/containers-${metric}-statistics-narrow-${info.project.name}.png`,
-      animations: "disabled",
-    });
+    await shot(page, `containers-${metric}-statistics-narrow`);
   });
 }
