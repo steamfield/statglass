@@ -3,13 +3,15 @@
 
 A test file no runner collects looks exactly like one that passes, so the patterns
 below name every runner. Each pattern must still appear in the config that collects
-it, which keeps this table and the real configs from drifting apart. Cargo finds its
-own test targets, so Rust files are checked for their name and `#[ignore]` reasons only.
+it, and a runner that can list its files must list exactly the ones the patterns match,
+which keeps this table and the real configs from drifting apart. Cargo finds its own
+test targets, so Rust files are checked for their name and `#[ignore]` reasons only.
 """
 from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+import os
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
@@ -23,7 +25,26 @@ IGNORE = re.compile(
     r'^[ \t]*#\[(?:cfg_attr\(.*,\s*)?ignore(?:\s*=\s*"(?P<reason>(?:[^"\\]|\\.)*)")?\s*\)?\]', re.MULTILINE
 )
 MAKE_TARGET = re.compile(r"\bmake ([a-z][a-z0-9-]*)")
+LISTED_FILE = re.compile(r"[^\s\"]+\.(?:test|spec)\.[cm]?[jt]sx?")
 VENDOR = "vendor/"
+
+
+@dataclass(frozen=True)
+class Listing:
+    """A command that prints the test files a runner collects."""
+    command: tuple[str, ...]
+    # The folder the command runs in, and the one its relative paths start from.
+    cwd: str = "."
+    base: str = "."
+    env: tuple[tuple[str, str], ...] = ()
+
+
+def playwright_listing(performance: str) -> Listing:
+    return Listing(
+        ("bunx", "playwright", "test", "--list"),
+        base="tests/e2e",
+        env=(("PLAYWRIGHT_PERFORMANCE", performance), ("PLAYWRIGHT_REUSE_SERVER", "0")),
+    )
 
 
 @dataclass(frozen=True)
@@ -33,6 +54,8 @@ class Runner:
     # (text the config must contain, glob it collects from the repository root)
     patterns: tuple[tuple[str, str], ...]
     excludes: tuple[str, ...] = ()
+    # A file counts as collected when any of these lists it.
+    listings: tuple[Listing, ...] = ()
 
 
 def unittest_dir(folder: str) -> Runner:
@@ -53,8 +76,14 @@ RUNNERS = (
             )
         ),
         excludes=("tests/e2e/**",),
+        listings=(Listing(("bunx", "vitest", "list", "--filesOnly")),),
     ),
-    Runner("playwright", "playwright.config.ts", (('testDir: "./tests/e2e"', "tests/e2e/**/*.spec.ts"),)),
+    Runner(
+        "playwright",
+        "playwright.config.ts",
+        (('testDir: "./tests/e2e"', "tests/e2e/**/*.spec.ts"),),
+        listings=(playwright_listing("0"), playwright_listing("1")),
+    ),
     Runner(
         "docs-site vitest",
         "docs-site/vitest.config.ts",
@@ -67,6 +96,7 @@ RUNNERS = (
         "jest",
         "apps/mobile/jest.config.cjs",
         (('"<rootDir>/test/**/*.test.{ts,tsx}"', "apps/mobile/test/**/*.test.{ts,tsx}"),),
+        listings=(Listing(("node", "../../node_modules/.bin/jest", "--listTests"), cwd="apps/mobile"),),
     ),
     Runner(
         "node --test",
@@ -137,6 +167,35 @@ def collection_errors(paths: list[str], runners: tuple[Runner, ...]) -> list[str
             errors.append(f"{path}: no runner collects this test file; move it under one that does (tests/README.md)")
         elif len(names) > 1:
             errors.append(f"{path}: collected by {' and '.join(names)}; one runner owns a test file")
+    return errors
+
+
+def listed_files(root: Path, listing: Listing) -> set[str]:
+    output = subprocess.run(
+        listing.command,
+        cwd=root / listing.cwd,
+        env={**os.environ, **dict(listing.env)},
+        check=True,
+        stdout=subprocess.PIPE,
+        text=True,
+    ).stdout
+    # Joining an absolute path replaces the base, so both kinds of output work.
+    files = {(root / listing.base / file).resolve() for file in LISTED_FILE.findall(output)}
+    return {file.relative_to(root).as_posix() for file in files}
+
+
+def listing_errors(root: Path, paths: list[str], runners: tuple[Runner, ...] = RUNNERS) -> list[str]:
+    errors = []
+    for runner in runners:
+        if not runner.listings:
+            continue
+        expected = {path for path in paths if collects(runner, path)}
+        listed = set().union(*(listed_files(root, listing) for listing in runner.listings))
+        errors += [f"{path}: {runner.config} keeps {runner.name} from running it" for path in sorted(expected - listed)]
+        errors += [
+            f"{path}: {runner.name} runs it, but scripts/architecture/suite_layout.py does not expect it to"
+            for path in sorted(listed - expected)
+        ]
     return errors
 
 
@@ -220,7 +279,7 @@ def main() -> int:
     root = parser.parse_args().root.resolve()
     try:
         paths = repository_files(root)
-        errors = check(root, paths)
+        errors = [*check(root, paths), *listing_errors(root, paths)]
     except (OSError, subprocess.CalledProcessError) as error:
         print(error, file=sys.stderr)
         return 1

@@ -384,3 +384,28 @@ fn a_write_that_runs_out_of_time_is_busy_without_waiting_to_read() {
         ErrorTag::Busy
     );
 }
+
+#[test]
+fn an_app_that_never_reads_a_large_request_is_busy() {
+    let (_tmp, client) = app_data();
+    // Never accepted. On macOS the request is larger than the socket buffer, so the
+    // write itself has to give up; elsewhere it fits and the read does.
+    let _listener = bind(&client.paths().query_socket());
+    let big = QueryRequest::new(Op::History {
+        host: None,
+        series: vec!["x".repeat(MAX_REQUEST_BYTES / 2)],
+        from_ms: 0,
+        to_ms: 1,
+        points: None,
+    });
+    let (done, answer) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let _ = done.send(client.request(&big, SHORT));
+    });
+    // Without a deadline the request never returns, so the wait is bounded here.
+    let e = answer
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the request gives up")
+        .unwrap_err();
+    assert!(matches!(e, ClientError::Timeout), "{e:?}");
+}

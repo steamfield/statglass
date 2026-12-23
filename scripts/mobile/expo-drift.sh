@@ -8,8 +8,9 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../../apps/mobile"
 
-# Keep in step with the mobile_deps filter in .github/workflows/ci.yml.
-inputs=(package.json app.config.ts metro.config.cjs metro-resolve.cjs ../../bun.lock)
+# The mobile_deps filter in .github/workflows/ci.yml; scripts/verification/test_expo_drift.py compares them.
+inputs=(package.json app.config.ts metro.config.cjs metro-resolve.cjs ../../bun.lock
+  ../../scripts/mobile/expo-drift.sh)
 if [[ "${1:-}" == --if-changed ]]; then
   base="$(git merge-base origin/main HEAD)"
   if git diff --quiet "$base" -- "${inputs[@]}"; then

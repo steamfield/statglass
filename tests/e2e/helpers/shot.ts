@@ -11,7 +11,8 @@ export const reviewScreens = process.env.E2E_SCREENS === "1";
 /**
  * Writes `test-results/screens/<name>-<project>.png` for the visual review
  * (verification.md) when E2E_SCREENS=1. Nothing compares these pictures, so an
- * ordinary run skips the work.
+ * ordinary run skips them. `waitForCharts` checks that every chart on the page
+ * loads, in both kinds of run.
  */
 export async function shot(
   target: Page | Locator,
@@ -21,9 +22,9 @@ export async function shot(
     ...options
   }: Omit<PageScreenshotOptions, "path"> & { waitForCharts?: boolean } = {}
 ) {
-  if (!reviewScreens) return;
   if (waitForCharts)
     await chartsReady("page" in target ? target.page() : target);
+  if (!reviewScreens) return;
   await target.screenshot({
     animations: "disabled",
     ...options,

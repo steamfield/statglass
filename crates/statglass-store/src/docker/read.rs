@@ -318,23 +318,83 @@ fn bounds(start: i64, end: i64, alignment_slop: i64) -> Result<()> {
 mod tests {
     use super::*;
 
+    /// One container with a bucket, an event and an engine-wide coverage row at time 0.
+    fn seed(conn: &Connection, host: HostId) {
+        let bucket = pack(&(1u8, Vec::<WeightedMetric>::new())).unwrap();
+        let attributes = pack(&std::collections::BTreeMap::<String, String>::new()).unwrap();
+        conn.execute_batch(&format!(
+            "INSERT INTO hosts(id,uuid,is_local,name,info,created_ms) VALUES(1,'{host}',1,'host',x'',0);
+             INSERT INTO docker_engines(id,host_id,daemon_id,runtime,last_seen_ms,generation) VALUES(1,1,'daemon','OrbStack',0,1);
+             INSERT INTO docker_entities(id,host_id,engine_id,kind,external_id) VALUES(1,1,1,'container','c');
+             INSERT INTO docker_metadata(entity_id,engine_id,host_id,effective_ms,revision,name,image,lifecycle,last_seen_ms,tombstone,extras) VALUES(1,1,1,0,1,'c','image','running',0,0,x'');
+             INSERT INTO docker_layouts(id,version,hash) VALUES(1,1,'layout');
+             INSERT INTO docker_coverage(host_id,engine_id,start_ms,reason,revision,sampled_ms,expected_ms) VALUES(1,1,0,'gap',1,0,0);"
+        ))
+        .unwrap();
+        conn.execute(
+            "INSERT INTO docker_10s(entity_id,bucket_ms,layout_id,engine_id,host_id,revision,payload) VALUES(1,0,1,1,1,1,?1)",
+            [bucket],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO docker_events(host_id,engine_id,entity_id,event_key,time_ns,time_ms,action,payload) VALUES(1,1,1,'key',0,0,'start',?1)",
+            [attributes],
+        )
+        .unwrap();
+    }
+
+    /// The rows each read returns, or why it failed.
+    fn read_all(snapshot: &DockerReadSnapshot<'_>) -> Vec<(&'static str, Result<usize>)> {
+        let mut covered = 0;
+        let coverage = snapshot.engine_coverage(0, 900_000, |_| {
+            covered += 1;
+            Ok(())
+        });
+        let history = snapshot.history(&DockerHistoryQuery {
+            entity: "c".into(),
+            start_ms: 0,
+            end_ms: 900_000,
+            tier: Tier::S10,
+            max_points: 10,
+        });
+        let events = snapshot.events(&DockerEventQuery {
+            entity: None,
+            start_ms: 0,
+            end_ms: 900_000,
+            after: None,
+            limit: 0,
+        });
+        let candidates = snapshot.comparison_candidates(0, 900_000);
+        vec![
+            ("range", snapshot.retained_range().map(|r| r.iter().count())),
+            ("candidates", candidates.map(|rows| rows.len())),
+            ("history", history.map(|h| h.buckets.len())),
+            ("events", events.map(|rows| rows.len())),
+            ("coverage", coverage.map(|()| covered)),
+        ]
+    }
+
     #[test]
-    fn a_snapshot_cannot_be_read_after_its_lifetime() {
+    fn a_snapshot_returns_no_rows_after_its_lifetime() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("history.sqlite");
-        let _store = crate::Store::open(crate::StoreConfig::new(&path)).unwrap();
-        let (conn, _) = crate::db::open_reader(&path).unwrap();
+        let (conn, _) = crate::db::open_writer(&path, 0).unwrap();
         let host = HostId(uuid::Uuid::nil());
+        seed(&conn, host);
 
         let readable = begin(&conn, host, "daemon", LIFETIME).unwrap();
-        assert_eq!(readable.retained_range().unwrap(), None);
+        for (read, rows) in read_all(&readable) {
+            assert_eq!(rows.unwrap(), 1, "{read}");
+        }
         drop(readable);
 
         let expired = begin(&conn, host, "daemon", Duration::ZERO).unwrap();
-        assert!(matches!(
-            expired.retained_range(),
-            Err(StoreError::Docker(reason)) if reason == "history snapshot expired"
-        ));
+        for (read, rows) in read_all(&expired) {
+            assert!(
+                matches!(&rows, Err(StoreError::Docker(reason)) if reason == "history snapshot expired"),
+                "{read}: {rows:?}"
+            );
+        }
     }
 
     #[test]

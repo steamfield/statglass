@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from suite_layout import RUNNERS, check, glob_regex, repository_files
+from suite_layout import RUNNERS, Listing, Runner, check, glob_regex, listing_errors, repository_files
 
 
 class SuiteLayoutTests(unittest.TestCase):
@@ -119,6 +119,31 @@ class SuiteLayoutTests(unittest.TestCase):
 
     def test_vendored_tests_are_left_alone(self):
         self.assertEqual(self.errors("vendor/pkg/a.test.ts"), [])
+
+
+class ListingTests(unittest.TestCase):
+    """Stand-in runners print a fixed listing."""
+
+    def errors(self, *listings, paths=("e2e/a.spec.ts", "e2e/b.spec.ts")):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            commands = tuple(
+                Listing(("printf", "%s\\n", *(line.replace("ROOT", str(root)) for line in lines)), base="e2e")
+                for lines in listings
+            )
+            runner = Runner("pw", "pw.config.ts", (("", "e2e/*.spec.ts"),), listings=commands)
+            return listing_errors(root, list(paths), (runner,))
+
+    def test_listings_that_cover_every_file_between_them_pass(self):
+        self.assertEqual(self.errors(["  [webkit] › a.spec.ts:55:5 › a case"], ["ROOT/e2e/b.spec.ts"]), [])
+
+    def test_a_file_the_config_leaves_out_fails(self):
+        self.assertEqual(self.errors(["a.spec.ts:1:1"]), ["e2e/b.spec.ts: pw.config.ts keeps pw from running it"])
+
+    def test_a_file_only_the_runner_knows_fails(self):
+        self.assertEqual(self.errors(["a.spec.ts", "b.spec.ts", "deep/c.spec.ts"]), [
+            "e2e/deep/c.spec.ts: pw runs it, but scripts/architecture/suite_layout.py does not expect it to"
+        ])
 
 
 class GlobTests(unittest.TestCase):

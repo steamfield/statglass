@@ -49,7 +49,9 @@ test("the pairing dialog explains why it cannot start and returns keyboard focus
   await expect(trigger).toBeFocused();
 });
 
-test("pairs an iPhone after the desktop approves it", async ({ page }) => {
+test("pairs an iPhone after the desktop approves it, and can revoke it alone", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.emulateMedia({ colorScheme: "light" });
   await page.clock.install();
@@ -92,6 +94,14 @@ test("pairs an iPhone after the desktop approves it", async ({ page }) => {
   await screenshotBothThemes(page, "pairing-approved");
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(panel.getByText("Travel iPhone")).toBeVisible();
+
+  await panel.getByRole("button", { name: "Revoke Travel iPhone" }).click();
+  await page
+    .getByRole("alertdialog", { name: "Revoke Travel iPhone?" })
+    .getByRole("button", { name: "Revoke access" })
+    .click();
+  await expect(panel.getByText("Travel iPhone")).toBeHidden();
+  await expect(panel.getByText("Home iPhone")).toBeVisible();
 });
 
 test("revokes a paired iPhone only after confirmation", async ({ page }) => {

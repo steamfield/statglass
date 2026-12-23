@@ -213,7 +213,7 @@ Depends on: phase 2
 | b | M | src/app/ | audit D | | sonnet | running | deliver/test-quality-3b | D16, D24, D25, D29 closed |
 | c | M | apps/mobile/ | audit M | | opus | running | deliver/test-quality-3c | M18 to M25 closed |
 | d | M | crates/statglass-engine/, crates/statglass-store/, crates/statglass-remote/, crates/statglass-collect/ | audit R | | opus | running | deliver/test-quality-3d | R5, R14 to R16, R18 to R23, R25, R26, R30 closed |
-| e | S | crates/statglass-agent/src/pair.rs, crates/statglass-agent/tests/ | audit R | | opus | pending | | R17, R24 closed |
+| e | S | crates/statglass-agent/src/pair.rs, crates/statglass-agent/tests/ | audit R | | opus | running | deliver/test-quality-3e | R17, R24 closed |
 
 #### Lane a brief
 
@@ -298,12 +298,13 @@ names a make target or says it is run by hand. `tests/README.md` is the map. Fix
 - Lane 2/a landed: 578 browser tests, down from 634, and 1,734 of 1,734 passed over three repeats on prod with no retries. Accepted: review pictures and their light-theme copies only with `E2E_SCREENS=1`, Docker populations 0, 11 and 200, and the host card held at 300 px so its name is cut off in any font. The Disk space tooltip that stayed up once in WebKit did not come back in 20 runs, so there is no confirmed product bug.
 - Lane 2/d landed: 6 macOS and 35 Linux tests passed ten nextest and three `cargo test` runs in a row, and nextest's exclusive list is empty. Accepted: elapsed-time limits dropped from `history_tick`, the cgroup and cap passes and the notifier, each keeping what it checks. Changed on merge: the lane switched the Docker snapshot limit off whenever the unrelated `write-stats` feature was on; it is now 2 s in release and 60 s in debug builds, passed into `begin` so a test can expire one.
 - Phase 2 gate: `make check` on the Mac (2,368 Rust tests in 28.6 s, 3,331 Vitest); on prod 578 browser tests with no retries, `bun run check`, the phone checks (956) and 1,919 portable Rust tests, all passing.
+- Phase 2 review: six findings. Five fixed as given: the layout check now compares each runner's own file listing with the repository; `Client::request` has a public test that hangs without a write deadline; the approval journey revokes the new phone and keeps the old one; the Expo drift script and CI share one input list, checked by `test_expo_drift.py`; `shot(..., { waitForCharts })` waits for charts in every run. The sixth, that an expired Docker snapshot returns an empty list instead of an error, is not a defect: the empty answer comes from the same consistent snapshot and is right, so failing it would turn a correct answer into an error. Its test now reads real rows through five entry points instead of one.
+- D28 is covered in a browser: the values table's Time column stays put while values scroll, and the share meters line up.
 
 ## Follow-ups
 
 - `playwright.config.ts`: two browser runs in one worktree share `target/e2e-dist`, so the second build pulls files from under the first. They already shared `test-results/`.
 - D17: nothing times `mergeCoverage` over 40,000 records any more. The 500 ms wall-clock limit was load-dependent; a perf-gate case would be the place for it.
-- D28: the sticky Time column and the meter widths have no check since the class assertions went. A browser assertion in `tests/e2e/docker-containers.spec.ts` would cover them.
 - Hosts page: the grid holds each card at 400 px or more, so at a 360 px window the cards are clipped (found by lane 2/a, not fixed: product code).
 - Ten-host handover offers are 1,282 bytes; `rfc-ios-app.md` says about 1 KB and an ignored test expected under 1,200. Nothing enforces a size. `handover_bundle_fits_ten_hosts_in_a_qr` still shows the code fits.
 - Wall-clock limits left: the agent's first-pass test, the desktop query settle guard and the opt-in usage-volume checks.
