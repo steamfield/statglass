@@ -22,21 +22,17 @@ import { DAY_MS } from "@core/time-grid";
 import { useCallback } from "react";
 import { useDisplayUnits } from "@/data/display-units";
 import type { ModuleRead } from "@/data/history";
-import {
-  remoteStatusLine,
-  useHostLive,
-  useHostLiveSubscription,
-} from "@/data/live";
+import { useHostLive, useHostLiveSubscription } from "@/data/live";
 import {
   type ModuleSeries,
   type SeriesView,
   useModuleSeries,
 } from "@/data/module-series";
 import { ChartCard } from "@/module/chart-card";
+import { ConnectionNotice } from "@/module/connection-notice";
 import { LiveProcessTable } from "@/module/live-process-table";
 import { ModuleChart } from "@/module/module-chart";
 import { ModuleFrame } from "@/module/module-frame";
-import { ModuleNotice } from "@/module/module-notice";
 import type { ModulePageProps } from "@/module/pages/index";
 import { SeriesChart } from "@/module/series-chart";
 import { useModulePage } from "@/module/use-module-page";
@@ -107,7 +103,7 @@ export function MemoryPage({ host, remote }: ModulePageProps) {
       {connected ? (
         <>
           {connection.state === "reconnecting" && (
-            <ModuleNotice message={connection.label} />
+            <ConnectionNotice connection={connection} />
           )}
           <MemoryComposition
             host={host}
@@ -129,9 +125,7 @@ export function MemoryPage({ host, remote }: ModulePageProps) {
           />
         </>
       ) : (
-        <ModuleNotice
-          message={remoteStatusLine(remote)?.label ?? "Reconnecting"}
-        />
+        <ConnectionNotice connection={connection} />
       )}
       {connected && (
         <LiveProcessTable host={host} sort="memory" view={FULL_TABLE} />

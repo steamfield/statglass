@@ -12,6 +12,7 @@ import { ModuleStatus } from "./module-frame";
 import { ModulePlaceholder, PendingModule } from "./module-loading";
 import { ModuleNotice } from "./module-notice";
 import { MODULE_PAGES } from "./pages";
+import { RecorderProvider } from "./recorder";
 
 function ModuleHost({ host, module }: { host: HostId; module: PopoverCard }) {
   const status = useHostConnection(host, true);
@@ -59,7 +60,9 @@ function ModuleHost({ host, module }: { host: HostId; module: PopoverCard }) {
             : null
       }
     >
-      <Page host={host} remote={remote} />
+      <RecorderProvider host={host}>
+        <Page host={host} remote={remote} />
+      </RecorderProvider>
     </ModuleStatus.Provider>
   );
 }

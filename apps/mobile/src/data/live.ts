@@ -7,7 +7,6 @@ import {
 import {
   hostStatusSummary,
   type PhoneRemoteHostRecord,
-  type PhoneRemoteHostStatus,
 } from "@core/phone-connection";
 import { hostKeys } from "@core/query-keys";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
@@ -16,14 +15,12 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import { AppState } from "react-native";
 import { useStore } from "zustand";
-import { shallow } from "zustand/shallow";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { PagerHost, useFocusDemand } from "./demand";
 import type { UpdateReceipt } from "./last-update";
@@ -193,93 +190,6 @@ export function useLiveFailure(
   if (failure !== null) return failure;
   if (remote?.state !== "error" || remote.failure_kind === null) return null;
   return hostStatusSummary(remote, { nowMs: Date.now() }).label || null;
-}
-
-const routeNames = { lan: "LAN", tailscale: "Tailscale" };
-
-/** The remote status line used by both the host and module pages. */
-export function remoteStatusLine(remote: PhoneRemoteHostStatus | undefined) {
-  return remote && remote.state !== "connected"
-    ? hostStatusSummary(remote, { nowMs: Date.now() })
-    : null;
-}
-
-function useStreamConnection(host: HostId, blocked: boolean) {
-  // A status recovery can precede the first measurement on the new connection.
-  // Only subscribe to the frame identity during an outage, never on normal ticks.
-  const [barrier, setBarrier] = useState<{
-    host: HostId;
-    timeline: number;
-    ts: number;
-  } | null>(null);
-  const { connection, stale, paused, idle, interrupted, waiting } = useHostLive(
-    host,
-    (s) => ({
-      // Backfill can open the history channel before any live measurements.
-      connection:
-        s.connection === "live" && !s.receipt ? "connecting" : s.connection,
-      stale: s.stale,
-      paused: s.status?.paused,
-      idle: s.status?.display_idle,
-      interrupted: blocked ? s.receipt : null,
-      waiting:
-        barrier?.host === host &&
-        (s.receipt === null ||
-          (s.receipt.timeline === barrier.timeline &&
-            s.receipt.ts === barrier.ts)),
-    }),
-    shallow
-  );
-  useLayoutEffect(() => {
-    if (interrupted)
-      setBarrier({ host, timeline: interrupted.timeline, ts: interrupted.ts });
-    else if (!waiting) setBarrier(null);
-  }, [host, interrupted, waiting]);
-  return { connection, stale: stale || waiting, paused, idle };
-}
-
-/** Connection state shared by the pill and the module's current readings. */
-export function useConnection(
-  host: HostId,
-  remote: PhoneRemoteHostStatus | undefined,
-  statusError: string | null
-) {
-  const remoteLine = remoteStatusLine(remote);
-  const failure = useLiveFailure(host, remote);
-  const statusLine = statusError ?? remoteLine?.label ?? failure;
-  const { connection, stale, paused, idle } = useStreamConnection(
-    host,
-    Boolean(statusLine)
-  );
-
-  if (statusLine) {
-    return {
-      state:
-        !statusError && remote?.state === "connecting"
-          ? "reconnecting"
-          : "offline",
-      label: statusLine,
-      remoteState: statusError ? "status-read-failed" : remote?.state,
-      problemKind: remoteLine?.kind,
-    } as const;
-  }
-  if (paused || idle) {
-    return {
-      state: "waiting",
-      label: paused ? "Paused" : "Display asleep",
-    } as const;
-  }
-  if (stale || connection === "reconnecting") {
-    return { state: "reconnecting", label: "Reconnecting" } as const;
-  }
-  if (connection !== "live")
-    return { state: "waiting", label: "Connecting" } as const;
-  const route = remote?.route ? routeNames[remote.route] : null;
-  return {
-    state: "live",
-    label: "Live",
-    route,
-  } as const;
 }
 
 /** Explain an error from the local core's status read. */

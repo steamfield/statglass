@@ -276,7 +276,7 @@ function useRowSummaries(
   };
 }
 
-/** Whether the row's host can be read, its clock offset and memory capacity. */
+/** Whether the row's host can be read, its clock offset, memory capacity and recorder. */
 function useRowHost(id: HostId, visible: boolean, allowed: boolean) {
   const transport = usePhoneTransport();
   const focused = useIsFocused();
@@ -310,6 +310,7 @@ function useRowHost(id: HostId, visible: boolean, allowed: boolean) {
     focused,
     offsetMs,
     memoryBytes: record.data?.info.mem_total_bytes ?? 0,
+    agent: record.data?.info.os === "linux",
   };
 }
 
@@ -455,11 +456,14 @@ export function useHostSparkline(id: HostId, allowed = true): RowCharts {
       return history.isPending
         ? loadingCpuSparkline(windowMs)
         : emptyCpuSparkline(windowMs);
-    const gaps = answer ? rowGapBands(answer.page, plotted.timing) : [];
+    const gaps = answer
+      ? rowGapBands(answer.page, plotted.timing, host.agent)
+      : [];
     return cpuSparkline(plotted.values, plotted.timing, gaps);
   }, [
     answer,
     bucketMs,
+    host.agent,
     history.isLoading,
     history.isPending,
     stream.summaries,
@@ -472,6 +476,7 @@ export function useHostSparkline(id: HostId, allowed = true): RowCharts {
     pending: history.isLoading,
     stale: eligible && (stream.stale || host.exhausted),
     monitoring: eligible,
+    lastFrameTs: stream.receipt?.ts ?? null,
     awaitingFrame: stream.awaitingFrame,
     graceMs: ROW_MISSES * stream.periodMs,
     retained,

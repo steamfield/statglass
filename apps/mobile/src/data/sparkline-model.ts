@@ -272,17 +272,21 @@ export function rowCpuWindow(
   };
 }
 
-/** The reply's CPU and whole-host gaps over the plotted buckets, without captions (the row is too short). */
+/**
+ * The reply's CPU and whole-host gaps over the plotted buckets, without captions (the row is too short).
+ * @param agent - The headless agent records the host (Linux).
+ */
 export function rowGapBands(
   page: HostHistoryPage,
-  { tEndMs, bucketMs, windowMs }: RowTiming
+  { tEndMs, bucketMs, windowMs }: RowTiming,
+  agent: boolean
 ): GapSpan[] {
   const count = rowBucketCount(windowMs, bucketMs);
   return gapBands(
     page.gaps,
     tEndMs - (count - 1) * bucketMs,
     tEndMs + bucketMs,
-    { module: "cpu" }
+    { module: "cpu", agent }
   ).map((band) => ({ ...band, showCaption: false }));
 }
 

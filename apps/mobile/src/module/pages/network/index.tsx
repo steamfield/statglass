@@ -10,16 +10,13 @@ import { shallow } from "zustand/shallow";
 import { useHostAddresses } from "@/data/addresses";
 import { useDisplayUnits } from "@/data/display-units";
 import type { ModuleRead } from "@/data/history";
-import {
-  remoteStatusLine,
-  useHostLive,
-  useHostLiveSubscription,
-} from "@/data/live";
+import { useHostLive, useHostLiveSubscription } from "@/data/live";
 import {
   type ModuleSeriesOptions,
   useModuleSeries,
 } from "@/data/module-series";
 import { ChartCard } from "@/module/chart-card";
+import { ConnectionNotice } from "@/module/connection-notice";
 import { LiveProcessTable } from "@/module/live-process-table";
 import { ModuleFrame } from "@/module/module-frame";
 import { ModuleNotice } from "@/module/module-notice";
@@ -96,7 +93,7 @@ export function NetworkPage({ host, remote }: ModulePageProps) {
         <>
           {addresses.error && <ModuleNotice message={addresses.error} error />}
           {connection.state === "reconnecting" && (
-            <ModuleNotice message={connection.label} />
+            <ConnectionNotice connection={connection} />
           )}
           <NetworkStats
             host={host}
@@ -132,9 +129,7 @@ export function NetworkPage({ host, remote }: ModulePageProps) {
           <AddressList rows={addresses.rows} />
         </>
       ) : (
-        <ModuleNotice
-          message={remoteStatusLine(remote)?.label ?? "Reconnecting"}
-        />
+        <ConnectionNotice connection={connection} />
       )}
       {connected && (
         <LiveProcessTable host={host} sort="net_total" view={PROCESS_VIEW} />

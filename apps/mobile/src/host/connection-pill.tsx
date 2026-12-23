@@ -6,20 +6,19 @@ import {
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { useStatusAnnouncement } from "@/connection/use-status-announcement";
+import type { Connection } from "@/data/connection";
+import { useLabelWithAge } from "@/data/last-reading";
 import { updateFigures, useLastUpdate } from "@/data/last-update";
-import { type useConnection, useHostLive, useLastFrame } from "@/data/live";
+import { useHostLive, useLastFrame } from "@/data/live";
 import { Icon } from "@/ui/icons";
 import { Text } from "@/ui/text";
 
-function useConnectionAnnouncement(
-  connection: ReturnType<typeof useConnection>,
-  active: boolean
-) {
+function useConnectionAnnouncement(connection: Connection, active: boolean) {
   const { label, state, remoteState, problemKind } = connection;
   const announce = active && (state === "offline" || state === "reconnecting");
   useStatusAnnouncement(
     announce ? label : null,
-    announce ? `${state}:${remoteState ?? ""}:${problemKind ?? ""}` : null
+    announce ? `${state}:${remoteState ?? label}:${problemKind ?? ""}` : null
   );
 }
 
@@ -35,7 +34,7 @@ function useFrameAge(lastFrame: number | null) {
 }
 
 function pillLabel(
-  connection: ReturnType<typeof useConnection>,
+  connection: Connection,
   status: PhoneRemoteHostStatus | undefined,
   hasFrame: boolean,
   active: boolean,
@@ -65,7 +64,7 @@ export function ConnectionPill({
 }: {
   host: HostId;
   capacity: number;
-  connection: ReturnType<typeof useConnection>;
+  connection: Connection;
   status: PhoneRemoteHostStatus | undefined;
   active: boolean;
 }) {
@@ -88,6 +87,11 @@ export function ConnectionPill({
     live && active && status?.demand !== "compact" ? lastFrame : null
   );
   useConnectionAnnouncement(connection, active);
+  const lastReadingMs = connection.lastReadingMs ?? null;
+  const text = useLabelWithAge(
+    pillLabel(connection, status, live, active, age),
+    lastReadingMs
+  );
 
   return (
     <View className="gap-1">
@@ -109,10 +113,13 @@ export function ConnectionPill({
           accessibilityLiveRegion={
             active && state !== "live" ? "polite" : "none"
           }
+          accessibilityLabel={
+            lastReadingMs === null ? undefined : connection.label
+          }
           tabular
           className="shrink"
         >
-          {pillLabel(connection, status, live, active, age)}
+          {text}
         </Text>
       </View>
       {summary && (

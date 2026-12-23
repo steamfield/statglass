@@ -26,6 +26,7 @@ import { buildChartReadout } from "./chart-readout-model";
 import { usePinnedFrame } from "./chart-scrub";
 import type { Ceiling, ChartGrid, ChartSeries } from "./chart-types";
 import { PreviewPlot } from "./range-preview";
+import { RecordedByAgent } from "./recorder";
 
 export type { Ceiling, ChartSeries };
 
@@ -71,6 +72,7 @@ export function ModuleChart({
   const { fontScale } = useWindowDimensions();
   const axisScale = Math.min(1.5, fontScale);
   const preview = useContext(PreviewPlot);
+  const agent = useContext(RecordedByAgent);
   const disabled = loading || preview !== null;
   const canPin = series.some((line) =>
     (line.readings ?? line.values).some((value) => value !== null)
@@ -115,8 +117,9 @@ export function ModuleChart({
       gapBands(frame.gaps, fromMs, toMs, {
         ...(module && { module }),
         style: "duration",
+        agent,
       }),
-    [frame.gaps, fromMs, toMs, module]
+    [frame.gaps, fromMs, toMs, module, agent]
   );
   const bands = useMemo(
     () => gapBandsModel(gapSpecs, fromMs, toMs),
