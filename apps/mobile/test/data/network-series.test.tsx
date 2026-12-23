@@ -1,13 +1,12 @@
-/** The Network page's chart source: the live ring on the desktop's mirror buckets, stored history otherwise. */
 import "react-native-gesture-handler/jestSetup";
 
+import { storedReply } from "@test/helpers/history-replies";
+import { statusMessage } from "@test/helpers/live-messages";
+import { startRing as startLiveRing } from "@test/helpers/live-ring";
+/** The Network page's chart source: the live ring on the desktop's mirror buckets, stored history otherwise. */
+
 import { RANGE_PRESETS } from "@core/chart-range";
-import type {
-  HostHistoryPage,
-  HostHistoryRequest,
-  LiveStatus,
-  SeriesKey,
-} from "@core/generated/types";
+import type { LiveStatus, SeriesKey } from "@core/generated/types";
 import { PAUSE_EXPLANATION } from "@core/history-state";
 import { createMockTransport, type MockTransport } from "@core/mock-transport";
 import { HOUR_MS, MINUTE_MS } from "@core/time-grid";
@@ -18,7 +17,6 @@ import {
   openModule,
   selectMoreRange,
   setModuleClock,
-  waitForLiveSubscriber,
 } from "@test/helpers/module-screen";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 
@@ -60,67 +58,21 @@ async function startRing(
   count: number,
   { extra = [] as SeriesKey[], status = ONE_SECOND_STATUS } = {}
 ) {
-  const series = [...TOTALS, ...extra];
-  await waitForLiveSubscriber(transport);
-  await act(() => {
-    transport.push({
-      kind: "status",
-      ...status,
-      paused: false,
-      display_idle: false,
-      on_battery: false,
-      performance: "off",
-      power_source: "adapter",
-      primary_iface: null,
-    });
-    transport.push({
-      kind: "layout",
-      layout_no: LAYOUT,
-      series,
-      kinds: series.map(() => "rate"),
-    });
-    if (count === 0) return;
-    transport.push({
-      kind: "backfill",
-      layout_no: LAYOUT,
-      timeline: 0,
-      interval_ms: SECOND,
-      start_ms: EDGE - (count - 1) * SECOND,
-      holds_ms: series.map(() => SECOND),
-      rows: Array.from({ length: count }, () => [
-        RING.rx,
-        RING.tx,
-        ...extra.map(() => 1),
-      ]),
-    });
+  await startLiveRing(transport, {
+    layout: LAYOUT,
+    series: [...TOTALS, ...extra],
+    kind: "rate",
+    status: statusMessage(status.interval_ms, status),
+    rows: Array.from({ length: count }, () => [
+      RING.rx,
+      RING.tx,
+      ...extra.map(() => 1),
+    ]),
+    endMs: EDGE,
   });
 }
 
 /** Stored history over the request, one bucket per requested point, at `STORED`. */
-function storedReply(request: HostHistoryRequest): HostHistoryPage {
-  const toMs = request.to_ms ?? request.from_ms;
-  const bucketMs = Math.ceil((toMs - request.from_ms) / request.max_points);
-  return {
-    tier: "live1s",
-    bucket_ms: bucketMs,
-    complete_to_ms: toMs,
-    series: request.series.map((key) => {
-      const avg = key.metric === "net.tx_total" ? STORED.tx : STORED.rx;
-      return {
-        key,
-        hold_ms: bucketMs,
-        points: Array.from({ length: request.max_points }, (_, i) => {
-          const t = request.from_ms + i * bucketMs;
-          return { t, avg, min: avg, max: avg };
-        }),
-      };
-    }),
-    stats: [],
-    events: [],
-    gaps: [],
-    clamped: [],
-  };
-}
 
 /** Answer the Network chart's reads from `storedReply`; other reads go to the mock. */
 function storeHistory(transport: MockTransport) {
@@ -129,7 +81,13 @@ function storeHistory(transport: MockTransport) {
     .spyOn(transport, "hostHistory")
     .mockImplementation(async (request) =>
       request.events_for === "network"
-        ? { status: "ok", data: storedReply(request) }
+        ? {
+            status: "ok",
+            data: storedReply(request, {
+              "net.rx_total": STORED.rx,
+              "net.tx_total": STORED.tx,
+            }),
+          }
         : original(request)
     );
 }

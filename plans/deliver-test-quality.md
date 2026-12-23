@@ -211,7 +211,7 @@ Depends on: phase 2
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | a | M | packages/core/, src/desktop-transport/, tests/fixtures/, crates/statglass-schema/src/alert_destination_tests.rs | audit C | | opus | merged | deliver/test-quality-3a | every finding in C closed |
 | b | M | src/app/ | audit D | | sonnet | merged | deliver/test-quality-3b | D16, D24, D25, D29 closed |
-| c | M | apps/mobile/ | audit M | | opus | running | deliver/test-quality-3c | M18 to M25 closed |
+| c | M | apps/mobile/ | audit M | | opus | merged | deliver/test-quality-3c | M18 to M25 closed |
 | d | M | crates/statglass-engine/, crates/statglass-store/, crates/statglass-remote/, crates/statglass-collect/ | audit R | | opus | running | deliver/test-quality-3d | R5, R14 to R16, R18 to R23, R25, R26, R30 closed |
 | e | S | crates/statglass-agent/src/pair.rs, crates/statglass-agent/tests/ | audit R | | opus | running | deliver/test-quality-3e | R17, R24 closed |
 
@@ -302,6 +302,7 @@ names a make target or says it is run by hand. `tests/README.md` is the map. Fix
 - D28 is covered in a browser: the values table's Time column stays put while values scroll, and the share meters line up.
 - Lane 3/a landed: core and transport tests went from 1,351 to 1,282 and none takes over 300 ms. The destination rules live in one fixture that Vitest and Rust both read. Accepted: the mock now refuses an unknown destination kind (it used to save one as ntfy), and the mock's container-action and window-resume timers stop on `dispose()`.
 - Lane 3/b landed: every desktop sidecar is folded into its feature's file and none is over 700 lines. Six tests went, each with the surviving test that fails for the same break. Accepted: sortable columns are clicked in one direction over rows whose columns sort differently, with the flip covered once in the shared table's test.
+- Lane 3/c landed: 945 phone tests in 109 files, all under `test/` with unique names. Accepted: `types/jest-native-matchers.d.ts`. Without it the React Native matchers' types depended on which test file TypeScript loaded first, and one new helper was enough to lose them all.
 
 ## Follow-ups
 

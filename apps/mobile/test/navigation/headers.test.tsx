@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { expect, jest, test } from "@jest/globals";
+import { nativeHeaders } from "@test/helpers/native-tree";
 import { installTestClock } from "@test/helpers/test-clock";
 import { renderWithProviders } from "@test/render";
 import { FakeNative, installNative } from "@test/transport/fake-native";
@@ -69,13 +70,8 @@ const ROOT_ROUTES = {
 
 function header(title: string, largeTitle: boolean) {
   // react-native-screens is the platform boundary. Jest cannot draw UIKit blur.
-  const config = screen.root
-    ?.queryAll(
-      (node) =>
-        node.type === "RNSScreenStackHeaderConfig" &&
-        node.props.title === title &&
-        !node.props.hidden
-    )
+  const config = nativeHeaders()
+    ?.filter((node) => node.props.title === title && !node.props.hidden)
     .at(-1);
   expect(config?.props).toMatchObject({
     title,

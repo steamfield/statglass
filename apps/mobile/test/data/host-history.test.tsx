@@ -5,7 +5,22 @@ import { createMockTransport, type MockTransport } from "@core/mock-transport";
 import { historyKeys } from "@core/query-keys";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "@core/time-grid";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
+import {
+  EDGE,
+  expectReading,
+  openCpu,
+  readFromNewest,
+  rows,
+  startRing,
+} from "@test/helpers/cpu-series";
+import { emptyPage } from "@test/helpers/history-replies";
 import { mockAppState } from "@test/helpers/mock-app-state";
+import {
+  layoutChart,
+  observeHistory,
+  openModule,
+  setModuleClock,
+} from "@test/helpers/module-screen";
 import { renderWithProviders } from "@test/render";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import { ExpoRoot, Stack } from "expo-router";
@@ -124,16 +139,7 @@ test("waits for chart layout, asks for the module point budget, and asks once pe
     .spyOn(transport, "hostHistory")
     .mockImplementation(async (request) => ({
       status: "ok",
-      data: {
-        tier: "m1",
-        bucket_ms: MINUTE_MS,
-        complete_to_ms: request.to_ms ?? request.from_ms,
-        series: [],
-        gaps: [],
-        events: [],
-        stats: [],
-        clamped: [],
-      },
+      data: emptyPage(request),
     }));
   await renderWithProviders(modulePage(), { transport });
   await screen.findByRole("tab", { name: "15m, History range" });
@@ -500,3 +506,121 @@ test.each(["unknown", "extension"] as const)(
     expect(subscribe).toHaveBeenCalledTimes(1);
   }
 );
+test("loading resolves to explicit empty history and events", async () => {
+  const transport = createMockTransport({
+    autoTick: false,
+    historyRows: 0,
+    latencyMs: 500,
+    // The host has no samples or events in the phone's requested hour.
+    now: () => now - 2 * HOUR_MS,
+  });
+  await openModule(transport, "cpu");
+  await layoutChart();
+  expect(screen.getByText("Loading history…")).toBeOnTheScreen();
+  expect(screen.getByLabelText("Loading events…")).toHaveProp(
+    "accessibilityState",
+    { busy: true }
+  );
+  expect(await screen.findByText("No samples in this range")).toBeOnTheScreen();
+  expect(screen.queryByLabelText("Loading events…")).not.toBeOnTheScreen();
+  expect(screen.getByText("No events in this range")).toBeOnTheScreen();
+});
+
+test("the first query for a skewed remote uses its host clock for history and events", async () => {
+  const transport = createMockTransport({
+    scenarios: ["hosts-dashboard"],
+    autoTick: false,
+    historyRows: 2,
+  });
+  const remote = (await transport.listRemoteHosts()).find(
+    ({ status }) =>
+      status.state === "connected" && (status.clock_offset_ms ?? 0) > 0
+  );
+  if (!remote) throw new Error("The demo needs a host with clock skew");
+  const history = observeHistory(transport);
+  await openModule(transport, "cpu", remote.config.id);
+  await layoutChart();
+  await waitFor(() => expect(history.charts()).toHaveLength(1));
+  const request = history.charts().at(-1);
+  if (!request || request.to_ms === null)
+    throw new Error("History request did not include an end");
+  expect(request.to_ms - now).toBeGreaterThanOrEqual(
+    remote.status.clock_offset_ms ?? 0
+  );
+  expect(request.to_ms - now).toBeLessThan(
+    (remote.status.clock_offset_ms ?? 0) + 1000
+  );
+  expect(request).toMatchObject({ host: remote.config.id, events_for: "cpu" });
+});
+
+test("reports a locked history store once for the shared reply", async () => {
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+  transport.failNext("hostHistory", {
+    kind: "history_unavailable",
+    reason: { kind: "locked" },
+  });
+  await openModule(transport, "cpu");
+  await layoutChart();
+  expect(
+    await screen.findByText(
+      /another copy of StatGlass has the history file open/,
+      {},
+      { timeout: 2000 }
+    )
+  ).toBeOnTheScreen();
+  expect(
+    screen.getAllByText(/another copy of StatGlass has the history file open/)
+  ).toHaveLength(1);
+  expect(screen.queryByText("No events in this range")).not.toBeOnTheScreen();
+});
+
+test("a failed history read keeps drawing the live ring and explains missing history", async () => {
+  setModuleClock();
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+  const original = transport.hostHistory.bind(transport);
+  jest.spyOn(transport, "hostHistory").mockImplementation(async (request) =>
+    request.events_for === "cpu"
+      ? {
+          status: "error",
+          error: {
+            kind: "remote_unsupported",
+            message: "History is unsupported",
+          },
+        }
+      : original(request)
+  );
+  await openCpu(transport);
+  await startRing(transport, rows(300, [20, 5]));
+
+  await readFromNewest();
+  expectReading(EDGE, 20, 5);
+  expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
+  expect(
+    await screen.findByText("Update StatGlass on Studio to see history")
+  ).toBeOnTheScreen();
+  expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen();
+  expect(screen.queryByText("No samples in this range")).not.toBeOnTheScreen();
+});
+
+test("a failed history read is shown under the chart once history is its source", async () => {
+  setModuleClock();
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+  const original = transport.hostHistory.bind(transport);
+  jest.spyOn(transport, "hostHistory").mockImplementation(async (request) =>
+    request.events_for === "cpu"
+      ? {
+          status: "error",
+          error: {
+            kind: "remote_unsupported",
+            message: "History is unsupported",
+          },
+        }
+      : original(request)
+  );
+  await openCpu(transport, "7 days");
+  await startRing(transport, rows(300, [20, 5]));
+
+  expect(
+    await screen.findByText("Update StatGlass on Studio to see history")
+  ).toBeOnTheScreen();
+});

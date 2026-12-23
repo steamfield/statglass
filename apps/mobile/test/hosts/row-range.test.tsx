@@ -12,6 +12,7 @@ import { ok } from "@core/mock/protocol";
 import { createMockTransport } from "@core/mock-transport";
 import { DAY_MS, MINUTE_MS } from "@core/time-grid";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
+import { statusMessage } from "@test/helpers/live-messages";
 import { mockAppState } from "@test/helpers/mock-app-state";
 import { renderWithProviders } from "@test/render";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
@@ -130,17 +131,7 @@ function pushSummary(transport: MockTransport, cpu: number) {
 }
 
 function pushPeriod(transport: MockTransport, periodMs: number) {
-  transport.push({
-    kind: "status",
-    interval_ms: periodMs,
-    frame_period_ms: periodMs,
-    paused: false,
-    display_idle: false,
-    on_battery: false,
-    performance: "off",
-    power_source: "adapter",
-    primary_iface: null,
-  });
+  transport.push(statusMessage(periodMs));
 }
 
 function lastRequest(
@@ -304,6 +295,7 @@ test("a 12% idle host plots on the fixed 0 to 100 scale with a gridline at 50", 
 test.each([
   [5 * MINUTE_MS, ["−5m", "−3m", "now"]],
   [15 * MINUTE_MS, ["−15m", "−8m", "now"]],
+  [60 * MINUTE_MS, ["−1h", "−30m", "now"]],
   [SEVEN_DAYS, ["−7d", "−84h", "now"]],
 ])("a %d ms window labels its ticks %j", async (windowMs, ticks) => {
   const transport = createMockTransport({ autoTick: false });

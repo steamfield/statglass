@@ -1,17 +1,15 @@
+import "react-native-gesture-handler/jestSetup";
+
+import { storedReply } from "@test/helpers/history-replies";
+import { statusMessage } from "@test/helpers/live-messages";
 /**
  * The module chart's 1 Hz head (D-165): buckets before the phone's first ring row read the
  * host's recent raw samples, asked once per open, and fall back to history where the host
  * sent none or is too old to send them.
  */
-import "react-native-gesture-handler/jestSetup";
 
 import { formatHistoryTime, formatPercent } from "@core/format";
-import {
-  type HostHistoryPage,
-  type HostHistoryRequest,
-  type HostId,
-  RING_MAX_ROWS,
-} from "@core/generated/types";
+import { type HostId, RING_MAX_ROWS } from "@core/generated/types";
 import { MOCK_HOST_ID } from "@core/mock/fixtures";
 import { createMockTransport, type MockTransport } from "@core/mock-transport";
 import { CPU_HERO } from "@core/module-hero";
@@ -72,32 +70,6 @@ const NETWORK_SUBJECT =
   "Network history, upload above the line, download below";
 
 /** Stored history over the request, one bucket per requested point, at `STORED`. */
-function storedReply(request: HostHistoryRequest): HostHistoryPage {
-  const toMs = request.to_ms ?? request.from_ms;
-  const bucketMs = Math.ceil((toMs - request.from_ms) / request.max_points);
-  return {
-    tier: "live1s",
-    bucket_ms: bucketMs,
-    complete_to_ms: toMs,
-    series: request.series.map((key) => {
-      const avg = STORED[key.metric] ?? 0;
-      return {
-        key,
-        hold_ms: bucketMs,
-        points: Array.from({ length: request.max_points }, (_, i) => ({
-          t: request.from_ms + i * bucketMs,
-          avg,
-          min: avg,
-          max: avg,
-        })),
-      };
-    }),
-    stats: [],
-    events: [],
-    gaps: [],
-    clamped: [],
-  };
-}
 
 /** A host nearly 15 minutes into its ring, its module reads answered from `STORED`. */
 function hostWithRing(scenarios: string[] = []) {
@@ -111,7 +83,7 @@ function hostWithRing(scenarios: string[] = []) {
     .spyOn(transport, "hostHistory")
     .mockImplementation(async (request) =>
       request.events_for === "cpu" || request.events_for === "network"
-        ? { status: "ok", data: storedReply(request) }
+        ? { status: "ok", data: storedReply(request, STORED) }
         : original(request)
     );
   return transport;
@@ -458,17 +430,7 @@ test("a 7-day chart does not re-render as a full ring's first row moves on each 
   );
   await waitForLiveSubscriber(transport);
   await act(() => {
-    transport.push({
-      kind: "status",
-      interval_ms: SECOND,
-      frame_period_ms: SECOND,
-      paused: false,
-      display_idle: false,
-      on_battery: false,
-      performance: "off",
-      power_source: "adapter",
-      primary_iface: null,
-    });
+    transport.push(statusMessage(SECOND));
     transport.push({
       kind: "layout",
       layout_no: LAYOUT,

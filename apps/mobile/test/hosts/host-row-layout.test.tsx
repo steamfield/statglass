@@ -8,6 +8,7 @@ import { createMockTransport } from "@core/mock-transport";
 import { hostKeys } from "@core/query-keys";
 import { unwrap } from "@core/transport";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
+import { cpuFrame, statusMessage } from "@test/helpers/live-messages";
 import { mockAppState } from "@test/helpers/mock-app-state";
 import { renderWithProviders } from "@test/render";
 import { ExpoRoot } from "expo-router";
@@ -342,14 +343,7 @@ test("a status-only reconnect cannot revive the last summary or its disk warning
       series: [{ metric: "cpu.total", labels: [] }],
       kinds: ["gauge"],
     });
-    receive({
-      kind: "frame",
-      layout_no: 77,
-      timeline: 1,
-      ts_ms: NOW,
-      values: [37],
-      held: [37],
-    });
+    receive(cpuFrame(77, 1, NOW, 37));
   });
   expect(screen.getByText("37%")).toBeOnTheScreen();
   await act(() =>
@@ -430,17 +424,12 @@ test.each(["paused", "display_idle"])(
     await screen.findByRole("image", { name: /^CPU history(?!.*loading)/ });
     const status = (paused: boolean) =>
       act(() =>
-        transport.push({
-          kind: "status",
-          interval_ms: 1000,
-          frame_period_ms: 1000,
-          paused: paused && reason === "paused",
-          display_idle: paused && reason === "display_idle",
-          on_battery: false,
-          performance: "off",
-          power_source: "adapter",
-          primary_iface: null,
-        })
+        transport.push(
+          statusMessage(1000, {
+            paused: paused && reason === "paused",
+            display_idle: paused && reason === "display_idle",
+          })
+        )
       );
     const send = (ts_ms: number) =>
       act(() => {
@@ -450,14 +439,7 @@ test.each(["paused", "display_idle"])(
           series: [{ metric: "cpu.total", labels: [] }],
           kinds: ["gauge"],
         });
-        transport.push({
-          kind: "frame",
-          layout_no: 77,
-          timeline: 1,
-          ts_ms,
-          held: [37],
-          values: [37],
-        });
+        transport.push(cpuFrame(77, 1, ts_ms, 37));
       });
     await send(NOW);
     expect(screen.getByText("37%")).toBeOnTheScreen();

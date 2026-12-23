@@ -1,3 +1,4 @@
+import { statusMessage } from "@test/helpers/live-messages";
 /** Host card stack interaction, subscriptions and loading states. */
 
 import type { LiveMsg } from "@core/generated/types";
@@ -527,19 +528,7 @@ test("a paused host that sends no frames draws still charts", async () => {
   const view = await openCards({ transport });
   try {
     await waitFor(() => expect(transport.subscriberCount()).toBe(1));
-    await act(() =>
-      transport.push({
-        kind: "status",
-        interval_ms: 1000,
-        frame_period_ms: 1000,
-        paused: true,
-        display_idle: false,
-        on_battery: false,
-        performance: "off",
-        power_source: "adapter",
-        primary_iface: null,
-      })
-    );
+    await act(() => transport.push(statusMessage(1000, { paused: true })));
     for (const name of [/^CPU,/, /^GPU,/, /^Network,/])
       await waitFor(() =>
         expect(cardChart(name)).toHaveProp("accessibilityState", {

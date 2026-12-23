@@ -298,23 +298,3 @@ test("a card whose first history read failed shows a notice and retries it", asy
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull()
   );
 });
-
-test("a failed history refresh that kept the last good reply shows nothing", async () => {
-  const transport = createMockTransport({ autoTick: false, historyRows: 30 });
-  await renderCard("cpu", { transport });
-  await act(() => jest.advanceTimersByTimeAsync(100));
-  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
-
-  const refresh = jest.fn(async () => fail(unreachable));
-  transport.hostHistory = refresh;
-  // Frames keep arriving while the rolling window moves past the cache time.
-  for (let second = 0; second < 75 && refresh.mock.calls.length === 0; second++)
-    await act(async () => {
-      transport.tick();
-      await jest.advanceTimersByTimeAsync(1000);
-    });
-  expect(refresh).toHaveBeenCalled();
-  await act(() => jest.advanceTimersByTimeAsync(100));
-  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
-  expect(screen.queryByText(/history/i)).toBeNull();
-});

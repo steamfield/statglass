@@ -1,14 +1,21 @@
 import "react-native-gesture-handler/jestSetup";
 
-import { formatPercent } from "@core/format";
+import { eventLabel } from "@core/events";
+import { formatClockSeconds, formatPercent } from "@core/format";
 import type { SeriesKey } from "@core/generated/types";
+import { PAUSE_EXPLANATION } from "@core/history-state";
 import { createMockTransport, type MockTransport } from "@core/mock-transport";
 import { MINUTE_MS } from "@core/time-grid";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
+import { cpuPage } from "@test/helpers/history-replies";
+import { statusMessage } from "@test/helpers/live-messages";
 import {
   layoutChart,
   MODULE_TEST_NOW,
+  MODULE_TEST_NOW as now,
+  observeHistory,
   openModule,
+  PROCESS_EVENT as record,
   selectMoreRange,
   setModuleClock,
   waitForLiveSubscriber,
@@ -23,7 +30,7 @@ import {
   within,
 } from "@testing-library/react-native";
 import * as Haptics from "expo-haptics";
-import { Dimensions } from "react-native";
+import { AppState, Dimensions } from "react-native";
 import { createGestureController } from "react-native-gesture-handler/jest-utils";
 import { ModuleChart } from "@/module/module-chart";
 
@@ -224,17 +231,7 @@ const NETWORK_LAYOUT = 7;
 async function startNetworkRing(transport: MockTransport) {
   await waitForLiveSubscriber(transport);
   await act(() => {
-    transport.push({
-      kind: "status",
-      interval_ms: 1000,
-      frame_period_ms: 1000,
-      paused: false,
-      display_idle: false,
-      on_battery: false,
-      performance: "off",
-      power_source: "adapter",
-      primary_iface: null,
-    });
+    transport.push(statusMessage(1000));
     transport.push({
       kind: "layout",
       layout_no: NETWORK_LAYOUT,
@@ -380,4 +377,222 @@ test("large text reserves the readout before the first selection and keeps it af
   );
   expect(screen.getByTestId("reserved-chart-readout")).toBeOnTheScreen();
   expect(screen.queryByRole("button", CLEAR_PIN)).toBeNull();
+});
+
+test("scrubbing reads the selected bucket, a long press pins a gap and plays a haptic", async () => {
+  // No live rows, so the 15-minute chart draws the stubbed history.
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+  const history = observeHistory(transport, async (request) => ({
+    status: "ok",
+    data: cpuPage(request),
+  }));
+  const selection = jest
+    .spyOn(Haptics, "impactAsync")
+    .mockResolvedValue(undefined);
+  await openModule(transport, "cpu");
+  await layoutChart();
+  await waitFor(() =>
+    expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen()
+  );
+  const chart = screen.getByRole("adjustable", { name: "CPU history" });
+  const from = history.charts().at(-1)?.from_ms ?? now - 15 * MINUTE_MS;
+  await layoutChart("history-chart-plot");
+  expect(
+    screen.getByRole("note", { name: PAUSE_EXPLANATION })
+  ).toBeOnTheScreen();
+  const pan = createGestureController("history-pan");
+  await act(() => {
+    pan.begin({ x: 0 });
+    pan.activate({ x: 0 });
+  });
+  expect(screen.getByText("Total · 30%")).toBeOnTheScreen();
+  expect(screen.getByText(formatClockSeconds(from))).toBeOnTheScreen();
+  await act(() => pan.end());
+  expect(screen.queryByText("Total · 30%")).not.toBeOnTheScreen();
+
+  const longPress = createGestureController("history-pin");
+  await act(() => {
+    longPress.begin({ x: 25 });
+    longPress.activate({ x: 25 });
+    longPress.end();
+  });
+  expect(selection).toHaveBeenCalledTimes(1);
+  expect(selection).toHaveBeenCalledWith(Haptics.ImpactFeedbackStyle.Medium);
+  expect(screen.getAllByText(PAUSE_EXPLANATION).length).toBeGreaterThanOrEqual(
+    1
+  );
+  expect(screen.queryByText("Total · —")).not.toBeOnTheScreen();
+  expect(
+    screen.getByText(formatClockSeconds(from + MINUTE_MS))
+  ).toBeOnTheScreen();
+  expect(screen.getByText("1 min avg")).toBeOnTheScreen();
+  expect(chart).toHaveAccessibilityValue({
+    text: `${formatClockSeconds(from + MINUTE_MS)}, 1 min avg, ${PAUSE_EXPLANATION}`,
+  });
+  await fireEvent.press(screen.getByRole("button", { name: "Clear pin" }));
+  expect(
+    screen.queryByText(formatClockSeconds(from + MINUTE_MS))
+  ).not.toBeOnTheScreen();
+});
+
+test("the ceiling sits outside the plot and VoiceOver double-tap pins and clears", async () => {
+  // No live rows, so the 15-minute chart draws the stubbed history.
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+  observeHistory(transport, async (request) => ({
+    status: "ok",
+    data: cpuPage(request),
+  }));
+  const selection = jest
+    .spyOn(Haptics, "impactAsync")
+    .mockResolvedValue(undefined);
+  await openModule(transport, "cpu");
+  await layoutChart();
+  const plot = await screen.findByRole("adjustable", { name: "CPU history" });
+  await layoutChart("history-chart-plot");
+  for (const tick of ["100%", "50%", "0%", "now"])
+    expect(
+      within(screen.getByTestId("history-plot-layout")).getByText(tick)
+    ).toBeOnTheScreen();
+  await waitFor(() =>
+    expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen()
+  );
+  await fireEvent(plot, "accessibilityAction", {
+    nativeEvent: { actionName: "increment" },
+  });
+  expect(plot).toHaveAccessibilityValue({
+    text: /1 min avg, Total: 30%, System: No samples/,
+  });
+  await fireEvent(plot, "accessibilityAction", {
+    nativeEvent: { actionName: "increment" },
+  });
+  expect(plot).toHaveAccessibilityValue({
+    text: new RegExp(`1 min avg, ${PAUSE_EXPLANATION.replace(".", "\\.")}`),
+  });
+  await fireEvent(plot, "accessibilityTap");
+  expect(screen.getByRole("button", { name: "Clear pin" })).toBeOnTheScreen();
+  expect(selection).toHaveBeenCalledTimes(1);
+  expect(selection).toHaveBeenCalledWith(Haptics.ImpactFeedbackStyle.Medium);
+  await fireEvent(plot, "accessibilityTap");
+  expect(
+    screen.queryByRole("button", { name: "Clear pin" })
+  ).not.toBeOnTheScreen();
+});
+
+test("the right edge pins the last returned bucket time within the requested window", async () => {
+  // No live rows, so the 15-minute chart draws the stubbed history.
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+  const history = observeHistory(transport, async (request) => ({
+    status: "ok",
+    data: cpuPage(request),
+  }));
+  jest.spyOn(Haptics, "impactAsync").mockResolvedValue(undefined);
+  await openModule(transport, "cpu");
+  await layoutChart();
+  const plot = await screen.findByRole("adjustable", { name: "CPU history" });
+  await waitFor(() =>
+    expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen()
+  );
+  const request = history.charts().at(-1);
+  if (!request || request.to_ms === null)
+    throw new Error("History request did not include an end");
+  await layoutChart("history-chart-plot");
+  const pin = createGestureController("history-pin");
+  await act(() => {
+    pin.begin({ x: 300 });
+    pin.activate({ x: 300 });
+    pin.end();
+  });
+  expect(plot).toHaveAccessibilityValue({
+    text: `${formatClockSeconds(request.to_ms - MINUTE_MS)}, 1 min avg, No samples`,
+  });
+});
+
+test("a minute refresh keeps plotted samples, event rows, and the pinned reading while the reply is pending", async () => {
+  const initialAppState = AppState.currentState;
+  AppState.currentState = "active";
+  try {
+    // No live rows, so the 15-minute chart draws the stubbed history.
+    const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+    const history = observeHistory(transport, async (request) => ({
+      status: "ok",
+      data: {
+        ...cpuPage(request),
+        events: [record],
+        series: [
+          {
+            key: { metric: "cpu.total", labels: [] },
+            hold_ms: 0,
+            points: [
+              {
+                t: request.from_ms,
+                min: 29,
+                avg: 30,
+                max: 31,
+              },
+            ],
+          },
+        ],
+      },
+    }));
+    jest.spyOn(Haptics, "impactAsync").mockResolvedValue(undefined);
+    const view = await openModule(transport, "cpu");
+    await layoutChart();
+    try {
+      expect(await screen.findByText(eventLabel(record))).toBeOnTheScreen();
+      await waitFor(() =>
+        expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen()
+      );
+      const plot = () =>
+        screen.getByRole("adjustable", { name: "CPU history" });
+      const request = history.charts().at(-1);
+      if (!request) throw new Error("History request did not run");
+      const value = {
+        text: `${formatClockSeconds(request.from_ms)}, 1 min avg, Total: 30%, System: No samples`,
+      };
+      await layoutChart("history-chart-plot");
+      expect(
+        within(screen.getByTestId("history-plot-layout")).getByText("now")
+      ).toBeOnTheScreen();
+      const pin = createGestureController("history-pin");
+      await act(() => {
+        pin.begin({ x: 0 });
+        pin.activate({ x: 0 });
+        pin.end();
+      });
+      expect(plot()).toHaveAccessibilityValue(value);
+
+      history.read.mockImplementation(() => new Promise<never>(() => {}));
+      await act(() => jest.advanceTimersByTimeAsync(MINUTE_MS));
+      expect(history.charts()).toHaveLength(2);
+      // The pin freezes the frame, axis included.
+      expect(
+        within(screen.getByTestId("history-plot-layout")).getByText("now")
+      ).toBeOnTheScreen();
+      expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen();
+      expect(screen.getAllByText(eventLabel(record))).toHaveLength(2);
+      expect(
+        screen.getByRole("button", { name: "Clear pin" })
+      ).toBeOnTheScreen();
+      expect(plot()).toHaveAccessibilityValue(value);
+
+      await fireEvent.press(
+        screen.getByRole("tab", { name: "More, History range" })
+      );
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Last 7 days" })
+      );
+      // The watchdog replaced the silent subscription during that minute.
+      // A pin still describes its original frame, but a new range must start clean.
+      expect(screen.getByText("Loading history…")).toBeOnTheScreen();
+      expect(screen.queryByRole("button", { name: "Clear pin" })).toBeNull();
+      expect(plot()).toBeDisabled();
+      expect(plot()).toBeBusy();
+      expect(plot().props.accessibilityValue).toBeUndefined();
+      expect(screen.queryByText(eventLabel(record))).not.toBeOnTheScreen();
+    } finally {
+      await view.unmount();
+    }
+  } finally {
+    AppState.currentState = initialAppState;
+  }
 });
