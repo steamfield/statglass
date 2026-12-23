@@ -18,6 +18,9 @@ use super::{AgentInstallError, Output, Remote, StepOutcome};
 use crate::transport::shell_quote;
 use crate::{AgentEnv, AgentLayout, AgentPaths};
 
+mod linger;
+use linger::assert_linger_handled;
+
 const HOST_ID: &str = "11111111-1111-4111-8111-111111111111";
 const NEW_ID: &str = "22222222-2222-4222-8222-222222222222";
 const EPOCH: &str = "33333333-3333-4333-8333-333333333333";
@@ -55,6 +58,22 @@ esac
 exit 0
 "#;
 
+/// Records every call. `enable-linger` creates `state/linger` unless `state/refuse-linger`
+/// exists (no polkit permission); `show-user` answers from `state/linger`.
+const LOGINCTL: &str = r#"#!/bin/sh
+s=$STATGLASS_FAKE_STATE
+echo "loginctl $*" >> "$s/log"
+case $1 in
+  enable-linger)
+    if [ -e "$s/refuse-linger" ]; then echo "Failed to enable linger: Access denied" >&2; exit 1; fi
+    : > "$s/linger";;
+  show-user)
+    if [ -e "$s/linger" ]; then v=yes; else v=no; fi
+    case "$*" in *--value*) echo $v;; *) echo "Linger=$v";; esac;;
+esac
+exit 0
+"#;
+
 /// `cp` fails while `state/fail-cp` exists. `uname -m` says aarch64 where macOS says
 /// arm64, so validation sees a supported architecture under this machine's sh too.
 const STUBS: [(&str, &str); 5] = [
@@ -66,7 +85,7 @@ const STUBS: [(&str, &str); 5] = [
         "uname",
         "#!/bin/sh\nfor u in /usr/bin/uname /bin/uname; do if [ -x \"$u\" ]; then break; fi; done\nif [ \"$1\" = -m ]; then m=$(\"$u\" -m); if [ \"$m\" = arm64 ]; then m=aarch64; fi; echo \"$m\"; else exec \"$u\" \"$@\"; fi\n",
     ),
-    ("loginctl", "#!/bin/sh\necho no\n"),
+    ("loginctl", LOGINCTL),
     ("getenforce", "#!/bin/sh\necho Enforcing\n"),
     (
         "restorecon",
@@ -418,6 +437,7 @@ async fn lifecycle(shell: Shell, layout: AgentLayout) {
     assert_eq!(status.epoch.as_deref(), Some(EPOCH));
     assert_eq!(shell.read(&paths.binary).unwrap().as_bytes(), v1);
     assert!(shell.exists(&paths.unit));
+    assert_linger_handled(&shell, layout, &status);
     assert_eq!(
         shell.read(&paths.data_dir.join("settings.json")).unwrap(),
         r#"{"history":{"size_limit_mb":150}}"#

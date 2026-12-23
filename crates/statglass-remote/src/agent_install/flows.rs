@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::linger;
 use super::probe::{AgentStatus, LinuxProbe, probe_with};
 use super::upload::{drop_previous, upload_progress, upload_with};
 use super::{AgentInstallError, AgentTarget, Remote, Result, STEP_TIMEOUT, Ssh, run_script, unit};
@@ -313,8 +314,9 @@ fn running(text: &str) -> Result<AgentStatus> {
             status: None,
         });
     }
-    let status = AgentStatus::parse(line)?;
+    let mut status = AgentStatus::parse(line)?;
     if status.running {
+        status.warnings = linger::warnings_from_output(text);
         Ok(status)
     } else {
         Err(AgentInstallError::NotRunning {
@@ -324,6 +326,6 @@ fn running(text: &str) -> Result<AgentStatus> {
     }
 }
 
-fn key_values(text: &str) -> BTreeMap<&str, &str> {
+pub(super) fn key_values(text: &str) -> BTreeMap<&str, &str> {
     text.lines().filter_map(|l| l.split_once('=')).collect()
 }

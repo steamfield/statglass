@@ -4,7 +4,9 @@ use std::ffi::OsString;
 
 use serde::{Deserialize, Serialize};
 
-use super::{AgentInstallError, AgentTarget, Remote, Result, STEP_TIMEOUT, Ssh, run_script};
+use super::{
+    AgentInstallError, AgentTarget, Remote, Result, STEP_TIMEOUT, Ssh, linger, run_script,
+};
 use crate::install::InstallProbe;
 use crate::{AgentEnv, AgentLayout, RemoteError};
 
@@ -144,6 +146,11 @@ pub struct AgentStatus {
     pub data_dir: String,
     #[serde(default)]
     pub socket: String,
+    /// What the install, update or restart that returned this status leaves for the
+    /// person to do, such as turning linger on by hand. Never part of the agent's own
+    /// status line.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 impl AgentStatus {
@@ -444,10 +451,7 @@ impl LinuxProbe {
     pub fn warnings(&self) -> Vec<String> {
         let mut out = Vec::new();
         if self.layout() == AgentLayout::User && self.linger != Some(true) {
-            out.push(format!(
-                "{0} is not lingering, so the agent stops when {0} logs out and starts only at their next login. To keep it running, run `sudo loginctl enable-linger {0}`",
-                self.user
-            ));
+            out.push(linger::will_enable(&self.user));
         }
         out
     }

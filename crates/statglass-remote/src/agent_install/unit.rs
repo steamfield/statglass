@@ -1,6 +1,6 @@
 //! The systemd side: the scripts that write the unit through the agent, start and stop
 //! it, and wait for the daemon. Each takes a target's [`Words`].
-use super::Words;
+use super::{Words, linger};
 use crate::agent_layout::{UNIT_NAME, UPDATE_TIMER};
 
 /// The history files an update copies aside: the database and its WAL and shared
@@ -26,14 +26,15 @@ printf "status=%s\n" "$out"
     )
 }
 
-/// After an upload: write the unit, record the history budget, enable and start it.
+/// After an upload: write the unit, record the history budget, turn linger on for a user
+/// layout, enable and start the unit.
 pub(crate) fn activate(w: &Words, configure_json: &str) -> String {
     format!(
         r#"set -eu
 {bin} install-unit{all} >/dev/null
 {bin} configure {configure_json}{data_only} >/dev/null
 {systemctl} daemon-reload
-{systemctl} enable --now {UNIT_NAME}
+{linger}{systemctl} enable --now {UNIT_NAME}
 {systemctl} enable --now {UPDATE_TIMER}
 set +e
 {wait}"#,
@@ -41,6 +42,7 @@ set +e
         all = w.all,
         data_only = w.data_only,
         systemctl = w.systemctl,
+        linger = linger::enable_script(w),
         // The daemon waits up to 3 s for Docker names before it binds its socket.
         wait = wait_running(w, 10),
     )
@@ -70,19 +72,21 @@ done
     )
 }
 
-/// After an update's upload: rewrite the unit with the new binary and start it.
+/// After an update's upload: rewrite the unit with the new binary, turn linger on for a
+/// user layout and start it.
 pub(crate) fn restart(w: &Words) -> String {
     format!(
         r#"set -eu
 {bin} install-unit{all} >/dev/null
 {systemctl} daemon-reload
-{systemctl} start {UNIT_NAME}
+{linger}{systemctl} start {UNIT_NAME}
 {systemctl} enable --now {UPDATE_TIMER}
 set +e
 {wait}"#,
         bin = w.bin,
         all = w.all,
         systemctl = w.systemctl,
+        linger = linger::enable_script(w),
         wait = wait_running(w, 10),
     )
 }
@@ -160,18 +164,20 @@ rc=$?
     )
 }
 
-/// Restarts the daemon in place, clearing a failed state first so a unit that hit its
-/// start limit can start again, and waits for it to answer. A fresh process reopens its
+/// Restarts the daemon in place, turning linger on first for a user layout and clearing a
+/// failed state so a unit that hit its start limit can start again, and waits for it to
+/// answer. A fresh process reopens its
 /// history, which recovers a daemon that came up live-only (a full disk at start).
 pub(crate) fn restart_service(w: &Words) -> String {
     format!(
         r#"set -u
-{systemctl} reset-failed {UNIT_NAME} >/dev/null 2>&1
+{linger}{systemctl} reset-failed {UNIT_NAME} >/dev/null 2>&1
 {systemctl} restart {UNIT_NAME}
 rc=$?
 {wait}exit $rc
 "#,
         systemctl = w.systemctl,
+        linger = linger::enable_script(w),
         wait = wait_running(w, 10),
     )
 }
@@ -232,7 +238,8 @@ exit 0
 /// ending this connection cannot interrupt replacement or recovery.
 pub(crate) fn request_update(w: &Words) -> String {
     format!(
-        "set -eu\n{} update --request{}\n{}",
+        "set -eu\n{}{} update --request{}\n{}",
+        linger::enable_script(w),
         w.bin,
         w.all,
         wait_running(w, 10)
