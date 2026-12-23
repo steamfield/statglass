@@ -1,5 +1,5 @@
 //! Per-route failure recording and refinement against this Mac's network.
-use super::{ConnectionFailureKind as K, ConnectionStatus, RouteFailure};
+use super::{ConnectionFailureKind as K, ConnectionStatus, IncompatibleSide, RouteFailure};
 use crate::network::LocalNetwork;
 use crate::{RemoteError, Route, UnreachableKind};
 
@@ -262,4 +262,63 @@ fn blocking_failures_survive_an_offline_probe() {
         lan_up: false,
     });
     assert_eq!(status.failure_kind, Some(K::HostKey));
+}
+
+#[test]
+fn a_changed_identity_beside_a_timeout_still_offers_re_pairing() {
+    let actual = statglass_schema::HostId(uuid::Uuid::from_u128(3));
+    let mismatch = || RemoteError::IdentityMismatch {
+        alias: "studio.local".into(),
+        expected: statglass_schema::HostId(uuid::Uuid::from_u128(2)),
+        actual,
+    };
+    let timeout = || RemoteError::Timeout("timed out".into());
+    for error in [both(mismatch(), timeout()), both(timeout(), mismatch())] {
+        let mut status = ConnectionStatus::default();
+        status.record_failure(&error, None);
+        assert_eq!(status.identity_changed, Some(actual));
+        assert!(status.retrying && !status.incompatible);
+        assert_eq!(status.failure_kind, Some(K::Timeout));
+
+        status.record_failure(&timeout(), None);
+        assert_eq!(status.identity_changed, None);
+    }
+}
+
+#[test]
+fn an_incompatible_peer_beside_a_timeout_still_reports_its_side_and_version() {
+    let mut status = ConnectionStatus {
+        remote_version: Some("0.2.0".into()),
+        ..Default::default()
+    };
+    status.record_failure(
+        &both(
+            RemoteError::Timeout("timed out".into()),
+            RemoteError::IncompatiblePeer {
+                version: "0.1.0".into(),
+                reason: "protocol 1 is below 2".into(),
+                side: Some(IncompatibleSide::Host),
+            },
+        ),
+        None,
+    );
+    assert!(status.incompatible && status.retrying);
+    assert_eq!(status.incompatible_side, Some(IncompatibleSide::Host));
+    assert_eq!(status.remote_version.as_deref(), Some("0.1.0"));
+    assert_eq!(status.failure_kind, Some(K::Timeout));
+}
+
+#[test]
+fn a_blocked_route_beside_a_timeout_retries_and_keeps_both_failures() {
+    let mut status = ConnectionStatus::default();
+    status.record_failure(
+        &both(
+            RemoteError::HostKey("changed".into()),
+            RemoteError::Timeout("timed out".into()),
+        ),
+        None,
+    );
+    assert!(status.retrying);
+    let kinds: Vec<_> = status.route_failures.iter().map(|r| r.kind).collect();
+    assert_eq!(kinds, [K::HostKey, K::Timeout]);
 }

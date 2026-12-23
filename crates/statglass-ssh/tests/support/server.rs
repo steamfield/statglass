@@ -9,12 +9,15 @@ use russh::{
 use statglass_session::{Endpoint, PinnedHostKey, RemoteCommand, Route, Target};
 use std::{
     pin::Pin,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
     task::{Context, Poll},
     time::Duration,
 };
 use tokio::{
-    io::{self, AsyncRead, AsyncWrite, AsyncWriteExt, DuplexStream, ReadBuf},
+    io::{self, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, ReadBuf},
     net::TcpListener,
     sync::{Notify, mpsc, oneshot},
     task::JoinHandle,
@@ -53,6 +56,8 @@ pub struct Script {
     pub exit_before_output: Option<u32>,
     /// The identification line the server sends, such as `SSH-2.0-Tailscale`.
     pub server_id: Option<&'static str>,
+    /// The compression methods the server accepts, or russh's defaults.
+    pub compression: Option<&'static [russh::compression::Name]>,
 }
 
 pub struct Server {
@@ -61,6 +66,7 @@ pub struct Server {
     task: JoinHandle<()>,
     auth_gate: Arc<Notify>,
     mute: Option<oneshot::Sender<()>>,
+    sent_bytes: Arc<AtomicU64>,
 }
 
 impl Server {
@@ -110,6 +116,9 @@ impl Server {
         if let Some(id) = script.server_id {
             config.server_id = russh::SshId::Standard(id.into());
         }
+        if let Some(compression) = script.compression {
+            config.preferred.compression = compression.into();
+        }
         let config = Arc::new(config);
         let (event, events) = mpsc::unbounded_channel();
         let auth_gate = Arc::new(Notify::new());
@@ -120,14 +129,21 @@ impl Server {
             event,
         };
         let (mute, muted) = oneshot::channel();
-        let task = tokio::spawn(serve(listener, config, handler, muted));
+        let sent_bytes = Arc::new(AtomicU64::new(0));
+        let task = tokio::spawn(serve(listener, config, handler, muted, sent_bytes.clone()));
         Self {
             endpoint,
             events,
             task,
             auth_gate,
             mute: Some(mute),
+            sent_bytes,
         }
+    }
+
+    /// Bytes the server has put on the TCP connection so far, SSH's own included.
+    pub fn sent_bytes(&self) -> u64 {
+        self.sent_bytes.load(Ordering::Relaxed)
     }
 
     pub fn mute_replies(&mut self) {
@@ -162,6 +178,7 @@ async fn serve(
     config: Arc<server::Config>,
     handler: Handler,
     muted: oneshot::Receiver<()>,
+    sent_bytes: Arc<AtomicU64>,
 ) {
     let (tcp, _) = listener.accept().await.unwrap();
     drop(listener);
@@ -185,7 +202,7 @@ async fn serve(
             Ok(()) = muted => {
                 let _ = io::copy(&mut server_read, &mut io::sink()).await;
             }
-            _ = io::copy(&mut server_read, &mut client_write) => {}
+            _ = relay_counted(&mut server_read, &mut client_write, &sent_bytes) => {}
         }
         let _ = client_write.shutdown().await;
         drop(server_read);
@@ -202,6 +219,23 @@ async fn serve(
         }
     };
     tokio::join!(receive, send, serve);
+}
+
+/// Copies until either side ends, counting what the client's side was sent.
+async fn relay_counted(
+    from: &mut (impl AsyncRead + Unpin),
+    to: &mut (impl AsyncWrite + Unpin),
+    sent_bytes: &AtomicU64,
+) -> io::Result<()> {
+    let mut buffer = vec![0; 8 * 1024];
+    loop {
+        let read = from.read(&mut buffer).await?;
+        if read == 0 {
+            return Ok(());
+        }
+        sent_bytes.fetch_add(read as u64, Ordering::Relaxed);
+        to.write_all(&buffer[..read]).await?;
+    }
 }
 
 struct ObservedSession {

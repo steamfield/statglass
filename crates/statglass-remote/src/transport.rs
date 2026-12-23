@@ -29,7 +29,7 @@ pub struct EndpointConfig {
     pub command: RemoteCommand,
 }
 
-/// SSH's own limit for TCP connect and authentication on one route, 5 s.
+/// SSH's own limit for TCP connect and authentication on one route, 10 s.
 const SSH_CONNECT_TIMEOUT_ARG: &str = "-oConnectTimeout=10";
 const SSH_PROGRAM: &str = "/usr/bin/ssh";
 impl EndpointConfig {
@@ -109,8 +109,11 @@ impl OpenSshDialer {
         }
     }
 
+    /// The monitoring session's command. Its stream of repeated field names compresses
+    /// well, unlike the archives that install commands upload.
     fn command(&self, endpoint: &Endpoint, target: &Target) -> Result<Command> {
         let mut command = ssh_command_base(&self.program, &target.host)?;
+        command.arg("-oCompression=yes");
         if let Some(port) = endpoint.port {
             command.arg(format!("-oPort={port}"));
         }
