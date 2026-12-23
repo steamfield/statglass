@@ -32,7 +32,7 @@ fn cursor(seq: i64) -> Cursor {
 #[derive(Default)]
 struct FarMirror {
     cursors: Mutex<HashMap<Tier, Cursor>>,
-    s10_through: Option<i64>,
+    s10_through: Mutex<Option<i64>>,
     /// The `last_seq` and `first` of each page of the newest hour.
     heads: Mutex<Vec<(i64, bool)>>,
     stored: Mutex<Vec<(Tier, i64)>>,
@@ -48,7 +48,7 @@ impl FarMirror {
     fn synced(behind_ms: i64) -> Self {
         Self {
             cursors: Mutex::new(TIERS.iter().map(|tier| (*tier, cursor(5))).collect()),
-            s10_through: Some(HOST_NOW - behind_ms),
+            s10_through: Mutex::new(Some(HOST_NOW - behind_ms)),
             ..Default::default()
         }
     }
@@ -65,7 +65,7 @@ impl MirrorSink for FarMirror {
     }
 
     fn recent_watermark(&self) -> std::result::Result<Option<i64>, MirrorError> {
-        Ok(self.s10_through)
+        Ok(*self.s10_through.lock_ok())
     }
 
     fn ingest(&self, page: SyncPage, _: SyncKinds) -> std::result::Result<(), MirrorError> {
@@ -228,7 +228,7 @@ async fn the_newest_hour_comes_after_recent_rows_and_before_every_tier_coarsest_
     let first = host.sync_asked(Tier::S10).await;
     assert_eq!(first.after, None);
     assert_about(first.from_ms, HOST_NOW - HOUR);
-    assert_eq!(first.max_bytes, Some(32 * 1024));
+    assert_eq!(first.max_bytes, Some(64 * 1024));
     host.reply(page(Tier::S10, 900, true, vec![])).await;
     let second = host.sync_asked(Tier::S10).await;
     assert_eq!(second.after, Some(cursor(900)));
@@ -251,7 +251,7 @@ async fn the_newest_hour_comes_after_recent_rows_and_before_every_tier_coarsest_
 #[tokio::test(start_paused = true)]
 async fn the_newest_hour_is_skipped_when_the_mirror_is_less_than_an_hour_behind() {
     let pruned_empty = FarMirror {
-        s10_through: None,
+        s10_through: Mutex::new(None),
         ..FarMirror::synced(0)
     };
     for (case, mirror, first) in [
@@ -725,4 +725,46 @@ async fn ring_reads_around_a_round(behind_ms: i64) -> [u32; 3] {
 async fn the_ring_refills_again_once_minutes_older_than_the_snapshot_have_landed() {
     assert_eq!(ring_reads_around_a_round(40 * MINUTE).await, [1, 2, 2]);
     assert_eq!(ring_reads_around_a_round(4 * MINUTE).await, [1, 1, 1]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_round_does_not_forget_the_minutes_the_ring_misses() {
+    let mirror = Arc::new(FarMirror::synced(40 * MINUTE));
+    let mut phone = Phone::new(Route::Lan, Some(mirror.clone()));
+    let handle = phone.start();
+    handle.control().set_detail_interest(true);
+    let mut host = Host::connect(&mut phone).await;
+    host.recent_asked().await;
+    host.reply(no_recent_rows()).await;
+    for tier in [Tier::M15, Tier::M1] {
+        host.sync_asked(tier).await;
+        host.reply(page(tier, 6, false, vec![])).await;
+    }
+    host.sync_asked(Tier::S10).await;
+    host.reply(page(Tier::S10, 6, true, vec![])).await;
+    host.sync_asked(Tier::S10).await;
+    // Most of the rows have landed when the host fails to read the rest.
+    *mirror.s10_through.lock_ok() = Some(HOST_NOW - MINUTE);
+    host.reply(Message::Error {
+        code: statglass_proto::ErrorCode::Internal,
+        message: "disk read failed".into(),
+    })
+    .await;
+    let mut tiers = 0;
+    while tiers < 3 {
+        match host.asked().await {
+            Message::SyncRequest(request) => {
+                let seq = request.after.unwrap().seq + 1;
+                host.reply(page(request.tier, seq, false, vec![])).await;
+                tiers += 1;
+            }
+            Message::RecentRequest { .. } => host.reply(no_recent_rows()).await,
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    assert_eq!(mirror.ring_reads.load(Ordering::SeqCst), 1);
+    host.recent_asked().await;
+    host.reply(no_recent_rows()).await;
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!(mirror.ring_reads.load(Ordering::SeqCst), 2);
 }

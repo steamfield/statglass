@@ -75,6 +75,9 @@ export interface TimelineData {
  */
 const TIER_REQUEST: TierRequest = "auto";
 
+/** How early a bucket may seem to close: minute buckets must still count as a minute. */
+const FRAME_JITTER_MS = 5_000;
+
 /**
  * History for every lane over the window the view asks for. Rust answers
  * through now (D-092). While following Live the window ends at the start of
@@ -192,7 +195,7 @@ export function useTimelineData(
       const wholeAt = wholeReadAt.current.get(queryKey) ?? 0;
       const copied =
         state.data.unsynced.length > 0 &&
-        requestedAt - wholeAt >= MINUTE_POLL_MS;
+        requestedAt - wholeAt >= MINUTE_POLL_MS - FRAME_JITTER_MS;
       const tail = copied
         ? null
         : tailRange(

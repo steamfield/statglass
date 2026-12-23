@@ -53,7 +53,8 @@ pub(super) struct HistorySync<'a> {
 /// its last minutes, so after a longer absence it is refilled once the rest has landed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RingCatchUp {
-    /// The round under way began this far behind, or not.
+    /// No round has finished. `behind` once one began with minutes older than the recent
+    /// snapshot to copy, even if it then failed with some of them landed.
     Waiting { behind: bool },
     /// A round has finished. Later ones trail by the host's commit period, never more.
     Done,
@@ -299,7 +300,7 @@ impl Session<'_> {
         self.sync.epoch_known = true;
         self.sync.round_at = Instant::now();
         self.sync.progress = SyncProgress::begin(now, survey.missing_from());
-        if self.sync.ring != RingCatchUp::Done {
+        if self.sync.ring == (RingCatchUp::Waiting { behind: false }) {
             self.sync.ring = RingCatchUp::Waiting {
                 behind: survey.beyond_recent(now),
             };

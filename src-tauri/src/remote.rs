@@ -287,7 +287,12 @@ impl RemoteManager {
         let Some(sink) = self.mirrors.lock_ok().get(&host).map(|m| m.sink.clone()) else {
             return Vec::new();
         };
-        sink.unsynced(tier, self.now_ms(host))
+        let copying = self
+            .statuses
+            .lock_ok()
+            .get(&host)
+            .is_some_and(|status| status.sync == RemoteSync::CatchingUp);
+        sink.unsynced(tier, self.now_ms(host), copying)
             .unwrap_or_else(|error| {
                 tracing::debug!(%host, %error, "could not tell which history is unsynced");
                 Vec::new()

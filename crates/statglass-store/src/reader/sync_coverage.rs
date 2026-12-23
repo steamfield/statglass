@@ -17,6 +17,10 @@ use crate::error::Result;
 const S10_LAG_MS: i64 = 5 * 60_000;
 /// How far the newest minute may trail the newest 15-minute row: one 15-minute bucket.
 const M1_LAG_MS: i64 = 15 * 60_000;
+/// How long before the rows held in memory an Auto read may start and still use the 10 s
+/// tier. The held hour is counted from when it was asked for, so a one-hour chart starts a
+/// little before it, and a coarser tier with nothing recent would leave the chart empty.
+const MEMORY_LEAD_MS: i64 = 5 * 60_000;
 
 /// The start of the newest stored bucket in each tier, `None` for a tier with no rows.
 #[derive(Clone, Copy, Debug, Default)]
@@ -55,7 +59,7 @@ fn keeps_up(finer: Option<i64>, coarser: Option<i64>, lag_ms: i64) -> bool {
 
 impl Reader {
     /// 10 s rows from this time on are held in memory beside the store, so an Auto read
-    /// that starts there may use the 10 s tier while its durable rows are still arriving.
+    /// that starts there, or a few minutes before, may use the 10 s tier while its durable rows are still arriving.
     /// `None` when nothing is held. Applies to reads that merge in-memory rows; a CSV
     /// export reads stored rows alone and ignores it.
     pub fn set_memory_from(&mut self, from_ms: Option<i64>) {
@@ -74,7 +78,9 @@ impl Reader {
         if !self.has_sync_cursor(host_ref)? {
             return Ok(retained);
         }
-        if retained == Tier::S10 && memory_from.is_some_and(|held| from_ms >= held) {
+        if retained == Tier::S10
+            && memory_from.is_some_and(|held| from_ms >= held.saturating_sub(MEMORY_LEAD_MS))
+        {
             return Ok(Tier::S10);
         }
         let newest = NewestRows {

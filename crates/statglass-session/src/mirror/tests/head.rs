@@ -259,7 +259,8 @@ fn a_head_never_holds_more_than_its_limit() {
     assert_eq!(m.held().len(), 400);
     assert_eq!(m.held().first(), Some(&kept_from), "the newest are kept");
     assert_eq!(m.chart(kept_from, TS).0, Tier::S10);
-    assert_eq!(m.chart(kept_from - S10, TS).0, Tier::M1);
+    let allowed_lead = 5 * MIN;
+    assert_eq!(m.chart(kept_from - allowed_lead - S10, TS).0, Tier::M1);
 }
 
 #[test]
@@ -413,7 +414,7 @@ fn head_rows_keep_the_series_caps() {
 fn the_stretch_between_the_durable_rows_and_the_head_is_unsynced() {
     let host = hours_behind();
     let through = DURABLE_TO + S10;
-    let spans = |tier| host.mirror.unsynced(tier, TS).unwrap();
+    let spans = |tier| host.mirror.unsynced(tier, TS, false).unwrap();
     assert_eq!(spans(Tier::S10), [(through, TS)], "nothing in memory");
     assert_eq!(spans(Tier::M1), [], "the minutes are current");
 
@@ -435,7 +436,10 @@ fn a_head_does_not_cover_minutes_that_have_not_arrived() {
     host.head(rows(later - HOUR, later, 20.), true, false)
         .unwrap();
     for tier in [Tier::M1, Tier::M15] {
-        assert_eq!(host.mirror.unsynced(tier, later).unwrap(), [(TS, later)]);
+        assert_eq!(
+            host.mirror.unsynced(tier, later, false).unwrap(),
+            [(TS, later)]
+        );
     }
 }
 
@@ -446,7 +450,7 @@ fn a_host_out_of_reach_is_unsynced_from_its_last_row_on() {
     let hole = (DURABLE_TO + S10, TS - HOUR);
     let at = |tier, minutes| {
         let now = TS + minutes * MIN;
-        host.mirror.unsynced(tier, now).unwrap()
+        host.mirror.unsynced(tier, now, false).unwrap()
     };
     // Rows committed every 5 minutes, copied every 5 on battery, and an open minute.
     assert_eq!(at(Tier::S10, 11), [hole], "a current mirror's lag");
@@ -471,12 +475,28 @@ fn a_fifteen_minute_read_counts_the_minutes_that_continue_it() {
         )
     };
     host.mirror.ingest(quarters, SyncKinds::ALL).unwrap();
-    assert_eq!(host.mirror.unsynced(Tier::M15, TS).unwrap(), []);
+    assert_eq!(host.mirror.unsynced(Tier::M15, TS, false).unwrap(), []);
 }
 
 #[test]
 fn a_mirror_without_rows_does_not_guess_how_far_back_history_goes() {
     let dir = tempfile::tempdir().unwrap();
     let empty = mirror(dir.path(), 2);
-    assert_eq!(empty.unsynced(Tier::M1, TS).unwrap(), []);
+    assert_eq!(empty.unsynced(Tier::M1, TS, false).unwrap(), []);
+}
+
+/// The first minutes with a new host: its charts wait for history, they have no gap.
+#[test]
+fn a_mirror_without_rows_is_unsynced_up_to_its_head_while_a_round_copies_them() {
+    let epoch = Uuid::from_u128(9);
+    let dir = tempfile::tempdir().unwrap();
+    let empty = mirror(dir.path(), 2);
+    empty.cursor(Tier::S10, epoch, SyncKinds::ALL).unwrap();
+    let unsynced = |tier| empty.unsynced(tier, TS, true).unwrap();
+    assert_eq!(unsynced(Tier::S10), [(0, TS)]);
+    empty
+        .head(s10_page(epoch, rows(TS - HOUR, TS, 20.), false), true)
+        .unwrap();
+    assert_eq!(unsynced(Tier::S10), [(0, TS - HOUR)]);
+    assert_eq!(unsynced(Tier::M1), [(0, TS)]);
 }

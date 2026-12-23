@@ -1,8 +1,10 @@
 //! How many bytes of history to ask for at a time, from how fast earlier pages came.
 use std::time::Duration;
 
-const START_BYTES: u32 = 32 * 1024;
-const FLOOR_BYTES: u32 = 16 * 1024;
+/// Every page repeats its series layouts, over 12 KiB on a busy Linux host, so a page much
+/// smaller than this carries a row or two and a slow link spends itself on layouts.
+const FLOOR_BYTES: u32 = 64 * 1024;
+const START_BYTES: u32 = FLOOR_BYTES;
 const CAP_BYTES: u32 = 256 * 1024;
 /// How long one page should spend on the wire: long enough that a distant link is not
 /// mostly waiting, short enough that live frames and recent rows get their turn.
@@ -65,8 +67,8 @@ mod tests {
     }
 
     #[test]
-    fn a_page_starts_at_32_kib() {
-        assert_eq!(PageSize::new().bytes(), 32 * KB);
+    fn a_page_starts_at_64_kib() {
+        assert_eq!(PageSize::new().bytes(), 64 * KB);
     }
 
     #[test]
@@ -74,8 +76,8 @@ mod tests {
         for (link, rtt_ms, bytes_per_s, settles_in) in [
             ("a fast LAN", 1, 100e6, 256 * KB..=256 * KB),
             ("250 ms and 1 MB/s", 250, 1e6, 128 * KB..=256 * KB),
-            ("50 KB/s", 250, 50e3, 16 * KB..=64 * KB),
-            ("5 KB/s", 250, 5e3, 16 * KB..=16 * KB),
+            ("50 KB/s", 250, 50e3, 64 * KB..=64 * KB),
+            ("5 KB/s", 250, 5e3, 64 * KB..=64 * KB),
             // Distance alone must not shrink a page: 900 ms of each wait is round trip.
             (
                 "a satellite at 200 KB/s",
@@ -92,29 +94,32 @@ mod tests {
     #[test]
     fn one_page_at_most_doubles_or_halves_the_budget() {
         let mut fast = PageSize::new();
-        fast.observe(32 * 1024, Duration::from_millis(1), Duration::ZERO);
-        assert_eq!(fast.bytes(), 64 * KB);
-        fast.observe(64 * 1024, Duration::from_secs(60), Duration::ZERO);
-        assert_eq!(fast.bytes(), 32 * KB);
+        fast.observe(64 * 1024, Duration::from_millis(1), Duration::ZERO);
+        assert_eq!(fast.bytes(), 128 * KB);
+        fast.observe(128 * 1024, Duration::from_millis(1), Duration::ZERO);
+        assert_eq!(fast.bytes(), 256 * KB);
+        fast.observe(256 * 1024, Duration::from_secs(60), Duration::ZERO);
+        assert_eq!(fast.bytes(), 128 * KB);
     }
 
     #[test]
     fn a_reply_quicker_than_the_smallest_round_trip_counts_as_fast() {
         let mut size = PageSize::new();
         size.observe(
-            32 * 1024,
+            64 * 1024,
             Duration::from_millis(10),
             Duration::from_millis(20),
         );
-        assert_eq!(size.bytes(), 64 * KB);
+        assert_eq!(size.bytes(), 128 * KB);
     }
 
     #[test]
     fn the_short_last_page_of_a_tier_shrinks_the_budget_only_when_it_was_slow() {
         let mut size = PageSize::new();
+        size.observe(64 * 1024, Duration::from_millis(1), Duration::ZERO);
         size.observe(200, Duration::from_millis(80), Duration::ZERO);
-        assert_eq!(size.bytes(), 32 * KB);
+        assert_eq!(size.bytes(), 128 * KB);
         size.observe(200, Duration::from_secs(2), Duration::ZERO);
-        assert_eq!(size.bytes(), 16 * KB);
+        assert_eq!(size.bytes(), 64 * KB);
     }
 }

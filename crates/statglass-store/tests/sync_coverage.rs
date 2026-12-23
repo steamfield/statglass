@@ -160,12 +160,18 @@ fn a_range_inside_the_rows_held_in_memory_reads_the_ten_second_tier() {
     assert_eq!(auto_tier(&mut reader, m.host, NOW - HOUR), Tier::M1);
 
     reader.set_memory_from(Some(NOW - HOUR));
-    assert_eq!(auto_tier(&mut reader, m.host, NOW - HOUR), Tier::S10);
-    assert_eq!(
-        auto_tier(&mut reader, m.host, NOW - HOUR - 1),
-        Tier::M1,
-        "the range starts before the held rows"
-    );
+    for (before_held_rows, tier) in [
+        (0, Tier::S10),
+        (5 * MIN, Tier::S10),
+        (5 * MIN + 1, Tier::M1),
+    ] {
+        let from = NOW - HOUR - before_held_rows;
+        assert_eq!(
+            auto_tier(&mut reader, m.host, from),
+            tier,
+            "{before_held_rows}"
+        );
+    }
 
     reader.set_memory_from(None);
     assert_eq!(auto_tier(&mut reader, m.host, NOW - HOUR), Tier::M1);

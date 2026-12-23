@@ -264,10 +264,14 @@ impl Session<'_> {
             return Err(RemoteError::Protocol("heartbeat nonce mismatch".into()));
         }
         let round_trip = sent.elapsed();
-        self.fastest_pong = Some(
-            self.fastest_pong
-                .map_or(round_trip, |rtt| rtt.min(round_trip)),
-        );
+        let fastest = self.fastest_pong;
+        self.fastest_pong = Some(fastest.map_or(round_trip, |rtt| rtt.min(round_trip)));
+        if self.process_pace.observe(round_trip, fastest) {
+            let interest = self.control.borrow().interest.clone();
+            if interest.process_period_ms.is_some() {
+                self.pending_interest = Some(interest);
+            }
+        }
         if !self.clock_ready || round_trip <= CLOCK_ROUND_TRIP {
             let one_way = round_trip.min(CLOCK_ROUND_TRIP).as_millis() as i64 / 2;
             self.source

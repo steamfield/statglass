@@ -34,12 +34,21 @@ impl SyncWatermark {
 impl Mirror {
     /// The `[from, to)` stretches up to `now_ms`, oldest first, that a read of `tier`
     /// cannot show because their rows are still on the host. Empty when the mirror is as
-    /// current as syncing keeps it, and when it holds no rows of `tier` at all, because
-    /// then nothing says how far back the host's history goes. Blocking: reads the
-    /// watermark.
-    pub fn unsynced(&self, tier: Tier, now_ms: i64) -> Result<Vec<(i64, i64)>, MirrorError> {
-        let Some(durable_to) = self.sync_watermark()?.read_through(tier) else {
-            return Ok(Vec::new());
+    /// current as syncing keeps it.
+    ///
+    /// With no rows of `tier` at all, nothing says how far back the host's history goes.
+    /// While a round is `copying` them, everything before the rows in memory counts as
+    /// still to come; otherwise nothing does. Blocking: reads the watermark.
+    pub fn unsynced(
+        &self,
+        tier: Tier,
+        now_ms: i64,
+        copying: bool,
+    ) -> Result<Vec<(i64, i64)>, MirrorError> {
+        let durable_to = match self.sync_watermark()?.read_through(tier) {
+            Some(through) => through,
+            None if copying => 0,
+            None => return Ok(Vec::new()),
         };
         let slack = tier.bucket_ms().unwrap_or(0).max(ORDINARY_LAG_MS);
         let mut held: Vec<(i64, i64)> = self

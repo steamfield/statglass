@@ -30,6 +30,7 @@ mod page_size;
 #[cfg(test)]
 mod phone_tests;
 mod policy;
+mod process_pace;
 mod queries;
 mod quiesce;
 mod recent;
@@ -40,6 +41,7 @@ mod transition_log;
 use backoff::Backoff;
 use control::Control;
 pub use policy::{NETWORK_CHANGE_PROBE, SourceOptions};
+use process_pace::ProcessPace;
 use quiesce::{ActiveRun, MirrorWork, MirrorWrite, RunStatus};
 use route_watch::RouteWatch;
 pub use status::{ConnectionFailureKind, ConnectionStatus, IncompatibleSide, RouteFailure};
@@ -456,6 +458,7 @@ async fn session_loop(
         outstanding_ping: None,
         last_message: Instant::now(),
         fastest_pong: None,
+        process_pace: ProcessPace::new(),
         last_live_ms: None,
         // Without a sink there is nowhere to sync into; recent rows refill the ring.
         sync: HistorySync::new(source.mirror.as_deref().map_or(&[], MirrorSink::sync_tiers)),
@@ -543,6 +546,7 @@ struct Session<'a> {
     last_message: Instant,
     /// The smallest heartbeat round trip seen this session.
     fastest_pong: Option<Duration>,
+    process_pace: ProcessPace,
     /// The time of the last live frame of this stretch of detail, on the host's clock.
     last_live_ms: Option<i64>,
     sync: HistorySync<'a>,
@@ -908,6 +912,7 @@ mod tests {
             outstanding_ping: None,
             last_message: Instant::now(),
             fastest_pong: None,
+            process_pace: ProcessPace::new(),
             last_live_ms: None,
             sync: HistorySync::new(&[Tier::S10, Tier::M1, Tier::M15]),
             history_available: true,

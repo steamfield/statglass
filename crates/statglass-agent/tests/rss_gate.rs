@@ -122,8 +122,10 @@ impl Viewer {
     }
 
     /// Syncs the whole 10 s tier, then reads on until two live frames have come in all.
-    /// Returns the rows received and the live frames that came during the sync.
-    async fn sync(mut self) -> (usize, usize) {
+    /// Returns the rows received, and the live frames that came during the sync with how
+    /// long that took.
+    async fn sync(mut self) -> (usize, usize, Duration) {
+        let started = Instant::now();
         let interest = RemoteInterest {
             detail: true,
             process_period_ms: Some(1_000),
@@ -151,13 +153,13 @@ impl Viewer {
             };
             rows += page.rows.len();
             if !page.more {
-                let during_sync = frames.len();
+                let (during_sync, took) = (frames.len(), started.elapsed());
                 while frames.len() < 2 {
                     if let Message::Live(frame) = self.read().await {
                         frames.insert(frame.ts_ms);
                     }
                 }
-                return (rows, during_sync);
+                return (rows, during_sync, took);
             }
             after = Some(Cursor {
                 epoch: page.epoch,
@@ -238,7 +240,6 @@ async fn four_syncing_viewers_leave_the_agent_within_its_memory_budget() {
 /// Syncs `VIEWERS` new viewers at once, checks each got everything, and returns the most
 /// memory the agent held meanwhile.
 async fn sync_round(agent: &Daemon) -> f64 {
-    let started = Instant::now();
     let mut viewers = tokio::task::JoinSet::new();
     for _ in 0..VIEWERS {
         let (viewer, _) = Viewer::connect(&agent.socket).await;
@@ -252,8 +253,7 @@ async fn sync_round(agent: &Daemon) -> f64 {
             () = tokio::time::sleep(Duration::from_millis(50)) => peak = peak.max(agent.rss_mib()),
         }
     }
-    let took = started.elapsed();
-    for (rows, frames) in synced {
+    for (rows, frames, took) in synced {
         assert!(rows >= ROWS as usize, "a viewer received {rows} rows");
         assert!(
             frames as u64 >= took.as_secs() / 2,

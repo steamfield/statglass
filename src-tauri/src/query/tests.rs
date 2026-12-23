@@ -150,9 +150,9 @@ impl Backend for Fake {
         self.mirrors.get(&host)?.sync_watermark().ok()
     }
     fn unsynced(&self, host: HostId, tier: Tier) -> Vec<(i64, i64)> {
-        self.mirrors
-            .get(&host)
-            .map_or_else(Vec::new, |mirror| mirror.unsynced(tier, NOW).unwrap())
+        self.mirrors.get(&host).map_or_else(Vec::new, |mirror| {
+            mirror.unsynced(tier, NOW, false).unwrap()
+        })
     }
     fn usage_ring(
         &self,

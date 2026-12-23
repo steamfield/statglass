@@ -216,7 +216,8 @@ impl Session<'_> {
         mut messages: mpsc::Receiver<Result<Message>>,
         mut calls: mpsc::Receiver<crate::calls::Call>,
     ) -> Result<Option<Candidate>> {
-        self.write(&Message::Interest(initial.interest)).await?;
+        let interest = self.process_pace.applied(initial.interest);
+        self.write(&Message::Interest(interest)).await?;
         self.send_heartbeat().await?;
         let mut timer = tokio::time::interval(std::time::Duration::from_secs(1));
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -232,6 +233,7 @@ impl Session<'_> {
                 // writes would stall on this path.
                 if !probing {
                     if let Some(interest) = self.pending_interest.take() {
+                        let interest = self.process_pace.applied(interest);
                         self.write(&Message::Interest(interest)).await?;
                     }
                     if self.request_history().await? {

@@ -1,5 +1,6 @@
 //! Watches a real host through a slowed-down link, the way a far-away viewer does, and
-//! prints when it connects, how live frames keep up and how far each tier has synced.
+//! prints when it connects, how live frames keep up, how far each tier has synced and
+//! how many minutes of the last hour's CPU chart it could draw.
 //!
 //! ```text
 //! cargo run -p statglass-remote --example link_probe -- \
@@ -23,15 +24,16 @@ use statglass_remote::{
     ConnectionStatus, Dialer, Endpoint, Mirror, OpenSshDialer, RemoteCommand, RemoteError,
     RemoteSource, Result, Route, Target,
 };
-use statglass_schema::{HostId, HostRecord, lock::LockExt};
+use statglass_schema::{HostId, HostRecord, SeriesSelector, lock::LockExt};
 use statglass_session::{BoxFuture, DialFailure, DialedStream, connect};
+use statglass_store::{HistoryQuery, TierChoice};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::time::{Instant, sleep, sleep_until};
 
 const USAGE: &str = "usage: link_probe <ssh alias> <agent path | mac> <system | socket path> <rtt ms> <KB/s> <seconds>";
 /// Round trips SSH spends on TCP, key exchange, sign-in and starting the command.
 const SSH_ROUND_TRIPS: u32 = 6;
-const REPORT_EVERY: Duration = Duration::from_secs(10);
+const REPORT_EVERY: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy)]
 struct Link {
@@ -173,6 +175,32 @@ fn print_changes(started: Instant) -> impl Fn(ConnectionStatus) + Send + Sync {
     }
 }
 
+/// How many of the last 60 minutes have a point in the CPU chart, read as the app does.
+fn cpu_minutes(mirror: &Mirror, host: HostId) -> usize {
+    let to_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let query = HistoryQuery {
+        host,
+        selectors: vec![SeriesSelector {
+            metric: statglass_schema::MetricId("cpu.total".into()),
+            labels: Default::default(),
+        }],
+        from_ms: to_ms - 3_600_000,
+        to_ms,
+        tier: TierChoice::Auto,
+        max_points: 400,
+    };
+    let read = mirror
+        .store()
+        .history_through_now(&query, || mirror.recent_rows(query.from_ms, to_ms))
+        .unwrap();
+    let points = read.series.first().map_or(&[][..], |series| &series.points);
+    let minutes: std::collections::BTreeSet<_> = points.iter().map(|p| p.t / 60_000).collect();
+    minutes.len()
+}
+
 #[tokio::main]
 async fn main() {
     let Some(args) = parse_args() else {
@@ -189,7 +217,8 @@ async fn main() {
     std::fs::create_dir_all(&dir).unwrap();
     let history = Arc::new(HistoryStore::open(&dir));
     history.register_host(&record).unwrap();
-    let mirror = Arc::new(Mirror::new(history, record.id, 100));
+    let host = record.id;
+    let mirror = Arc::new(Mirror::new(history, host, 100));
 
     let started = Instant::now();
     let received = Arc::new(AtomicUsize::new(0));
@@ -226,9 +255,10 @@ async fn main() {
                 last_frame = Some(Instant::now());
             },
             _ = report.tick() => println!(
-                "{:6.1}s frames={frames} longest_wait={longest_wait:.1?} received={} KB synced={:?}",
+                "{:6.1}s frames={frames} longest_wait={longest_wait:.1?} received={} KB cpu_chart={}/60 min synced={:?}",
                 started.elapsed().as_secs_f64(),
                 received.load(Ordering::Relaxed) / 1024,
+                cpu_minutes(&mirror, host),
                 mirror.sync_watermark(),
             ),
         }
