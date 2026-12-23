@@ -666,14 +666,17 @@ pub(crate) mod tests {
         let connected = tokio::time::Instant::now();
         let mut sent = Vec::new();
         for _ in 0..3 {
-            let Message::HostSummary(summary) = codec::read(&mut client).await.unwrap() else {
+            let next = tokio::time::timeout(Duration::from_secs(30), codec::read(&mut client))
+                .await
+                .expect("summaries keep coming");
+            let Message::HostSummary(summary) = next.unwrap() else {
                 panic!("expected a host summary")
             };
             assert!(summary.online);
             assert_eq!(summary.ts_ms, 123000);
-            sent.push(connected.elapsed().as_secs());
+            sent.push(connected.elapsed());
         }
-        assert_eq!(sent, [0, 5, 10]);
+        assert_eq!(sent, [0, 5, 10].map(Duration::from_secs));
 
         codec::write(
             &mut client,

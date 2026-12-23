@@ -663,7 +663,8 @@ mod tests {
                     // Only the signal should close the socket before the parent times out.
                     PAIR_RECEIPT_GRACE
                 } else {
-                    Duration::from_secs(1)
+                    // As long as the parent waits for the denial, so it can't miss it.
+                    Duration::from_secs(3)
                 };
                 serve_offer(&pairing, &payload, dir, interrupt, grace)
                     .await
