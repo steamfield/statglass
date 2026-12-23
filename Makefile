@@ -131,11 +131,11 @@ check: agent-config-check agent-config-test agent-hooks-test verification-test a
 
 # iPhone app checks that need no Xcode (lint, typecheck, jest, JS export,
 # single React, Expo dependency drift). Runs on Linux CI too, with the drift check
-# in a job of its own. That check also fails when Expo publishes a release, so here
-# it reports and doesn't fail the target; CI blocks on it when dependencies change.
+# in a job of its own. That check also fails when Expo publishes a release, so it
+# blocks only a branch that changes the dependencies or the Expo config.
 mobile-check:
 	scripts/mobile/check.sh
-	-scripts/mobile/expo-drift.sh
+	scripts/mobile/expo-drift.sh --if-changed
 
 # statglass-mobile and its dependency closure for the iOS simulator target.
 mobile-rust-check:

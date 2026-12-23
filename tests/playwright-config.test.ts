@@ -52,6 +52,13 @@ function list({
   return { cases, config: report.config };
 }
 
+/** An inline list in the workflow, such as `shard: [1, 2, 3]`. */
+function matrixList(workflow: string, key: string) {
+  const items = new RegExp(`^ +${key}: \\[(.+)\\]$`, "m").exec(workflow)?.[1];
+  if (!items) throw new Error(`ci.yml has no inline "${key}: [...]" list`);
+  return items.split(", ");
+}
+
 const filesOf = (cases: { file: string; project: string }[], name: string) =>
   [
     ...new Set(
@@ -92,9 +99,15 @@ test(
     const command =
       /bun run test:e2e --project '\$\{\{ matrix\.project \}\}\*'/;
     expect(workflow).toMatch(command);
-    const engines = /^ +project: \[(.+)\]$/m.exec(workflow)?.[1]?.split(", ");
-    const inCi = list({ projects: (engines ?? []).map((name) => `${name}*`) });
+    const inCi = list({
+      projects: matrixList(workflow, "project").map((name) => `${name}*`),
+    });
     expect(inCi.cases).toEqual(list().cases);
+    const shards = /--shard \$\{\{ matrix\.shard \}\}\/(\d+)$/m.exec(workflow);
+    const total = Number(shards?.[1]);
+    expect(matrixList(workflow, "shard").map(Number)).toEqual(
+      Array.from({ length: total }, (_, i) => i + 1)
+    );
   },
   2 * CLI_TIMEOUT_MS
 );

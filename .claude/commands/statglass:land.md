@@ -41,7 +41,7 @@ host reboot, identity reset or history deletion.
   reports the actual revision and job state. Use the connected GitHub tools when
   available. Back off while unchanged; fetch completed job logs after completion.
 - Check the required jobs defined in `.github/workflows/ci.yml`: frontend, e2e,
-  mobile when it ran, `linux`, `linux-agent`, `store-fill` and dependency
+  mobile and mobile-drift when they ran, `linux`, `linux-agent`, `store-fill` and dependency
   bans/licenses/sources. Advisory audit jobs and manual
   preview/hardware steps follow that file and `.github/dependency-audits.md`.
   Report advisory failures separately; do not disable them to make a run green.

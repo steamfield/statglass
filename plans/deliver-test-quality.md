@@ -4,8 +4,8 @@ Skill: deliver. Profile: deliver. On resume, re-read shared/lane-dag.md before a
 plan_graph: /Users/riley/.claude/plugins/cache/claude-essentials/ce/6.3.2/shared/scripts/plan_graph.py
 Started: 2026-12-23. Timebox: none. Landing branch: deliver/test-quality.
 Gate: `make check mobile-check && bun run test:e2e` (about 480s). Filtered tests: per lane, in each brief. Typecheck: `bun run typecheck` (desktop and core), `bun run --cwd apps/mobile typecheck` (phone), `cargo clippy -p <crate> --all-targets -- -D warnings` (Rust).
-Runner: plain commands.
-Worktree setup: `bun install --frozen-lockfile && mkdir -p dist`.
+Runner: `rr run "<command>"`, which syncs this worktree to the prod host and runs there (Linux x86, Ubuntu 26.04 like GitHub's runners, both Playwright engines, Rust with nextest). Browser runs, whole suites and portable Rust crates go through it. One run holds the host at a time. A single test file may run on the Mac while red-green cycling. Crates and tests that need macOS run on the Mac.
+Worktree setup: `bun install --frozen-lockfile && mkdir -p dist && cp /Users/riley/Projects/statglass/.claude/worktrees/test-quality/.rr.yaml .`.
 Suppressions: it.skip, test.skip, describe.skip, test.fixme, #[ignore, biome-ignore
 Manifests: apps/mobile/package.json, Cargo.lock
 
@@ -51,8 +51,9 @@ Assumptions, which the maintainer can override:
   the RFC says "about 1 KB". The test comes back without the size line; `handover_bundle_fits_ten_hosts_in_a_qr`
   keeps the limit for the plain bundle. The number goes to the maintainer in the report.
 
-Unproven until a push: the WebKit stall only ever happened on GitHub's runners, so local runs cannot show it is
-gone. After the merge is approved and pushed, the `webkit` CI jobs have to pass on repeated runs. The report says so.
+The WebKit stall reproduces on prod, never on the Mac: with motion on, 12 of 147 runs of the overlay specs died while a
+popover was opening. The Log has the same specs with reduced motion. GitHub's own runners stay unproven until a push,
+and the report says so.
 
 Error model: a test fails on its first attempt or not at all, since nothing retries. A failing browser test leaves
 a trace and a screenshot. A missing optional tool (nextest) prints one line saying what runs instead. A check
@@ -205,7 +206,62 @@ Depends on: phase 2
 | d | M | crates/statglass-engine/, crates/statglass-store/, crates/statglass-remote/, crates/statglass-collect/ | audit R | | opus | pending | | R5, R14 to R16, R18 to R23, R25, R26, R30 closed |
 | e | S | crates/statglass-agent/src/pair.rs, crates/statglass-agent/tests/ | audit R | | opus | pending | | R17, R24 closed |
 
-(Briefs written while phase 2 runs. Lane a changes product code only in `packages/core/src/mock*`: one clock for the whole mock, the injected `now` in the host backoff scenario, and timers cleared by `dispose()`. Lane e threads the pairing receipt grace through production pairing code, so its brief carries `Review: lane`.)
+#### Lane a brief
+
+- Goal: every finding in C closed, so core and transport tests are quick, fail for a real break, and live in one file per feature.
+- Behavior: follow C in order. Mock product fixes: one `const now = options.now ?? (() => Date.now())` for the whole mock transport (and the same default in `mock/host-history.ts`, `mock/phone-pairing.ts` and `mock/handover.ts`), the injected clock in `mock/remote-network-scenarios.ts`, and the container-action and hidden-resume timers cleared by `dispose()`. Each gets a test that fails without it.
+- `tests/fixtures/alert-destinations.json` holds the accepted and refused rows. Vitest and `alert_destination_tests.rs` both read it, as `tests/fixtures/live-protocol.json` is read today. Trim the URL rows to one per rule after showing each rule still has a failing row.
+- Entry points: every `mock/*.ts` that takes `now` or starts a timer. The phone app uses the same mock, so `bun run --cwd apps/mobile test` runs too.
+- Invalid inputs: a destination row with an unknown kind; an empty history read; a mock disposed while an action is running.
+- Mutations: the audit's own for each "cannot fail" finding; make `dispose()` leave the action timer; accept a URL with credentials in Rust only and see the Rust test fail.
+- Decisions already made: `burst.test.ts` and `burst-consistency.test.ts` stay apart.
+- Out of scope: `generated/`, the transport contract, `src/app`.
+- Done when: `bun run test -- packages/core src/desktop-transport` passes with no test over 300 ms on an idle machine, `cargo nextest run -p statglass-schema`, the phone suite, `bun run typecheck` and Biome pass.
+
+#### Lane b brief
+
+- Goal: one test file per desktop feature, none over 700 lines, no repeated coverage.
+- Behavior: D16 (keep one direction per column to prove its accessor), D24, D25 (fold every `*-edges`, `recent-alerts-states` and `rules-panel-host-offline` file into the file of the component it tests, with one fixture module beside them for `seeded`, `holdTests`, `LayoutReady`, `customRule` and `ruleOn`), D29 (split `disk-space/route.test.tsx` into landing, scan and remote host). When a fold would pass 700 lines, split by behavior and name the file for the behavior.
+- Entry points: every file under `src/app` whose name says when it was written rather than what it covers (`-edges`, `-regressions`, `-states` beside a main file).
+- Invalid inputs: none; these are tests.
+- Mutations: for each test deleted in D16 and D24, break the comparator, the tie rule, the flip or the status announcement it covered and name the surviving test that fails.
+- Decisions already made: a moved test keeps its name and body. The count of tests before and after, less the named deletions, matches.
+- Out of scope: new cases and product code.
+- Done when: `bun run test -- src/app` passes, and typecheck and Biome pass.
+
+#### Lane c brief
+
+- Goal: one test file per phone feature in `test/`, unique file names, no repeated coverage.
+- Behavior: M18 to M25 as written, plus the message, history-reply and native-tree helpers (M helpers 3 to 5) where three or more files copy the same thing. `src/**` leaves `testMatch` once the one test under `src/` has moved. `core-import.test.ts` goes. `seam.test.tsx:71` tests the shared mock: delete it if core covers it, otherwise report it.
+- Entry points: every test file M names; grep for the 9-field status literal and `type === "RNS` to find the copies.
+- Invalid inputs: none; these are tests.
+- Mutations: for every deleted duplicate, break the behavior and name the surviving test that fails: a status-only redial revives an old frame; a failed refresh drops the last reply; a late reply lands after the app went to the background; the 15-minute default range changes.
+- Decisions already made: moved tests keep their names and bodies.
+- Out of scope: new cases, app code, `testTimeout`.
+- Done when: `bun run --cwd apps/mobile test`, its typecheck and Biome pass, and no test file is over 700 lines.
+
+#### Lane d brief
+
+- Goal: no Rust test waits on real time or builds a month of history to check an hour, so the suite's slowest test is under 3 s.
+- Behavior: R5, R14 to R16, R18 to R23, R25, R26 as written. R18 and R26 use tokio's paused clock with gated replies, since paused time jumps ahead while socket I/O is pending. R19 gives the seed a span and a tier list. R30 splits `tests/engine.rs` by behavior into files that share `tests/common`, moving tests unchanged.
+- Entry points: every caller of the history seed, `thirty_days()` and the 60-series fixture, including `examples/` and `make test-fill`.
+- Invalid inputs: none; these are tests.
+- Mutations: stop trimming the persisted ring; rank after truncating in the container comparison; count rolled-down rows as fixed in the growth estimate; let a broken agent update skip its rollback; let a partial Docker cycle send nine requests.
+- Decisions already made: assertions keep their meaning at the smaller scale. When a smaller fixture stops catching its mutation, keep the size that does and say so. Production changes are limited to an injected deadline in `resolve` and in the Docker transport.
+- Out of scope: `#[ignore]`d live and Docker tests, `statglass-agent`, the store's reader cap.
+- Done when: the five crates pass under `cargo nextest run` and `cargo test`, clippy is clean, and the ten slowest tests before and after are in the report.
+
+#### Lane e brief
+
+- Goal: `pair_cleans_up_on_terminal_signals` stops waiting out the real 11 s grace, and the pipe test stops waiting 5 s for a summary.
+- Behavior: `serve_offer` and `drive_offer` take the receipt grace as a parameter. The one production caller passes `PAIR_RECEIPT_GRACE`, and a paused-time `drive_offer` test shows the grace is 11 s. The signal child runs with a short grace. R24 sends Interest first in the pipe test, and an in-process test with paused time covers the 5 s `HostSummary` if none does yet.
+- Entry points: `serve_offer`, `drive_offer` and every caller; `PAIR_RECEIPT_GRACE` in `statglass-remote/src/pairing/relay.rs` and `statglass-session/src/pairing.rs`, which must not change.
+- Invalid inputs: a phone that never sends its receipt; one that sends it just inside and just past the grace; SIGINT and SIGTERM during the grace.
+- Mutations: production passes a shorter grace; the offer file survives a signal; the summary goes out only once.
+- Decisions already made: the wire format, the constant and the pairing messages stay as they are.
+- Out of scope: any other agent change.
+- Done when: `cargo nextest run -p statglass-agent` passes ten times with no test over 3 s, and clippy is clean.
+- Review: `lane`, because this is device pairing.
 
 ### Phase 4: the map, the check and the docs
 
@@ -223,5 +279,8 @@ names a make target or says it is run by hand. `tests/README.md` is the map. Fix
 ## Log
 
 - Plan critique (2026-12-23), all eight findings held and are in the plan: dev projects named in CI, the stall listed as unproven, plain `cargo test` also required, `dev-warnings` in place of `shell-screens`, the two-port contract, Expo drift blocking on dependency changes, Linux tests run in Docker, pairing grace as its own reviewed lane.
+- Phase 1 review: three findings fixed (the CI matrix test could compare the full list with itself and ignored shards; the Expo check never failed locally and missed config inputs; `dev-warnings` skipped the Settings tabs and the process page). Not taken: comparing the visited pages with `appRoutes()`, which would need the app's module graph inside Playwright. The sidebar crawl finds new sections.
 
 ## Follow-ups
+
+- `playwright.config.ts`: two browser runs in one worktree share `target/e2e-dist`, so the second build pulls files from under the first. They already shared `test-results/`.

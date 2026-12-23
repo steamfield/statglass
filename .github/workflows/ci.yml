@@ -159,6 +159,9 @@ jobs:
               - '.github/workflows/ci.yml'
             mobile_deps:
               - 'apps/mobile/package.json'
+              - 'apps/mobile/app.config.ts'
+              - 'apps/mobile/metro.config.cjs'
+              - 'apps/mobile/metro-resolve.cjs'
               - 'bun.lock'
               - 'scripts/mobile/expo-drift.sh'
 

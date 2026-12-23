@@ -36,6 +36,29 @@ test("no dashboard section prints an error", async ({ page }) => {
   }
 });
 
+test("no Settings tab prints an error", async ({ page }) => {
+  const errors = consoleErrors(page);
+  await page.goto("/?route=/dashboard/settings&ticks=0");
+  const tabs = page
+    .getByRole("tablist", { name: "Settings sections" })
+    .getByRole("tab");
+  await expect(tabs.first()).toBeVisible();
+  for (const tab of await tabs.all()) {
+    await tab.click();
+    await expect(tab).toHaveAttribute("aria-selected", "true");
+    expect(errors, await tab.innerText()).toEqual([]);
+  }
+});
+
+test("a process page prints no error", async ({ page }) => {
+  const errors = consoleErrors(page);
+  await page.goto("/?route=/dashboard/processes&ticks=0");
+  await page.locator('main a[href*="/processes/"]').first().click();
+  await expect(page.locator('main a[href*="/processes/"]')).toHaveCount(0);
+  await chartsReady(page);
+  expect(errors).toEqual([]);
+});
+
 for (const [name, url] of [
   ["popover", "/?window=popover&ticks=0"],
   ["onboarding", "/?window=onboarding&ticks=0"],
