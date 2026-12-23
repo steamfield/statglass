@@ -253,8 +253,8 @@ Rust publishes the facts and `@statglass/core` words them once for both apps. No
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | src/app/hooks/use-gap-bands.ts, src/app/hooks/use-gap-bands.test.tsx, src/app/hooks/use-host-recent-history.ts, src/app/components/disk-io-chart.ts, src/app/routes/dashboard/timeline/, src/app/routes/dashboard/_components/, src/app/routes/dashboard/route.tsx, src/app/routes/dashboard/route.test.tsx, src/app/routes/dashboard/hosts/ | contracts, packages/core/src/history-state.ts, packages/core/src/remote-connection.ts | | opus | running | deliver/remote-reliability-3a | its cases pass, `bun run test -- src/app` passes |
-| b | M | apps/mobile/src/data/, apps/mobile/src/host/, apps/mobile/src/hosts/, apps/mobile/src/module/ | contracts, packages/core/src/history-state.ts, packages/core/src/phone-connection.ts | | opus | running | deliver/remote-reliability-3b | its cases pass, `bun run --cwd apps/mobile test` passes |
+| a | M | src/app/hooks/use-gap-bands.ts, src/app/hooks/use-gap-bands.test.tsx, src/app/hooks/use-host-recent-history.ts, src/app/hooks/use-host-recent-history.test.tsx, src/app/components/disk-io-chart.ts, src/app/components/disk-io-chart.test.tsx, src/app/routes/dashboard/timeline/, src/app/routes/dashboard/_components/, src/app/routes/dashboard/route.tsx, src/app/routes/dashboard/route.test.tsx, src/app/routes/dashboard/hosts/ | contracts, packages/core/src/history-state.ts, packages/core/src/remote-connection.ts | | opus | merged | deliver/remote-reliability-3a | its cases pass, `bun run test -- src/app` passes |
+| b | M | apps/mobile/src/data/, apps/mobile/src/host/, apps/mobile/src/hosts/, apps/mobile/src/module/ | contracts, packages/core/src/history-state.ts, packages/core/src/phone-connection.ts | | opus | merged | deliver/remote-reliability-3b | its cases pass, `bun run --cwd apps/mobile test` passes |
 
 Phase 3 scaffold, inline: the Rust facts, bindings, mock scenarios and the shared wording, each with tests.
 
