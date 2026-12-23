@@ -37,6 +37,7 @@ function studio(status: Partial<RemoteHostRecord["status"]>): RemoteHostRecord {
       dialing: false,
       waiting_for_network: false,
       sync: "idle",
+      sync_percent: null,
       clock_offset_ms: 0,
       agent_version: "0.12.1",
       agent_update: { kind: "up_to_date", installed: "0.12.1" },

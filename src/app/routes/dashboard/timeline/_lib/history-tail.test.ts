@@ -20,6 +20,7 @@ function page(
       { key: { metric: "cpu.total", labels: [] }, points, hold_ms: MIN },
     ],
     gaps: [],
+    unsynced: [],
     ...over,
   };
 }

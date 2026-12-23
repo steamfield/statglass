@@ -114,6 +114,15 @@ function formatAge(deltaMs: number): string {
   return `${days} d ago`;
 }
 
+/**
+ * How old the readings on screen are while a host reconnects: "last reading
+ * 12 s ago". Both times are in the same clock.
+ */
+export function lastReadingText(lastSeenMs: number, nowMs: number): string {
+  const sec = Math.max(0, Math.floor((nowMs - lastSeenMs) / 1000));
+  return `last reading ${sec < 60 ? `${sec} s ago` : formatAge(sec * 1000)}`;
+}
+
 function classifyFailure(remote: RemoteHostRecord): RemoteConnectionKind {
   const { status } = remote;
   if (status.identity_changed !== null) return "identity_changed";

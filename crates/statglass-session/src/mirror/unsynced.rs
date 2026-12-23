@@ -1,0 +1,59 @@
+//! Which part of a host's history this mirror has not copied yet.
+//!
+//! Derived on every read from the durable watermark and the rows held in memory, never
+//! stored: a stretch that has not arrived is not a gap, and calling it one would leave a
+//! hole in history the host still has.
+
+use statglass_schema::Tier;
+
+use super::{Mirror, SyncWatermark};
+use crate::MirrorError;
+
+/// How far a current mirror may trail the host. A round runs once a minute, or every five
+/// minutes while this Mac is on battery, and the host commits its own rows in batches.
+const ORDINARY_LAG_MS: i64 = 6 * 60_000;
+
+impl SyncWatermark {
+    /// Where a read of `tier` stops finding durable rows. A 15-minute read continues into
+    /// the minutes, since hosts roll up only the minutes they are about to drop.
+    fn read_through(&self, tier: Tier) -> Option<i64> {
+        match tier {
+            Tier::M15 => self.m15_ms.max(self.m1_ms),
+            tier => self.tier(tier),
+        }
+    }
+}
+
+impl Mirror {
+    /// The `[from, to)` stretches up to `now_ms`, oldest first, that a read of `tier`
+    /// cannot show because their rows are still on the host. Empty when the mirror is as
+    /// current as syncing keeps it, and when it holds no rows of `tier` at all, because
+    /// then nothing says how far back the host's history goes. Blocking: reads the
+    /// watermark.
+    pub fn unsynced(&self, tier: Tier, now_ms: i64) -> Result<Vec<(i64, i64)>, MirrorError> {
+        let Some(durable_to) = self.sync_watermark()?.read_through(tier) else {
+            return Ok(Vec::new());
+        };
+        let slack = tier.bucket_ms().unwrap_or(0).max(ORDINARY_LAG_MS);
+        let mut held: Vec<(i64, i64)> = self
+            .recent_rows(durable_to, now_ms)
+            .iter()
+            .map(|row| {
+                let width = row.tier.bucket_ms().unwrap_or(0);
+                (row.bucket_ts, row.bucket_ts.saturating_add(width))
+            })
+            .collect();
+        held.sort_unstable();
+        held.push((now_ms, now_ms));
+
+        let mut spans = Vec::new();
+        let mut covered_to = durable_to;
+        for (from, to) in held {
+            if from.saturating_sub(covered_to) > slack {
+                spans.push((covered_to, from));
+            }
+            covered_to = covered_to.max(to);
+        }
+        Ok(spans)
+    }
+}

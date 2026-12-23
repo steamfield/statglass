@@ -206,6 +206,7 @@ export const commands = {
 	 *  rows it has not committed yet, its open buckets included (D-092). Each series says
 	 *  how far apart its points can be and still be one line (`hold_ms`). With history
 	 *  unavailable, the engine's rows of the last 15 minutes alone (`HISTORY_RECENT_MS`).
+	 *  For a remote host the page also says which parts this Mac has not copied yet.
 	 */
 	queryHistory: (request: HistoryRequest) => typedError<HistoryPage, CommandError>(__TAURI_INVOKE("query_history", { request })),
 	/**  Disk throughput, independent operation rates and completed-request timings. */

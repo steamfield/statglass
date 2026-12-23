@@ -407,3 +407,58 @@ fn head_rows_keep_the_series_caps() {
     assert_eq!(held[0].series.as_ref(), &layout.series[..33]);
     assert_eq!(held[0].stats.len(), 33 * 3);
 }
+
+/// Everything a chart cannot show yet is marked, and nothing else.
+#[test]
+fn the_stretch_between_the_durable_rows_and_the_head_is_unsynced() {
+    let host = hours_behind();
+    let through = DURABLE_TO + S10;
+    let spans = |tier| host.mirror.unsynced(tier, TS).unwrap();
+    assert_eq!(spans(Tier::S10), [(through, TS)], "nothing in memory");
+    assert_eq!(spans(Tier::M1), [], "the minutes are current");
+
+    host.head(rows(TS - HOUR, TS, 20.), true, false).unwrap();
+    assert_eq!(spans(Tier::S10), [(through, TS - HOUR)]);
+
+    host.sync_s10(rows(through, TS - HOUR, 30.));
+    assert_eq!(spans(Tier::S10), [], "the durable rows reached the head");
+}
+
+#[test]
+fn a_host_out_of_reach_is_unsynced_from_its_last_row_on() {
+    let host = hours_behind();
+    host.head(rows(TS - HOUR, TS, 20.), true, false).unwrap();
+    let hole = (DURABLE_TO + S10, TS - HOUR);
+    let at = |now| host.mirror.unsynced(Tier::S10, now).unwrap();
+    assert_eq!(
+        at(TS + 6 * MIN),
+        [hole],
+        "no longer than a sync round's lag"
+    );
+    assert_eq!(at(TS + 7 * MIN), [hole, (TS, TS + 7 * MIN)]);
+}
+
+/// Hosts write 15-minute rows only for minutes about to be dropped, so that tier always
+/// ends about a week ago while the minutes carry on.
+#[test]
+fn a_fifteen_minute_read_counts_the_minutes_that_continue_it() {
+    let host = hours_behind();
+    let week_ago = TS - 7 * 24 * HOUR;
+    let quarters = SyncPage {
+        tier: Tier::M15,
+        ..s10_page(
+            host.epoch,
+            vec![row_at(week_ago - week_ago.rem_euclid(15 * MIN), 5.)],
+            false,
+        )
+    };
+    host.mirror.ingest(quarters, SyncKinds::ALL).unwrap();
+    assert_eq!(host.mirror.unsynced(Tier::M15, TS).unwrap(), []);
+}
+
+#[test]
+fn a_mirror_without_rows_does_not_guess_how_far_back_history_goes() {
+    let dir = tempfile::tempdir().unwrap();
+    let empty = mirror(dir.path(), 2);
+    assert_eq!(empty.unsynced(Tier::M1, TS).unwrap(), []);
+}

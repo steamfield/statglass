@@ -15,7 +15,7 @@ export type { GapSpan };
 export interface GapBandProps {
   fromMs: number;
   toMs: number;
-  /** "Asleep 11:02–11:31 · not interpolated", "Paused", "StatGlass not running". */
+  /** "Asleep 11:02–11:31 · not interpolated", "Paused", "StatGlass wasn’t running". */
   label: string;
   reason?: string | undefined;
   closedDurationMs?: number | null;

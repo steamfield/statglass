@@ -27,6 +27,7 @@ function remoteFixture(): RemoteHostRecord {
       state: "connected",
       route: "lan",
       sync: "current",
+      sync_percent: null,
       last_seen_ms: 1791000000000,
       synced_through_ms: 1791000000000,
       error: null,
@@ -109,7 +110,7 @@ describe("host card model", () => {
     remote.status.sync = "catching_up";
     remote.status.route = "tailscale";
     expect(remoteHostCardModel(remote, units).route).toBe(
-      "Tailscale · catching up history"
+      "Tailscale · syncing history"
     );
   });
 

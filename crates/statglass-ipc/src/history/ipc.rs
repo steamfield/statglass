@@ -63,5 +63,6 @@ pub(super) fn history_page(r: HistoryResult, hold: impl Fn(&SeriesKey, i64) -> i
             })
             .collect(),
         gaps: r.gaps,
+        unsynced: Vec::new(),
     }
 }

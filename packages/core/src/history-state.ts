@@ -12,6 +12,7 @@ import type {
   Gap,
   HistoryHealth,
   Module,
+  UnsyncedSpan,
 } from "@core/generated/types";
 import { sizeLimitLabel } from "@core/history-projection";
 import { commandError } from "./command-error";
@@ -44,12 +45,17 @@ export type GapLabelStyle = "clock" | "duration";
 
 /**
  * The band label for one gap (plan 4.17): "Asleep 11:02–11:31 · not
- * interpolated", "StatGlass not running", "Paused", "CPU sampling off". An open
+ * interpolated", "StatGlass wasn’t running", "Paused", "CPU sampling off". An open
  * sleep gap (asleep now) has no end, so it says when it started. A reason
  * this build does not know (`unknown`, or one a newer engine added) is still
- * a gap and gets the generic label.
+ * a gap and gets the generic label. `agent` is set for a Linux host, where
+ * the headless agent records instead of the app.
  */
-export function gapLabel(gap: Gap, style: GapLabelStyle = "clock"): string {
+export function gapLabel(
+  gap: Gap,
+  style: GapLabelStyle = "clock",
+  agent = false
+): string {
   // A string switch: the engine may send reasons newer than these bindings.
   const reason: string = gap.reason;
   switch (reason) {
@@ -60,7 +66,7 @@ export function gapLabel(gap: Gap, style: GapLabelStyle = "clock"): string {
         ? `Asleep ${formatClock(gap.start_ms)}–${formatClock(gap.end_ms)} · not interpolated`
         : `Asleep ${formatDuration(gap.end_ms - gap.start_ms)} · no samples`;
     case "app_not_running":
-      return "StatGlass not running";
+      return agent ? "Agent wasn’t running" : "StatGlass wasn’t running";
     case "paused":
       return "Recording paused here";
     case "module_disabled": {
@@ -72,7 +78,7 @@ export function gapLabel(gap: Gap, style: GapLabelStyle = "clock"): string {
     case "write_failed":
       return "History write failed";
     case "stalled":
-      return "Sampling stalled";
+      return "Sampling stalled · host out of memory or CPU";
     case "truncated":
       return "History pruned";
     case "source_offline":
@@ -113,7 +119,8 @@ export interface GapBandSpec {
   toMs: number;
   /** Visible label and accessible name. */
   label: string;
-  reason: Gap["reason"];
+  /** `unsynced`: not a gap, history this Mac has not copied yet. */
+  reason: Gap["reason"] | "unsynced";
   /** Original duration before clipping; null while the gap is open. */
   closedDurationMs: number | null;
   showCaption: boolean;
@@ -128,17 +135,56 @@ export interface GapBandOptions {
    */
   module?: Module;
   style?: GapLabelStyle;
+  /** The host records with the headless agent (Linux). */
+  agent?: boolean;
+  /** The page's spans still to be copied (`HistoryPage.unsynced`), oldest first. */
+  unsynced?: readonly UnsyncedSpan[];
+}
+
+/**
+ * The parts of an unsynced span no band covers: a recorded gap says more than
+ * "not here yet", so it keeps its own label. `bands` are in time order.
+ */
+function unsyncedBands(
+  { from_ms, to_ms }: UnsyncedSpan,
+  bands: readonly GapBandSpec[],
+  fromMs: number,
+  toMs: number
+): GapBandSpec[] {
+  const out: GapBandSpec[] = [];
+  const end = Math.min(toMs, to_ms);
+  let start = Math.max(fromMs, from_ms);
+  const add = (to: number) => {
+    if (to <= start) return;
+    out.push({
+      fromMs: start,
+      toMs: to,
+      label: "Not synced yet",
+      reason: "unsynced",
+      closedDurationMs: null,
+      showCaption: true,
+      module: null,
+    });
+  };
+  for (const band of bands) {
+    if (band.fromMs >= end) break;
+    add(Math.min(band.fromMs, end));
+    start = Math.max(start, band.toMs);
+  }
+  add(end);
+  return out;
 }
 
 /**
  * Bands over `[fromMs, toMs)`, deduplicated, clipped to the range and in
  * time order; an open gap (asleep now, paused now) runs to the range end.
+ * History still to arrive (`unsynced`) fills in around them.
  */
 export function gapBands(
   gaps: readonly Gap[],
   fromMs: number,
   toMs: number,
-  { module, style = "clock" }: GapBandOptions = {}
+  { module, style = "clock", agent = false, unsynced = [] }: GapBandOptions = {}
 ): GapBandSpec[] {
   const out: GapBandSpec[] = [];
   for (const g of dedupeGaps(gaps)) {
@@ -151,7 +197,7 @@ export function gapBands(
     out.push({
       fromMs: start,
       toMs: end,
-      label: gapLabel(g, style),
+      label: gapLabel(g, style, agent),
       reason: g.reason,
       closedDurationMs: g.end_ms === null ? null : g.end_ms - g.start_ms,
       showCaption:
@@ -160,7 +206,12 @@ export function gapBands(
       module: g.module,
     });
   }
-  return out.sort((a, b) => a.fromMs - b.fromMs);
+  out.sort((a, b) => a.fromMs - b.fromMs);
+  if (unsynced.length === 0) return out;
+  const missing = unsynced.flatMap((span) =>
+    unsyncedBands(span, out, fromMs, toMs)
+  );
+  return [...out, ...missing].sort((a, b) => a.fromMs - b.fromMs);
 }
 
 /**

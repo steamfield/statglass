@@ -19,6 +19,7 @@ it("keeps exact series labels, missing buckets and explicit gaps on the history 
       },
     ],
     gaps: [{ start_ms: 25_000, end_ms: 28_000, reason: "sleep", module: null }],
+    unsynced: [],
   };
   expect(
     historyGrid(page, ["cpu.load{core=P0}"], 10_000, 50_000, false).values[
@@ -46,6 +47,7 @@ it("preserves Rust's bucket origin when merged widths do not align to Unix zero"
     tier: "s10",
     bucket_ms: 30_000,
     gaps: [],
+    unsynced: [],
     series: [
       {
         key: { metric: "cpu.total", labels: [] },

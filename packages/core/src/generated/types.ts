@@ -1668,6 +1668,12 @@ export type HistoryPage = {
 	series: HistorySeries[],
 	/**  Gaps overlapping the range. Split lines at these; never interpolate. */
 	gaps: Gap[],
+	/**
+	 *  The parts of the range this Mac has not copied from the host yet, oldest first. They
+	 *  are not gaps: the host may well have the samples, so they are never stored or
+	 *  synced. Empty for this Mac, and for a client that reads the host's own history.
+	 */
+	unsynced: UnsyncedSpan[],
 };
 
 export type HistoryPatch = {
@@ -2984,6 +2990,11 @@ export type RemoteConnection = {
 	state: RemoteState,
 	route: RemoteRoute | null,
 	sync: RemoteSync,
+	/**
+	 *  How much of the host's history has arrived, 0 to 99, while it is catching up. `None`
+	 *  before the amount is known, and always on a client that keeps no copy (D-154).
+	 */
+	sync_percent: number | null,
 	failure: RemoteFailureKind | null,
 	incompatible_side: IncompatibleSide | null,
 	message: string | null,
@@ -3073,6 +3084,11 @@ export type RemoteHostStatus = {
 	/**  This Mac is offline; the host reconnects when the network changes. */
 	waiting_for_network: boolean,
 	sync: RemoteSync,
+	/**
+	 *  How much of the host's history has arrived, 0 to 99, while it is catching up;
+	 *  `None` before the amount is known.
+	 */
+	sync_percent: number | null,
 	clock_offset_ms: number | null,
 	vitals: HostVitals,
 	rr: RrJob | null,
@@ -3650,6 +3666,12 @@ export type UnsupportedReason =
  *  "not available".
  */
 "unknown";
+
+/**  `[from_ms, to_ms)` of a [`HistoryPage`] still to be copied, in the host's clock. */
+export type UnsyncedSpan = {
+	from_ms: number,
+	to_ms: number,
+};
 
 export type UpdatePhase = { kind: "queued" } | { kind: "probing" } | { kind: "uploading"; sent_bytes: number; total_bytes: number } | { kind: "installing" } | { kind: "restarting" } | { kind: "reconnecting" } | { kind: "unknown" };
 

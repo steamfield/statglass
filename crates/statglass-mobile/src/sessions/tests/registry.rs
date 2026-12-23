@@ -481,7 +481,7 @@ async fn remote_status_uses_the_scaffold_json_and_does_not_repeat_unchanged_even
             "demand": null,
             "connection": {
                 "state": "error", "route": "tailscale", "sync": "idle",
-                "failure": "authentication", "incompatible_side": null,
+                "sync_percent": null, "failure": "authentication", "incompatible_side": null,
                 "message": "access denied", "route_failures": [],
             },
         "last_seen_ms": NOW + 15, "synced_through_ms": null, "next_attempt_ms": null,

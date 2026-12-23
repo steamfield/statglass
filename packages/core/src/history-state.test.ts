@@ -41,7 +41,7 @@ describe("gapLabel", () => {
 
   it("labels each reason", () => {
     expect(gapLabel(gap({ reason: "app_not_running" }))).toBe(
-      "StatGlass not running"
+      "StatGlass wasn’t running"
     );
     expect(gapLabel(gap({ reason: "paused" }))).toBe("Recording paused here");
     expect(gapLabel(gap({ reason: "module_disabled", module: "gpu" }))).toBe(
@@ -51,11 +51,21 @@ describe("gapLabel", () => {
     expect(gapLabel(gap({ reason: "source_offline" }))).toBe("Host offline");
   });
 
+  it("names the agent on a Linux host", () => {
+    const stopped = gap({ reason: "app_not_running" });
+    expect(gapLabel(stopped, "clock", true)).toBe("Agent wasn’t running");
+    expect(
+      gapBands([stopped], at(11, 0), at(12, 0), { agent: true })[0]?.label
+    ).toBe("Agent wasn’t running");
+  });
+
   it("labels reasons newer than the bindings, and unknown ones generically", () => {
     const newer = (reason: string) => gap({ reason: reason as Gap["reason"] });
     expect(gapLabel(newer("clock_changed"))).toBe("Clock changed");
     expect(gapLabel(newer("write_failed"))).toBe("History write failed");
-    expect(gapLabel(newer("stalled"))).toBe("Sampling stalled");
+    expect(gapLabel(newer("stalled"))).toBe(
+      "Sampling stalled · host out of memory or CPU"
+    );
     expect(gapLabel(gap({ reason: "unknown" }))).toBe("No samples");
     expect(gapLabel(newer("from_a_future_build"))).toBe("No samples");
   });
@@ -126,6 +136,81 @@ describe("gapBands", () => {
 
   it("drops gaps outside the range", () => {
     expect(gapBands([gap({})], at(12, 0), at(13, 0))).toEqual([]);
+  });
+});
+
+describe("gapBands with history still to arrive", () => {
+  const unsynced = { from_ms: at(10, 0), to_ms: at(12, 0) };
+  const bands = (gaps: Gap[], from = at(9, 0), to = at(13, 0)) =>
+    gapBands(gaps, from, to, { unsynced: [unsynced] }).map((b) => [
+      b.label,
+      b.fromMs,
+      b.toMs,
+    ]);
+
+  it("marks the span as not synced yet, clipped to the range", () => {
+    expect(bands([])).toEqual([["Not synced yet", at(10, 0), at(12, 0)]]);
+    expect(bands([], at(11, 0), at(11, 30))).toEqual([
+      ["Not synced yet", at(11, 0), at(11, 30)],
+    ]);
+    expect(bands([], at(12, 0), at(13, 0))).toEqual([]);
+  });
+
+  it("keeps a recorded gap's own label and fills in around it", () => {
+    const paused = gap({
+      start_ms: at(10, 30),
+      end_ms: at(11, 0),
+      reason: "paused",
+    });
+    expect(bands([paused])).toEqual([
+      ["Not synced yet", at(10, 0), at(10, 30)],
+      ["Recording paused here", at(10, 30), at(11, 0)],
+      ["Not synced yet", at(11, 0), at(12, 0)],
+    ]);
+  });
+
+  it("handles gaps that overlap each other and both ends of the span", () => {
+    const paused = (from: number, to: number | null) =>
+      gap({ start_ms: from, end_ms: to, reason: "paused" });
+    const stalled = gap({
+      start_ms: at(9, 45),
+      end_ms: at(10, 40),
+      reason: "stalled",
+    });
+    expect(
+      bands([
+        paused(at(9, 30), at(10, 20)),
+        stalled,
+        gap({ start_ms: at(11, 50), end_ms: null, reason: "source_offline" }),
+      ])
+    ).toEqual([
+      ["Recording paused here", at(9, 30), at(10, 20)],
+      ["Sampling stalled · host out of memory or CPU", at(9, 45), at(10, 40)],
+      ["Not synced yet", at(10, 40), at(11, 50)],
+      ["Host offline", at(11, 50), at(13, 0)],
+    ]);
+  });
+
+  it("marks every missing stretch, around the hour that arrived first", () => {
+    const spans = [
+      { from_ms: at(9, 30), to_ms: at(11, 0) },
+      { from_ms: at(12, 0), to_ms: at(12, 40) },
+    ];
+    expect(
+      gapBands([], at(9, 0), at(13, 0), { unsynced: spans }).map((b) => [
+        b.fromMs,
+        b.toMs,
+      ])
+    ).toEqual([
+      [at(9, 30), at(11, 0)],
+      [at(12, 0), at(12, 40)],
+    ]);
+  });
+
+  it("adds nothing when a gap covers the whole span or nothing is missing", () => {
+    const covering = gap({ start_ms: at(9, 0), end_ms: at(13, 0) });
+    expect(bands([covering])).toHaveLength(1);
+    expect(gapBands([], at(9, 0), at(13, 0), { unsynced: [] })).toEqual([]);
   });
 });
 

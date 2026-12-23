@@ -17,6 +17,7 @@ function renderedStatusChanged(
     status.open_error,
     status.synced_through_ms,
     status.sync,
+    status.sync_percent,
     status.agent_version,
     status.identity_changed,
     status.agent_update,

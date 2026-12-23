@@ -155,15 +155,16 @@ Inline, after both merge: the mimalloc global allocator, `crates/statglass-agent
 
 Demo: `link_probe` against liveoak through a 250 ms, 1 MB/s link: connected once, the last hour within about 10 s, every tier complete, no reconnects.
 Depends on: phase 1
+Scaffold: 92b9d3a3e960b2e4353ca055e0fddf4aeeb5cccf
 
 Sync, connections, mirror and linger. The full briefs follow the table.
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | crates/statglass-session/src/source.rs, crates/statglass-session/src/source/sync.rs, crates/statglass-session/src/source/page_size.rs, crates/statglass-session/src/source/policy.rs, crates/statglass-session/src/source/recent.rs, crates/statglass-session/src/source/quiesce.rs, crates/statglass-session/src/source/route_watch.rs, crates/statglass-session/src/source/phone_tests.rs, crates/statglass-session/src/source/long_link_tests.rs, scripts/architecture/rust-size-ceilings.txt | contracts, crates/statglass-session/src/mirror_sink.rs | | opus | pending | | its cases pass, `cargo test -p statglass-session` passes |
-| b | M | crates/statglass-session/src/connect.rs, crates/statglass-session/src/connect/, crates/statglass-remote/src/transport.rs, crates/statglass-remote/src/transport/, crates/statglass-ssh/src/, crates/statglass-ssh/tests/, crates/statglass-session/src/source/status.rs, crates/statglass-session/src/source/status/, crates/statglass-session/src/source/transition_log.rs | contracts, crates/statglass-session/src/error.rs | | opus | pending | | its cases pass, the session, ssh and remote suites pass |
-| c | M | crates/statglass-session/src/mirror.rs, crates/statglass-session/src/mirror/, crates/statglass-session/src/mirror_policy.rs, crates/statglass-session/src/recent_rows.rs, crates/statglass-store/src/reader.rs, crates/statglass-store/src/reader/tiers.rs, crates/statglass-store/src/reader/sync_coverage.rs, crates/statglass-store/tests/sync_coverage.rs, crates/statglass-engine/src/history_store.rs | contracts, crates/statglass-engine/src/history_queries.rs | | opus | pending | | its cases pass, the store, engine and session suites pass |
-| d | S | crates/statglass-remote/src/agent_install/ | contracts | | sonnet | pending | | its cases pass, `cargo test -p statglass-remote agent_install` passes |
+| a | M | crates/statglass-session/src/source.rs, crates/statglass-session/src/source/sync.rs, crates/statglass-session/src/source/page_size.rs, crates/statglass-session/src/source/policy.rs, crates/statglass-session/src/source/recent.rs, crates/statglass-session/src/source/quiesce.rs, crates/statglass-session/src/source/route_watch.rs, crates/statglass-session/src/source/phone_tests.rs, crates/statglass-session/src/source/long_link_tests.rs, scripts/architecture/rust-size-ceilings.txt | contracts, crates/statglass-session/src/mirror_sink.rs | | opus | running | deliver/remote-reliability-2a | its cases pass, `cargo test -p statglass-session` passes |
+| b | M | crates/statglass-session/src/connect.rs, crates/statglass-session/src/connect/, crates/statglass-remote/src/transport.rs, crates/statglass-remote/src/transport/, crates/statglass-ssh/src/, crates/statglass-ssh/tests/, crates/statglass-session/src/source/status.rs, crates/statglass-session/src/source/status/, crates/statglass-session/src/source/transition_log.rs | contracts, crates/statglass-session/src/error.rs | | opus | running | deliver/remote-reliability-2b | its cases pass, the session, ssh and remote suites pass |
+| c | M | crates/statglass-session/src/mirror.rs, crates/statglass-session/src/mirror/, crates/statglass-session/src/mirror_policy.rs, crates/statglass-session/src/recent_rows.rs, crates/statglass-store/src/reader.rs, crates/statglass-store/src/reader/tiers.rs, crates/statglass-store/src/reader/sync_coverage.rs, crates/statglass-store/tests/sync_coverage.rs, crates/statglass-engine/src/history_store.rs | contracts, crates/statglass-engine/src/history_queries.rs | | opus | running | deliver/remote-reliability-2c | its cases pass, the store, engine and session suites pass |
+| d | S | crates/statglass-remote/src/agent_install/ | contracts | | sonnet | running | deliver/remote-reliability-2d | its cases pass, `cargo test -p statglass-remote agent_install` passes |
 
 Lanes own the tests they write; each brief lists the cases. Lane b is `Review: lane`, because it changes what a host-key, sign-in or identity failure does.
 
@@ -246,15 +247,49 @@ impl TransitionLog { pub(super) fn observe(&mut self, host: HostId, status: &Con
 Demo: the browser dev server and the iPhone simulator on mock scenarios `remote-syncing`, `remote-reconnecting` and `remote-gaps`, light and dark, beside the neighbouring screens.
 Depends on: phase 2
 
-Rust publishes the facts, both apps word them from `@statglass/core`: sync progress on the remote status; the span of an answered history page that is not synced yet, as its own field and never as a stored gap; and gap reasons as they are now. Wording: "Syncing history · 40%", "Not synced yet", "Reconnecting · last reading 12 s ago", "Agent stalled (low memory or CPU)", "Agent wasn’t running". The first screens to change are sent to the user as one sample before the rest.
+Rust publishes the facts and `@statglass/core` words them once for both apps. No layout, color or component changes: existing bands, notices, pills and cards get new states and words.
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | packages/core/src/history-state.ts, packages/core/src/remote-hosts.ts, packages/core/src/remote-connection.ts, packages/core/src/phone-connection.ts, packages/core/src/mock/ | contracts | | opus | pending | | |
-| b | M | src/app/components/, src/app/hooks/, src/app/routes/dashboard/ | contracts | | opus | pending | | |
-| c | M | apps/mobile/src/ | contracts | | opus | pending | | |
+| a | M | src/app/hooks/use-gap-bands.ts, src/app/hooks/use-gap-bands.test.tsx, src/app/hooks/use-host-recent-history.ts, src/app/components/disk-io-chart.ts, src/app/routes/dashboard/timeline/, src/app/routes/dashboard/_components/, src/app/routes/dashboard/route.tsx, src/app/routes/dashboard/route.test.tsx, src/app/routes/dashboard/hosts/ | contracts, packages/core/src/history-state.ts, packages/core/src/remote-connection.ts | | opus | pending | | its cases pass, `bun run test -- src/app` passes |
+| b | M | apps/mobile/src/data/, apps/mobile/src/host/, apps/mobile/src/hosts/, apps/mobile/src/module/ | contracts, packages/core/src/history-state.ts, packages/core/src/phone-connection.ts | | opus | pending | | its cases pass, `bun run --cwd apps/mobile test` passes |
 
-(Rust facts, bindings and shared model types are the phase's scaffold. Owned files narrow when the briefs are written.)
+Phase 3 scaffold, inline: the Rust facts, bindings, mock scenarios and the shared wording, each with tests.
+
+- `Mirror::unsynced(tier, now_ms) -> Result<Vec<(i64, i64)>, MirrorError>`: the spans between the tier's durable watermark and now that no in-memory row covers. Empty when what is missing is no more than the tier's ordinary lag (6 minutes), and for a tier with no rows at all.
+- `HistoryPage.unsynced: Vec<UnsyncedSpan { from_ms, to_ms }>`, clipped to the request, for the tier the page answered from. Empty for this Mac and always on the phone, which reads the host's own history (D-154). It never enters `gaps`, the store or sync.
+- `RemoteConnection.sync_percent: Option<u8>` from `ConnectionStatus`.
+- `gapBands(..., { unsynced, agent })` in `history-state.ts`: the span becomes a band "Not synced yet"; a stored gap that overlaps it wins. `gapLabel` words: `stalled` "Sampling stalled · host out of memory or CPU"; `app_not_running` "StatGlass wasn’t running", or "Agent wasn’t running" on a Linux host (`agent: true`).
+- `remote-hosts.ts` `routeLabel`: "LAN · syncing history 40%", or "syncing history" without a percent, in place of "catching up history".
+- `lastReadingText(lastSeenMs, nowMs)`: "last reading 12 s ago", then minutes, hours and days.
+- Mock scenarios: `remote-syncing` (connected, 40%, a 24 h page with an unsynced span), `remote-reconnecting` (connecting, no failure yet, last reading 12 s ago, readings retained), `remote-gaps` (a Linux host with stalled, agent-not-running and offline gaps).
+
+#### Lane 3a brief
+
+- Goal: on the Mac, a remote host's page keeps what it knows on screen and says what is missing and why.
+- Behavior:
+  - Every chart that draws gap bands also draws the page's `unsynced` span, and passes `agent` for a Linux host. `disk-io-chart` only passes `agent`: its page carries no unsynced spans. While a span is unsynced the ring-gap query refetches on its existing minute poll, no faster.
+  - A connected host that is syncing shows the percent in the notice line and on the host card, from `routeLabel`. The number updates in place without moving other text (tabular figures).
+  - A drop shorter than 30 s with no classified failure shows one status line, "Reconnecting · last reading 12 s ago", where the connected line sits, with the readings kept. The full card appears once the failure is classified or 30 s pass, so a brief drop never swaps the page for an error card, on Processes and Containers too.
+  - The seconds tick in their own component, as `RetryMeta` does.
+- Entry points: `use-gap-bands`, `use-host-recent-history`, `disk-io-chart`, timeline `_lib/gaps.ts` and the lane and table views that read it, `HostConnectionNotice`, the dashboard shell's `useFocal`, `host-card-model`, `live-sidebar`.
+- Cases: an unsynced span on a 24 h chart, a Timeline lane and a host card lane; a stored gap inside it keeps its own label; no band for this Mac; percent appears, updates and goes; a 5 s drop keeps readings and shows the line; a drop with a host-key failure goes straight to the card; 30 s passes and the card appears.
+- Mutations: draw the band over a stored gap; show the card on the first connecting status; render the whole notice each second.
+- Out of scope: new components in the design system, colors, moving anything.
+
+#### Lane 3b brief
+
+- Goal: the phone uses the same words as the Mac and keeps the last readings through a reconnect.
+- Behavior:
+  - Gap captions pass `agent` for a Linux host, everywhere `gapBands` is called.
+  - The connection pill and host rows say "Reconnecting · last reading 12 s ago" while readings are held, and the module pages' "Reconnecting" messages use the same text. Offline keeps its cause.
+  - VoiceOver announces a reconnect once, never each second: the age stays out of the announced text.
+- Entry points: `useConnection`, `ConnectionPill`, `rowConnection`, `remoteStatusLine` callers in `module/pages/*`, and every `gapBands` caller.
+- Cases: pill, row and module page while held; no last reading yet reads "Connecting"; an offline host keeps its cause; the announcement fires once over ten seconds; Linux and Mac gap captions; the longest text at the largest Dynamic Type size wraps and is not cut.
+- Mutations: put the age in the announcement; drop the readings on the first connecting status.
+- Out of scope: sync progress and unsynced spans, which the phone never has.
+
+The desktop's first screens are sent to the user as one sample when lane a lands.
 
 ## Log
 
@@ -271,5 +306,9 @@ Rust publishes the facts, both apps word them from `@statglass/core`: sync progr
 
 ## Follow-ups
 
+- `AgentStatus.warnings` (such as linger being off) is not shown in the app's setup screen. The warning before install already carries the command to run.
+- The iPhone's system log keeps warnings and above, so the new connect, drop and failure lines appear in the desktop log only.
+- A CSV export ignores `memory_from`, and the M1 tier counts as present as soon as it has any rows.
+- `docker_pair` in `statglass-mobile` fails on an unexpected `units: null` field. It comes from outside this branch's lanes; check it against main.
 - `make mobile-check` ends red on `expo install --check`: Expo has published newer patch versions (jest-expo 58.0.18 and others). It is not from this branch.
 - `ce` plan_graph: `check-lane` reads `fn exit(` as an `xit(` test marker.

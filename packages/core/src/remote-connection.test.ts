@@ -1,6 +1,6 @@
 import type { RemoteHostRecord } from "@core/generated/types";
 import { mockHostVitals } from "@core/mock/remote-updates";
-import { remoteConnectionView } from "./remote-connection";
+import { lastReadingText, remoteConnectionView } from "./remote-connection";
 
 function makeRemote(
   overrides: Partial<RemoteHostRecord["status"]> = {},
@@ -31,6 +31,7 @@ function makeRemote(
       dialing: false,
       waiting_for_network: false,
       sync: "idle",
+      sync_percent: null,
       clock_offset_ms: 0,
       agent_version: "0.12.0",
       agent_update: { kind: "up_to_date", installed: "0.12.0" },
@@ -187,5 +188,20 @@ describe("remoteConnectionView", () => {
       now
     );
     expect(macStopped.summary).toContain("Open StatGlass");
+  });
+});
+
+describe("lastReadingText", () => {
+  it.each([
+    [0, "last reading 0 s ago"],
+    [12_900, "last reading 12 s ago"],
+    [59_999, "last reading 59 s ago"],
+    [60_000, "last reading 1 min ago"],
+    [3 * 3_600_000, "last reading 3 h ago"],
+    [50 * 3_600_000, "last reading 2 d ago"],
+    // A clock that stepped back never shows a negative age.
+    [-5_000, "last reading 0 s ago"],
+  ])("after %d ms reads %s", (age, text) => {
+    expect(lastReadingText(1_000_000_000, 1_000_000_000 + age)).toBe(text);
   });
 });

@@ -8,7 +8,7 @@ import { DAY_MS } from "@core/time-grid";
 export interface GapSpan {
   fromMs: number;
   toMs: number;
-  /** "Asleep 11:02–11:31 · not interpolated", "Paused", "StatGlass not running". */
+  /** "Asleep 11:02–11:31 · not interpolated", "Paused", "StatGlass wasn’t running". */
   label: string;
   reason?: string | undefined;
   closedDurationMs?: number | null;

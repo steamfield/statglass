@@ -195,6 +195,7 @@ describe("useTimelineData at the live edge (D-092)", () => {
           }))
         ),
         gaps: [],
+        unsynced: [],
       };
       return { status: "ok", data: page };
     };

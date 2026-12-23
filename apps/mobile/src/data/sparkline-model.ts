@@ -6,7 +6,7 @@
  * Pure functions; the row's hook owns the reads and the clock.
  */
 import { bucketCount } from "@core/chart-buckets";
-import type { Gap, HistoryPage } from "@core/generated/types";
+import type { Gap, HostHistoryPage } from "@core/generated/types";
 import { HISTORY_TIERS } from "@core/generated/types";
 import { gapBands } from "@core/history-state";
 import { spanWords } from "@core/live-window";
@@ -172,7 +172,7 @@ function addSpan(
  * `toMs` (the end of the read) counts.
  */
 export function historyBuckets(
-  page: HistoryPage,
+  page: HostHistoryPage,
   firstIndex: number,
   count: number,
   bucketMs: number,
@@ -227,7 +227,7 @@ export function foldSummaries(
 
 /** A history reply and the end of the window it was read for. */
 export interface RowHistory {
-  page: HistoryPage;
+  page: HostHistoryPage;
   toMs: number;
 }
 
@@ -274,7 +274,7 @@ export function rowCpuWindow(
 
 /** The reply's CPU and whole-host gaps over the plotted buckets, without captions (the row is too short). */
 export function rowGapBands(
-  page: HistoryPage,
+  page: HostHistoryPage,
   { tEndMs, bucketMs, windowMs }: RowTiming
 ): GapSpan[] {
   const count = rowBucketCount(windowMs, bucketMs);

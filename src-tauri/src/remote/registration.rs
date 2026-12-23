@@ -227,6 +227,7 @@ fn rendered_status_changed(
 ) -> bool {
     (next.clock_offset_ms - emitted_offset).abs() >= CLOCK_STEP_THRESHOLD_MS
         || previous.sync != next.sync
+        || previous.sync_percent != next.sync_percent
         || previous.agent_version != next.agent_version
         || previous.state != next.state
         || previous.route != next.route
@@ -306,6 +307,7 @@ pub(super) fn connection_status(
         dialing: s.dialing,
         waiting_for_network: s.waiting_for_network,
         sync: connection.sync,
+        sync_percent: connection.sync_percent,
         clock_offset_ms: s.clock_offset_ms as f64,
         vitals: HostVitals::default(),
         rr: None,

@@ -165,6 +165,7 @@ function partialPage(width: number, end_ms: number | null): HistoryPage {
   return {
     tier: "m15",
     bucket_ms: width,
+    unsynced: [],
     gaps: [
       {
         start_ms: NOW - width,

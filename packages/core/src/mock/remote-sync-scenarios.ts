@@ -1,0 +1,145 @@
+/**
+ * Mock scenarios for a long, slow link: a host whose history is still being
+ * copied (`remote-syncing`), one whose connection just dropped
+ * (`remote-reconnecting`), and one with every kind of gap a Linux host records
+ * (`remote-gaps`).
+ */
+import type {
+  Gap,
+  HistoryPage,
+  HistoryRequest,
+  RemoteHostStatus,
+} from "@core/generated/types";
+import { HOUR_MS, MINUTE_MS } from "@core/time-grid";
+import type { ScenarioName } from "./fixtures";
+import type { MockRemotes } from "./remote";
+
+const RECONNECTING_HOST_ID = "remote-reconnecting";
+
+function seedLinuxHost(
+  remotes: MockRemotes,
+  name: string,
+  peerScenarios: readonly ScenarioName[]
+) {
+  return remotes.addRemote(
+    {
+      id: `remote-${name}`,
+      name,
+      lan: null,
+      tailscale: `${name}-ts`,
+      enabled: true,
+      mirror_budget_mb: 100,
+    },
+    ["linux", ...peerScenarios]
+  );
+}
+
+export function seedSyncHosts(
+  remotes: MockRemotes,
+  scenarios: readonly ScenarioName[]
+) {
+  if (scenarios.includes("remote-syncing")) {
+    const record = seedLinuxHost(remotes, "syncing", []);
+    const seen = record.status.last_seen_ms ?? 0;
+    record.status = {
+      ...record.status,
+      sync: "catching_up",
+      sync_percent: 40,
+      synced_through_ms:
+        seen + (record.status.clock_offset_ms ?? 0) - 10 * HOUR_MS,
+    };
+  }
+  if (scenarios.includes("remote-reconnecting")) {
+    // Its frames stop, as they do when the link drops; the readings stay.
+    const record = seedLinuxHost(remotes, "reconnecting", ["stale"]);
+    record.status = {
+      ...record.status,
+      state: "connecting",
+      route: null,
+      sync: "idle",
+      dialing: true,
+      last_seen_ms: (record.status.last_seen_ms ?? 0) - 12_000,
+    };
+  }
+  // The peer runs `remote-gaps` too, as a Linux host: that is what adds the gaps.
+  if (scenarios.includes("remote-gaps") && !scenarios.includes("linux"))
+    seedLinuxHost(remotes, "gaps", ["remote-gaps"]);
+}
+
+/** True for the host that is still dialing: a retry changes nothing. */
+export function staysReconnecting(
+  scenarios: readonly ScenarioName[],
+  hostId: string
+): boolean {
+  return (
+    scenarios.includes("remote-reconnecting") && hostId === RECONNECTING_HOST_ID
+  );
+}
+
+/** A Linux host's bad day: starved of memory, its agent stopped, then off. */
+export function agentGaps(nowMs: number): Gap[] {
+  const hours = (from: number, to: number, reason: Gap["reason"]): Gap => ({
+    start_ms: nowMs - from * HOUR_MS,
+    end_ms: nowMs - to * HOUR_MS,
+    module: null,
+    reason,
+  });
+  return [
+    hours(16, 14, "stalled"),
+    hours(10, 7.5, "app_not_running"),
+    hours(4, 2.5, "source_offline"),
+    {
+      start_ms: nowMs - 40 * MINUTE_MS,
+      end_ms: nowMs - 28 * MINUTE_MS,
+      module: null,
+      reason: "stalled",
+    },
+  ];
+}
+
+/**
+ * What this Mac's copy of a remote host's page holds, and which parts of the
+ * range it is missing (`unsynced`). A host that is still syncing has everything
+ * up to `synced_through_ms` and, copied first, the newest hour. A host that
+ * isn't connected has nothing after it was last seen.
+ */
+export function mirroredPage(
+  status: RemoteHostStatus | undefined,
+  request: Pick<HistoryRequest, "from_ms" | "to_ms">,
+  page: HistoryPage,
+  nowMs: number
+): HistoryPage {
+  const missing = status && missingSpan(status, nowMs);
+  if (!missing) return page;
+  const [from, to] = missing;
+  const clipped = {
+    from_ms: Math.max(from, request.from_ms),
+    to_ms: Math.min(to, request.to_ms),
+  };
+  return {
+    ...page,
+    series: page.series.map((series) => ({
+      ...series,
+      points: series.points.filter((point) => point.t < from || point.t >= to),
+    })),
+    unsynced:
+      to - from > ORDINARY_LAG_MS && clipped.to_ms > clipped.from_ms
+        ? [clipped]
+        : [],
+  };
+}
+
+/** Rust marks nothing for a shorter wait (`mirror/unsynced.rs`). */
+const ORDINARY_LAG_MS = 6 * MINUTE_MS;
+
+function missingSpan(
+  status: RemoteHostStatus,
+  nowMs: number
+): [from: number, to: number] | null {
+  const hostNow = nowMs + (status.clock_offset_ms ?? 0);
+  if (status.state !== "connected")
+    return [status.last_seen_ms ?? Number.NEGATIVE_INFINITY, hostNow];
+  if (status.sync_percent === null || status.synced_through_ms === null)
+    return null;
+  return [status.synced_through_ms, hostNow - HOUR_MS];
+}

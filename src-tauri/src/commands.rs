@@ -126,6 +126,7 @@ pub fn set_process_interest(
 /// rows it has not committed yet, its open buckets included (D-092). Each series says
 /// how far apart its points can be and still be one line (`hold_ms`). With history
 /// unavailable, the engine's rows of the last 15 minutes alone (`HISTORY_RECENT_MS`).
+/// For a remote host the page also says which parts this Mac has not copied yet.
 #[tauri::command]
 #[specta::specta]
 pub async fn query_history(
@@ -135,11 +136,13 @@ pub async fn query_history(
     blocking(app, move |state| {
         let entry = state.host(request.host)?;
         let (host, from_ms, to_ms) = (request.host, recent_from(request.from_ms), request.to_ms);
-        state.history_for(host)?.history(
+        let mut page = state.history_for(host)?.history(
             &request,
             || state.recent_rows(host, from_ms, to_ms),
             |key, bucket_ms| entry.history_hold_ms(key, bucket_ms, request.from_ms),
-        )
+        )?;
+        page.mark_unsynced(state.remotes.unsynced(host, page.tier), &request);
+        Ok(page)
     })
     .await
 }

@@ -6,6 +6,11 @@ import type {
   UpdateStatus,
 } from "@core/generated/types";
 
+/** "syncing history 40%", or without the percent until the amount is known. */
+function syncingText(percent: number | null): string {
+  return percent === null ? "syncing history" : `syncing history ${percent}%`;
+}
+
 /** The route on its own, including any history sync notice. */
 export function routeLabel(remote: RemoteHostRecord): string {
   const { status } = remote;
@@ -17,7 +22,7 @@ export function routeLabel(remote: RemoteHostRecord): string {
         : "";
   const sync =
     status.sync === "catching_up"
-      ? "catching up history"
+      ? syncingText(status.sync_percent)
       : status.sync === "unavailable"
         ? "history unavailable"
         : "";

@@ -28,6 +28,8 @@
  * also turns off disk space reports.
  * `host-unreachable` adds a saved Linux host that has never connected: no
  * samples, a zero-cadence status, and an SSH command failure on retry.
+ * `remote-syncing`, `remote-reconnecting` and `remote-gaps` each add a Linux
+ * host on a slow link (mock/remote-sync-scenarios.ts).
  *
  * `query_network_by_app` splits the ring's own `net.rx` / `net.tx` rows into
  * apps (mock/net-apps.ts), so a spike on the Network chart is attributable:

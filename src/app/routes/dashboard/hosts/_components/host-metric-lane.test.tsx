@@ -56,7 +56,13 @@ it("updates both cards on a range change and replaces a disconnected lane", asyn
   });
   vi.spyOn(transport, "queryHistory").mockResolvedValue({
     status: "ok",
-    data: { series: [], gaps: [], tier: "m15", bucket_ms: 36 * HOUR_MS },
+    data: {
+      series: [],
+      gaps: [],
+      unsynced: [],
+      tier: "m15",
+      bucket_ms: 36 * HOUR_MS,
+    },
   });
   await act(async () => {
     await unwrap(

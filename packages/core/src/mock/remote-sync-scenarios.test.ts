@@ -1,0 +1,87 @@
+import type { HistoryRequest } from "@core/generated/types";
+import { createMockTransport } from "@core/mock-transport";
+import { HOUR_MS } from "@core/time-grid";
+import type { ScenarioName } from "./fixtures";
+
+const NOW = 1_791_158_460_000;
+
+async function dayPage(scenario: ScenarioName, host: string) {
+  const transport = createMockTransport({
+    scenarios: [scenario],
+    autoTick: false,
+    now: () => NOW,
+  });
+  try {
+    const record = (await transport.listRemoteHosts()).find(
+      (r) => r.config.id === host
+    );
+    if (!record) throw new Error(`Missing ${host}`);
+    const to = NOW + 120_000;
+    const request: HistoryRequest = {
+      host,
+      selectors: [{ metric: "cpu.total", labels: [] }],
+      from_ms: to - 24 * HOUR_MS,
+      to_ms: to,
+      tier: "auto",
+      max_points: 2000,
+    };
+    const page = await transport.queryHistory(request);
+    if (page.status === "error") throw new Error("history failed");
+    return {
+      status: record.status,
+      page: page.data,
+      request,
+      points: page.data.series[0]?.points ?? [],
+    };
+  } finally {
+    transport.dispose();
+  }
+}
+
+it("remote-syncing leaves out the span it has not copied and says so", async () => {
+  const { status, page, request, points } = await dayPage(
+    "remote-syncing",
+    "remote-syncing"
+  );
+  expect(status).toMatchObject({
+    state: "connected",
+    sync: "catching_up",
+    sync_percent: 40,
+  });
+  const [span] = page.unsynced;
+  expect(page.unsynced).toHaveLength(1);
+  expect(span).toEqual({
+    from_ms: request.to_ms - 10 * HOUR_MS,
+    to_ms: request.to_ms - HOUR_MS,
+  });
+  if (!span) return;
+  const inside = points.filter((p) => p.t >= span.from_ms && p.t < span.to_ms);
+  expect(inside).toEqual([]);
+  expect(points.some((p) => p.t < span.from_ms)).toBe(true);
+  expect(points.some((p) => p.t >= span.to_ms)).toBe(true);
+  expect(page.gaps.some((g) => g.start_ms === span.from_ms)).toBe(false);
+});
+
+it("remote-reconnecting has no failure and keeps the last readings", async () => {
+  const { status, page } = await dayPage(
+    "remote-reconnecting",
+    "remote-reconnecting"
+  );
+  expect(status).toMatchObject({
+    state: "connecting",
+    failure_kind: null,
+    error: null,
+    dialing: true,
+  });
+  expect(status.vitals.cpu_pct).not.toBeNull();
+  expect(page.unsynced).toEqual([]);
+});
+
+it("remote-gaps records the reasons a Linux host has", async () => {
+  const { status, page } = await dayPage("remote-gaps", "remote-gaps");
+  expect(status.state).toBe("connected");
+  expect(new Set(page.gaps.map((g) => g.reason))).toEqual(
+    new Set(["stalled", "app_not_running", "source_offline"])
+  );
+  expect(page.unsynced).toEqual([]);
+});

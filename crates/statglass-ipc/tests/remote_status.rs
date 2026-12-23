@@ -125,6 +125,7 @@ async fn terminal_session_failures_keep_their_kind_and_side_in_remote_connection
                 "state": "error",
                 "route": null,
                 "sync": "idle",
+                "sync_percent": null,
                 "failure": kind,
                 "incompatible_side": direction,
                 "message": message,
