@@ -9,6 +9,7 @@ use core_foundation::number::CFNumber;
 use core_foundation::string::CFString;
 use core_foundation_sys::dictionary::CFDictionaryRef;
 
+use super::dict::*;
 use super::ffi::*;
 use super::ledger::*;
 use super::*;
@@ -789,6 +790,58 @@ fn live_short_curl_keeps_its_identity() {
     c.release();
 }
 
+/// A download that is still running when samples are taken is charged in full, in both
+/// modes. Announced flows have no owner and no interface in their first counts, and the
+/// ledger used to drop what they had moved by then: 12 MB of downloads read as 1.3 MB.
+/// Needs internet access.
+#[test]
+#[ignore = "reads the live NetworkStatistics framework and downloads 8 MB; run by hand with --ignored --nocapture"]
+fn live_slow_download_is_charged_in_full() {
+    const BYTES: u64 = 4_000_000;
+    for updates in [true, false] {
+        let mut c = NetPerProcess::new();
+        c.updates = updates;
+        assert!(matches!(c.probe(), Probe::Supported(_)), "API unavailable");
+        // 30 s apart by the tick's clock, so every sample may describe the running flow
+        // ([`DESCRIBE_EVERY_MS`]).
+        let start = super::super::sysctl::continuous_ns();
+        let tick = |n| Tick {
+            n,
+            wall_ms: 0,
+            continuous_ns: start + n * 30_000_000_000,
+            interval_ms: 1_000,
+        };
+        let mut buf = SampleBuf::new();
+        c.sample(&tick(0), &mut buf).unwrap();
+        let mut curl = std::process::Command::new("/usr/bin/curl")
+            .args(["-sS", "-o", "/dev/null", "--limit-rate", "800k"])
+            .arg(format!("https://speed.cloudflare.com/__down?bytes={BYTES}"))
+            .spawn()
+            .unwrap();
+        let pid = i32::try_from(curl.id()).unwrap();
+        let (mut charged, mut n, mut exited) = (0, 0, false);
+        while !exited {
+            // One more sample after the exit, for the flow's final counts.
+            exited = curl.try_wait().unwrap().is_some();
+            std::thread::sleep(Duration::from_secs(2));
+            n += 1;
+            buf.clear();
+            c.sample(&tick(n), &mut buf).unwrap();
+            charged += buf
+                .process_net()
+                .iter()
+                .filter(|p| p.pid == pid)
+                .map(|p| p.rx_bytes + p.late_rx_bytes)
+                .sum::<u64>();
+        }
+        assert!(curl.wait().unwrap().success());
+        println!("updates {updates}: {charged} bytes over {n} samples");
+        assert!(n >= 3, "the download has to span samples");
+        // More than the body: TLS and headers. Not twice it.
+        assert!((BYTES..BYTES * 11 / 10).contains(&charged), "{charged}");
+    }
+}
+
 /// Regression for apps exceeding the interface: moves 20 MB to this process over
 /// 127.0.0.1, ::1 and every IPv4 address on an interface the network collector does
 /// not report (a Tailscale `utun`, a VM bridge), and requires none of it charged to
@@ -929,7 +982,7 @@ fn live_open_release_churn() {
     let mut timeouts = 0;
     for i in 0..iterations {
         if i % 2 == 0 {
-            drop(Session::start(api).unwrap());
+            drop(Session::start(api, api.best_mode()).unwrap());
         } else {
             buf.clear();
             let tick = Tick {

@@ -1,24 +1,18 @@
-//! The NetworkStatistics FFI: symbol loading, dictionary parsing and the live
-//! [`Session`]. All of the module's `unsafe` is here.
+//! The NetworkStatistics FFI: symbol loading and the live [`Session`]. Together with
+//! [`dict`](super::dict), which reads the dictionaries, this is all of the module's `unsafe`.
 
 use std::collections::HashMap;
-use std::ffi::{CStr, c_char, c_int, c_void};
+use std::ffi::{CStr, c_int, c_void};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use block2::{Block, RcBlock};
-use core_foundation_sys::base::{CFGetTypeID, CFTypeRef};
-use core_foundation_sys::dictionary::{CFDictionaryGetValue, CFDictionaryRef};
-use core_foundation_sys::number::{
-    CFBooleanGetTypeID, CFBooleanGetValue, CFBooleanRef, CFNumberGetTypeID, CFNumberGetValue,
-    CFNumberRef, kCFNumberSInt64Type,
-};
-use core_foundation_sys::string::{
-    CFStringGetCString, CFStringGetTypeID, CFStringRef, kCFStringEncodingUTF8,
-};
+use core_foundation_sys::dictionary::CFDictionaryRef;
+use core_foundation_sys::string::CFStringRef;
 use statglass_schema::lock::LockExt;
 
-use super::ledger::{Counts, Ledger, Owner};
+use super::dict::{Key, Keys, parse_counts, parse_owner, recorded_identity};
+use super::ledger::{Ledger, Owner};
 use super::{FRAMEWORK, QUERY_TIMEOUT, libproc, network};
 use crate::CollectError;
 use crate::calls::{self, Api as Calls};
@@ -32,31 +26,37 @@ type AddedBlock = Block<dyn Fn(Source, *mut c_void)>;
 /// Counts blocks receive the dictionary as a raw `CFDictionaryRef`, valid for the call.
 type DictBlock = Block<dyn Fn(*const c_void)>;
 type VoidBlock = Block<dyn Fn()>;
+type QueryAll = unsafe extern "C" fn(Manager, &VoidBlock);
 
-/// A dictionary key: one of the framework's exported `CFStringRef` constants.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Key(pub(super) CFStringRef);
+/// `NSTAT_FILTER_*` from XNU's `bsd/net/ntstat.h`. The kernel announces no flow on its own;
+/// the first update about a flow does, and every update carries its owner.
+const SUPPRESS_SRC_ADDED: u64 = 0x10_0000;
+/// Every `NSTAT_FILTER_ACCEPT_*` interface property but loopback (`0x2`), local (`0x800`)
+/// and non-local (`0x1000`). The kernel reports a flow that has any property listed, so
+/// this leaves out only flows over loopback, which the ledger never counts.
+const ACCEPT_BUT_LOOPBACK: u64 = 0x1_ffff & !(0x2 | 0x800 | 0x1000);
 
-// SAFETY: the keys are immutable CFString constants owned by a framework that is never
-// unloaded; CFString reads are thread-safe.
-unsafe impl Send for Key {}
-// SAFETY: as above.
-unsafe impl Sync for Key {}
+const TCP_UPDATES: u64 = SUPPRESS_SRC_ADDED | ACCEPT_BUT_LOOPBACK;
+/// UDP over loopback is reported: a UDP flow's counts are cumulative over every interface
+/// its socket used, so one that moved from loopback to Wi-Fi would first show up with its
+/// loopback bytes as new. A TCP connection cannot move off loopback.
+const UDP_UPDATES: u64 = SUPPRESS_SRC_ADDED;
 
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Keys {
-    pub pid: Key,
-    pub rx: Key,
-    pub tx: Key,
-    pub loopback: Key,
-    /// `kNStatSrcKeyInterface` ("interface"): the flow's interface index.
-    pub interface: Key,
-    /// `kNStatSrcKeyUPID` ("uniqueProcessID") and `kNStatSrcKeyProcessName`
-    /// ("processName"), in counts and description dictionaries alike on macOS 27. Only
-    /// identity needs them, so a release without them keeps the rates: identities are
-    /// then cached by pid and have no fallback name.
-    pub upid: Option<Key>,
-    pub name: Option<Key>,
+/// The entry points for [`Mode::Updates`].
+struct Updates {
+    add_tcp: unsafe extern "C" fn(Manager, u64) -> c_int,
+    add_udp: unsafe extern "C" fn(Manager, u64) -> c_int,
+    query_all: QueryAll,
+}
+
+/// How a manager learns about flows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Mode {
+    /// The kernel reports counts and owner together, for flows not on loopback.
+    Updates,
+    /// The kernel announces every flow as it opens and reports counts alone; owners come
+    /// from descriptions. Works on every release the module does, at several times the cost.
+    Announced,
 }
 
 /// The framework's entry points, resolved once.
@@ -65,12 +65,54 @@ pub(super) struct Api {
     destroy: unsafe extern "C" fn(Manager),
     add_all_tcp: unsafe extern "C" fn(Manager) -> c_int,
     add_all_udp: unsafe extern "C" fn(Manager) -> c_int,
-    query_all: unsafe extern "C" fn(Manager, &VoidBlock),
-    query_all_descriptions: unsafe extern "C" fn(Manager, &VoidBlock),
+    query_all: QueryAll,
+    query_all_descriptions: QueryAll,
     set_counts: unsafe extern "C" fn(Source, &DictBlock),
     set_description: unsafe extern "C" fn(Source, &DictBlock),
     set_removed: unsafe extern "C" fn(Source, &VoidBlock),
+    /// `None` on a release without them.
+    updates: Option<Updates>,
     keys: Keys,
+}
+
+impl Api {
+    /// The cheapest mode this release has the entry points for.
+    pub(super) fn best_mode(&self) -> Mode {
+        if self.updates.is_some() {
+            Mode::Updates
+        } else {
+            Mode::Announced
+        }
+    }
+
+    /// Adds every TCP and UDP flow to `manager` as `mode` asks; returns the framework's
+    /// answers, 1 for success.
+    ///
+    /// # Safety
+    ///
+    /// `manager` is a live manager.
+    unsafe fn add_all(&self, manager: Manager, mode: Mode) -> (c_int, c_int) {
+        calls::count(Calls::NetStat);
+        calls::count(Calls::NetStat);
+        // SAFETY: per the caller.
+        unsafe {
+            match (&self.updates, mode) {
+                (Some(u), Mode::Updates) => (
+                    (u.add_tcp)(manager, TCP_UPDATES),
+                    (u.add_udp)(manager, UDP_UPDATES),
+                ),
+                _ => ((self.add_all_tcp)(manager), (self.add_all_udp)(manager)),
+            }
+        }
+    }
+
+    /// The call that asks for every flow's counts, and its name.
+    fn query_counts(&self, mode: Mode) -> (QueryAll, &'static str) {
+        match (&self.updates, mode) {
+            (Some(u), Mode::Updates) => (u.query_all, "NStatManagerQueryAllSourcesUpdate"),
+            _ => (self.query_all, "NStatManagerQueryAllSources"),
+        }
+    }
 }
 
 /// # Safety
@@ -120,6 +162,7 @@ fn load() -> Option<Api> {
             set_counts: sym(h, c"NStatSourceSetCountsBlock")?,
             set_description: sym(h, c"NStatSourceSetDescriptionBlock")?,
             set_removed: sym(h, c"NStatSourceSetRemovedBlock")?,
+            updates: load_updates(h),
             keys: Keys {
                 pid: key(h, c"kNStatSrcKeyPID")?,
                 rx: key(h, c"kNStatSrcKeyRxBytes")?,
@@ -133,165 +176,25 @@ fn load() -> Option<Api> {
     }
 }
 
-/// The framework, loaded on first use; `None` if anything is missing.
-pub(super) fn api() -> Option<&'static Api> {
-    static API: OnceLock<Option<Api>> = OnceLock::new();
-    API.get_or_init(load).as_ref()
-}
-
-/// The value for `key` in `dict`, unretained.
-///
 /// # Safety
 ///
-/// `dict` is a valid CFDictionary for the duration of the call.
-unsafe fn value(dict: CFDictionaryRef, key: Key) -> Option<CFTypeRef> {
-    // SAFETY: valid dictionary per the caller; the key is a valid CFString.
-    let v = unsafe { CFDictionaryGetValue(dict, key.0.cast()) };
-    (!v.is_null()).then_some(v)
-}
-
-/// # Safety
-///
-/// As [`value`].
-unsafe fn int(dict: CFDictionaryRef, key: Key) -> Option<i64> {
-    // SAFETY: per the caller.
-    let v = unsafe { value(dict, key)? };
-    // SAFETY: `v` is a valid CF object borrowed from the dictionary.
-    if unsafe { CFGetTypeID(v) } != unsafe { CFNumberGetTypeID() } {
-        return None;
-    }
-    let mut out: i64 = 0;
-    // SAFETY: `v` is a CFNumber; `out` is an i64 for the SInt64 conversion. A lossy
-    // conversion still writes the value, which is fine for byte counters.
-    unsafe { CFNumberGetValue(v as CFNumberRef, kCFNumberSInt64Type, (&raw mut out).cast()) };
-    Some(out)
-}
-
-/// # Safety
-///
-/// As [`value`].
-unsafe fn boolean(dict: CFDictionaryRef, key: Key) -> Option<bool> {
-    // SAFETY: per the caller.
-    let v = unsafe { value(dict, key)? };
-    // SAFETY: `v` is a valid CF object borrowed from the dictionary.
-    if unsafe { CFGetTypeID(v) } != unsafe { CFBooleanGetTypeID() } {
-        return None;
-    }
-    // SAFETY: `v` is a CFBoolean.
-    Some(unsafe { CFBooleanGetValue(v as CFBooleanRef) })
-}
-
-/// A string value, copied; `None` when missing, not a string or not UTF-8 in 256
-/// bytes (process names are at most 32).
-///
-/// # Safety
-///
-/// As [`value`].
-unsafe fn string(dict: CFDictionaryRef, key: Key) -> Option<String> {
-    // SAFETY: per the caller.
-    let v = unsafe { value(dict, key)? };
-    // SAFETY: `v` is a valid CF object borrowed from the dictionary.
-    if unsafe { CFGetTypeID(v) } != unsafe { CFStringGetTypeID() } {
-        return None;
-    }
-    let mut buf = [0 as c_char; 256];
-    // SAFETY: `v` is a CFString; `buf` has `buf.len()` writable bytes.
-    let ok = unsafe {
-        CFStringGetCString(
-            v as CFStringRef,
-            buf.as_mut_ptr(),
-            buf.len() as _,
-            kCFStringEncodingUTF8,
-        )
-    };
-    if ok == 0 {
-        return None;
-    }
-    // SAFETY: on success the buffer holds a NUL-terminated string.
-    let s = unsafe { CStr::from_ptr(buf.as_ptr()) };
-    s.to_str().ok().map(str::to_owned)
-}
-
-/// The owner's unique id, `0` when the dictionary has none.
-///
-/// # Safety
-///
-/// As [`value`].
-unsafe fn upid(dict: CFDictionaryRef, keys: &Keys) -> u64 {
-    // SAFETY: per the caller.
-    keys.upid
-        .and_then(|k| unsafe { int(dict, k) })
-        .and_then(|v| u64::try_from(v).ok())
-        .unwrap_or(0)
-}
-
-/// The app identity NetworkStatistics recorded for the flow (`processName`, through the
-/// same aliases as [`libproc::identity_rule`]): the fallback when the process is gone
-/// before its identity was resolved.
-///
-/// # Safety
-///
-/// `dict` is null or a valid CFDictionary for the duration of the call.
-pub(crate) unsafe fn recorded_identity(dict: CFDictionaryRef, keys: &Keys) -> Option<String> {
-    if dict.is_null() {
-        return None;
-    }
-    // SAFETY: non-null and valid per the caller.
-    let name = keys.name.and_then(|k| unsafe { string(dict, k) })?;
-    libproc::identity_rule("", "", &name, None)
-}
-
-/// Reads a counts dictionary. `None` when the pid or a byte counter is missing or not a
-/// number. The flow is counted when it is not flagged loopback (the framework includes
-/// the interface-type flags that are true) and `reported` accepts its interface index; a
-/// missing or zero index is not counted.
-///
-/// # Safety
-///
-/// `dict` is null or a valid CFDictionary for the duration of the call.
-pub(crate) unsafe fn parse_counts(
-    dict: CFDictionaryRef,
-    keys: &Keys,
-    reported: impl FnOnce(u32) -> bool,
-) -> Option<Counts> {
-    if dict.is_null() {
-        return None;
-    }
-    // SAFETY: non-null and valid per the caller.
+/// `handle` came from `dlopen` of the framework.
+unsafe fn load_updates(handle: *mut c_void) -> Option<Updates> {
+    // SAFETY: signatures read from the framework's code on macOS 27.2: the filtered calls
+    // pass their second argument on as the 64-bit filter; the query matches `query_all`.
     unsafe {
-        let pid = i32::try_from(int(dict, keys.pid)?).ok()?;
-        let rx = u64::try_from(int(dict, keys.rx)?).ok()?;
-        let tx = u64::try_from(int(dict, keys.tx)?).ok()?;
-        let loopback = boolean(dict, keys.loopback).unwrap_or(false);
-        let iface = int(dict, keys.interface)
-            .and_then(|i| u32::try_from(i).ok())
-            .filter(|&i| i > 0);
-        Some(Counts {
-            pid,
-            upid: upid(dict, keys),
-            rx,
-            tx,
-            counted: !loopback && iface.is_some_and(reported),
+        Some(Updates {
+            add_tcp: sym(handle, c"NStatManagerAddAllTCPWithFilter")?,
+            add_udp: sym(handle, c"NStatManagerAddAllUDPWithFilter")?,
+            query_all: sym(handle, c"NStatManagerQueryAllSourcesUpdate")?,
         })
     }
 }
 
-/// The owning pid and unique id from a description dictionary, when it names a pid.
-///
-/// # Safety
-///
-/// As [`parse_counts`].
-pub(crate) unsafe fn parse_owner(dict: CFDictionaryRef, keys: &Keys) -> Option<Owner> {
-    if dict.is_null() {
-        return None;
-    }
-    // SAFETY: non-null and valid per the caller.
-    let pid = i32::try_from(unsafe { int(dict, keys.pid)? }).ok()?;
-    // SAFETY: as above.
-    (pid > 0).then(|| Owner {
-        pid,
-        upid: unsafe { upid(dict, keys) },
-    })
+/// The framework, loaded on first use; `None` if anything is missing.
+pub(super) fn api() -> Option<&'static Api> {
+    static API: OnceLock<Option<Api>> = OnceLock::new();
+    API.get_or_init(load).as_ref()
 }
 
 /// Resolves a new owner's identity and records it: from the live process when it is
@@ -318,11 +221,31 @@ unsafe fn identify(
         .identify(src, owner, name.as_deref(), Instant::now());
 }
 
+/// The block that learns a flow's owner from its description.
+fn on_description(
+    ledger: &Arc<Mutex<Ledger>>,
+    id: usize,
+    keys: Keys,
+) -> RcBlock<dyn Fn(*const c_void)> {
+    let ledger = Arc::clone(ledger);
+    RcBlock::new(move |dict: *const c_void| {
+        let dict: CFDictionaryRef = dict.cast();
+        // SAFETY: the framework passes a CFDictionary valid for the call.
+        let Some(o) = (unsafe { parse_owner(dict, &keys) }) else {
+            return;
+        };
+        let need = ledger.lock_ok().described(id, o.pid, o.upid);
+        if let Some(owner) = need {
+            // SAFETY: as above.
+            unsafe { identify(&ledger, id, owner, dict, &keys) };
+        }
+    })
+}
+
 /// Which interface indexes are reported ([`network::is_reported_interface`]), looked up
 /// once per index per manager: counts callbacks arrive for every flow every sample, and
-/// the lookup copies SystemConfiguration's interface list. A manager lives only while a
-/// view shows network rates, so an index the system reuses for a new interface is looked
-/// up again by the next one.
+/// the lookup copies SystemConfiguration's interface list (about 10 ms). The kernel hands
+/// out indexes in increasing order, so one never comes to mean another interface.
 struct Reported(HashMap<u32, bool>);
 
 impl Reported {
@@ -395,6 +318,7 @@ extern "C" fn destroy_on_queue(ctx: *mut c_void) {
 /// release.
 pub(super) struct Session {
     api: &'static Api,
+    mode: Mode,
     manager: Manager,
     queue: Queue,
     pub(super) ledger: Arc<Mutex<Ledger>>,
@@ -412,7 +336,7 @@ pub(super) struct Session {
 unsafe impl Send for Session {}
 
 impl Session {
-    pub(super) fn start(api: &'static Api) -> Result<Session, CollectError> {
+    pub(super) fn start(api: &'static Api, mode: Mode) -> Result<Session, CollectError> {
         let ledger = Arc::new(Mutex::new(Ledger::with_room()));
         let done = Arc::new(Done::default());
         let on_done = {
@@ -443,21 +367,6 @@ impl Session {
                         }
                     })
                 };
-                let description = {
-                    let ledger = Arc::clone(&ledger);
-                    RcBlock::new(move |dict: *const c_void| {
-                        let dict: CFDictionaryRef = dict.cast();
-                        // SAFETY: the framework passes a CFDictionary valid for the call.
-                        let Some(o) = (unsafe { parse_owner(dict, &keys) }) else {
-                            return;
-                        };
-                        let need = ledger.lock_ok().described(id, o.pid, o.upid);
-                        if let Some(owner) = need {
-                            // SAFETY: as above.
-                            unsafe { identify(&ledger, id, owner, dict, &keys) };
-                        }
-                    })
-                };
                 let removed = {
                     let ledger = Arc::clone(&ledger);
                     RcBlock::new(move || ledger.lock_ok().removed(id))
@@ -466,7 +375,11 @@ impl Session {
                 // copies the blocks it keeps.
                 unsafe {
                     (api.set_counts)(src, &counts);
-                    (api.set_description)(src, &description);
+                    // The framework builds a dictionary for every description it has a
+                    // block for; updates name the owner in the counts already.
+                    if mode == Mode::Announced {
+                        (api.set_description)(src, &on_description(&ledger, id, keys));
+                    }
                     (api.set_removed)(src, &removed);
                 }
             })
@@ -493,6 +406,7 @@ impl Session {
         }
         let session = Session {
             api,
+            mode,
             manager,
             queue,
             ledger,
@@ -500,10 +414,8 @@ impl Session {
             on_done,
             _on_added: on_added,
         };
-        calls::count(Calls::NetStat);
-        calls::count(Calls::NetStat);
         // SAFETY: a live manager.
-        let (tcp, udp) = unsafe { ((api.add_all_tcp)(manager), (api.add_all_udp)(manager)) };
+        let (tcp, udp) = unsafe { api.add_all(manager, mode) };
         if tcp != 1 && udp != 1 {
             // Dropping the session destroys the manager.
             return Err(CollectError::Os {
@@ -512,6 +424,10 @@ impl Session {
             });
         }
         Ok(session)
+    }
+
+    pub(super) fn mode(&self) -> Mode {
+        self.mode
     }
 
     /// Queries every source's counts (or, with `describe`, its description) and waits
@@ -524,7 +440,7 @@ impl Session {
                 "NStatManagerQueryAllSourcesDescriptions",
             )
         } else {
-            (self.api.query_all, "NStatManagerQueryAllSources")
+            self.api.query_counts(self.mode)
         };
         let mark = self.done.mark();
         // SAFETY: a live manager and a heap block the framework copies.

@@ -14,16 +14,25 @@
 //! needs `com.apple.private.network.statistics`, which an ad-hoc signed app cannot hold.
 //! Key names (`processID`, `rxBytes`, `txBytes`, `ifLoopback`, `interface`,
 //! `uniqueProcessID`, `processName`) were read from the exported constants on that release only;
-//! [`parse_counts`](ffi::parse_counts) is covered by fixture dictionaries, the live read by ignored tests.
+//! [`parse_counts`](dict::parse_counts) is covered by fixture dictionaries, the live read by ignored tests.
 //!
-//! Lifecycle: the manager exists only while a visible view asks for network rates
+//! Lifecycle: the manager exists while the network history setting is on (the default,
+//! D-089) or a visible view asks for network rates
 //! (`Cadence::OnDemand(Interest::NetworkProcesses)`). The first sample creates it (a
 //! serial dispatch queue, all TCP and UDP sources) and sets the baseline; the engine calls
-//! [`Collector::release`] when the last such view hides, which destroys it, so nothing is
-//! held or called otherwise.
+//! [`Collector::release`] when neither holds, which destroys it, so nothing is held or
+//! called otherwise.
 //!
-//! Flows that were open before the manager was created report `processID` 0 in their
-//! counts until a description query names them (measured on macOS 27: 127 of 130 sources
+//! Two modes ([`Mode`](ffi::Mode)). An open manager works whenever flows open, close or
+//! are queried, on dispatch threads that no collector timing covers, and nearly all of it
+//! is the framework handling one message or building one dictionary per flow. In `Updates`
+//! the kernel sends nothing about flows over loopback, which are never counted, and names
+//! the owner with the counts. In `Announced`, the fallback, it announces and counts every
+//! flow and owners take a description each. With 15 loopback connections a second,
+//! `Updates` used a fifth of the CPU of `Announced` (D-168).
+//!
+//! In `Announced`, flows that were open before the manager was created report `processID` 0
+//! in their counts until a description query names them (measured on macOS 27: 127 of 130 sources
 //! without one), so the first sample also runs `NStatManagerQueryAllSourcesDescriptions`,
 //! and later samples repeat it, at most every [`DESCRIBE_EVERY_MS`], while some flow's
 //! owner is unknown. Their bytes never go to pid 0. When a description names the owner
@@ -70,7 +79,7 @@ use std::time::Duration;
 use statglass_schema::lock::LockExt;
 use statglass_schema::{Entitlement, Module, UnsupportedReason};
 
-use self::ffi::{Session, api};
+use self::ffi::{Api, Mode, Session, api};
 use self::ledger::{Breaker, PID_ROOM, SettleMap};
 use super::{libproc, network};
 use crate::counters::{secs_since, span_ms};
@@ -98,6 +107,7 @@ const BACKOFF: Duration = Duration::from_secs(60);
 const FRAMEWORK: &CStr =
     c"/System/Library/PrivateFrameworks/NetworkStatistics.framework/NetworkStatistics";
 
+mod dict;
 mod ffi;
 mod ledger;
 #[cfg(test)]
@@ -116,6 +126,8 @@ pub struct NetPerProcess {
     bytes: SettleMap,
     /// Paces description queries while some flow's owner is unknown.
     describe: Every,
+    /// Try [`Mode::Updates`] first. Off only in the tests of the fallback.
+    updates: bool,
     /// Backs off from a framework that keeps failing. Kept across releases, so a view
     /// opening again does not pay for a stuck framework sooner.
     breaker: Breaker,
@@ -135,8 +147,25 @@ impl NetPerProcess {
             session_from_ns: None,
             bytes: HashMap::new(),
             describe: Every::new(DESCRIBE_EVERY_MS),
+            updates: true,
             breaker: Breaker::default(),
         }
+    }
+
+    /// Opens a manager in the cheapest mode that works. A framework that resolves the
+    /// update calls but ignores them would report nothing forever, so its first query has
+    /// to show a flow (a running Mac always has some: system daemons keep UDP sockets
+    /// open). Any failure falls back to `Announced`, whose own error is the one returned.
+    fn open(&self, api: &'static Api) -> Result<Session, CollectError> {
+        if self.updates
+            && api.best_mode() == Mode::Updates
+            && let Ok(s) = Session::start(api, Mode::Updates)
+            && s.query(false).is_ok()
+            && !s.ledger.lock_ok().is_empty()
+        {
+            return Ok(s);
+        }
+        Session::start(api, Mode::Announced)
     }
 
     /// Whether a manager is open (for tests: zero cost when nobody is looking).
@@ -181,31 +210,36 @@ impl Collector for NetPerProcess {
             // Backing off: no rates, so rows stay "not measured" until it ends.
             return Ok(());
         }
-        let session = match &mut self.session {
-            Some(s) => s,
-            None => {
-                let api = api().ok_or(CollectError::NotProbed)?;
-                self.last_ns = None;
-                self.describe.reset();
-                self.bytes.reserve(PID_ROOM);
-                match Session::start(api) {
-                    Ok(s) => {
-                        self.session_from_ns = Some(now);
-                        self.session.insert(s)
-                    }
-                    Err(e) => {
-                        self.breaker.failed(now);
-                        return Err(e);
-                    }
+        if self.session.is_none() {
+            let api = api().ok_or(CollectError::NotProbed)?;
+            self.last_ns = None;
+            self.describe.reset();
+            self.bytes.reserve(PID_ROOM);
+            match self.open(api) {
+                Ok(s) => {
+                    self.session_from_ns = Some(now);
+                    self.session = Some(s);
+                }
+                Err(e) => {
+                    self.breaker.failed(now);
+                    return Err(e);
                 }
             }
+        }
+        let Some(session) = &self.session else {
+            return Err(CollectError::NotProbed);
         };
-        // Flows that were open before the manager report pid 0 until described; the
-        // first sample describes everything, later ones only while an owner is unknown.
+        // When announced, flows that were open before the manager report pid 0 until
+        // described; the first sample describes everything, later ones only while an owner
+        // is unknown. Their counts name no interface before that either, so they are asked
+        // for again: the ledger drops bytes it cannot place on a reported interface.
         let queried = session.query(false).and_then(|()| {
             let unresolved = session.ledger.lock_ok().unresolved() > 0;
-            if (unresolved || self.last_ns.is_none()) && self.describe.due(tick) {
-                session.query(true)
+            if session.mode() == Mode::Announced
+                && (unresolved || self.last_ns.is_none())
+                && self.describe.due(tick)
+            {
+                session.query(true).and_then(|()| session.query(false))
             } else {
                 Ok(())
             }
