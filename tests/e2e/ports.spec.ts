@@ -1,11 +1,11 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { shot } from "./helpers/shot";
 
 for (const theme of ["dark", "light"]) {
   test(`Ports identifies a process and restores its filter (${theme})`, async ({
     page,
-  }, info) => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
+  }) => {
     await page.setViewportSize({
       width: theme === "dark" ? 1180 : 880,
       height: 720,
@@ -26,9 +26,7 @@ for (const theme of ["dark", "light"]) {
     await expect(page.getByRole("button", { name: /Port 5173/ })).toHaveCount(
       0
     );
-    await page.screenshot({
-      path: `test-results/screens/ports-${theme}-${info.project.name}.png`,
-    });
+    await shot(page, `ports-${theme}`);
     const { violations } = await new AxeBuilder({ page })
       .include('table[aria-label="TCP listeners"]')
       .analyze();

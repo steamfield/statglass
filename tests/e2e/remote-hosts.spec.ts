@@ -1,9 +1,8 @@
 import { expect, test } from "@playwright/test";
+import { shot } from "./helpers/shot";
 
 for (const theme of ["light", "dark"]) {
-  test(`saved-host SSH verification guidance (${theme})`, async ({
-    page,
-  }, info) => {
+  test(`saved-host SSH verification guidance (${theme})`, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 833 });
     await page.goto(
       `/?route=/dashboard/hosts&scenario=multi-host&theme=${theme}&ticks=0`
@@ -21,13 +20,10 @@ for (const theme of ["light", "dark"]) {
       page.getByText(/for key in \/etc\/ssh\/ssh_host_/)
     ).toHaveCount(1);
     await verification.scrollIntoViewIfNeeded();
-    await page.screenshot({
-      path: `test-results/screens/ssh-saved-verification-${theme}-${info.project.name}.png`,
-      animations: "disabled",
-    });
+    await shot(page, `ssh-saved-verification-${theme}`);
   });
 
-  test(`SSH authentication recovery (${theme})`, async ({ page }, info) => {
+  test(`SSH authentication recovery (${theme})`, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 833 });
     await page.goto(
       `/?route=/dashboard/hosts&scenario=ssh-auth&theme=${theme}&ticks=0`
@@ -42,14 +38,13 @@ for (const theme of ["light", "dark"]) {
     await expect(page.getByRole("alert")).toContainText(
       "unlock your key in your SSH agent"
     );
-    await page.getByText("Technical details", { exact: true }).click();
-    await expect(
-      page.getByText("Permission denied (publickey).", { exact: true })
-    ).toBeVisible();
-    await page.screenshot({
-      path: `test-results/screens/ssh-auth-${theme}-${info.project.name}.png`,
-      animations: "disabled",
+    const diagnostic = page.getByText("Permission denied (publickey).", {
+      exact: true,
     });
+    await expect(diagnostic).toBeHidden();
+    await page.getByText("Technical details", { exact: true }).press("Enter");
+    await expect(diagnostic).toBeVisible();
+    await shot(page, `ssh-auth-${theme}`);
     await page
       .getByLabel("LAN SSH alias", { exact: true })
       .fill("other@office.local");
@@ -59,9 +54,7 @@ for (const theme of ["light", "dark"]) {
     ).toBeEnabled();
   });
 
-  test(`SSH setup guidance without a config (${theme})`, async ({
-    page,
-  }, info) => {
+  test(`SSH setup guidance without a config (${theme})`, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 833 });
     await page.goto(
       `/?route=/dashboard/hosts&scenario=ssh-no-config&theme=${theme}&ticks=0`
@@ -75,10 +68,7 @@ for (const theme of ["light", "dark"]) {
       .getByLabel("LAN SSH alias", { exact: true })
       .fill("user@office.local");
     await page.getByText(/Host studio/).scrollIntoViewIfNeeded();
-    await page.screenshot({
-      path: `test-results/screens/ssh-guide-${theme}-${info.project.name}.png`,
-      animations: "disabled",
-    });
+    await shot(page, `ssh-guide-${theme}`);
     await page
       .getByRole("button", { name: "Check connection", exact: true })
       .click();
@@ -90,9 +80,9 @@ for (const theme of ["light", "dark"]) {
 }
 
 for (const theme of ["light", "dark"]) {
-  test(`remote host selection and setup (${theme})`, async ({ page }, info) => {
-    const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
+  test(`Add host opens a dialog and Escape closes it (${theme})`, async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 1280, height: 833 });
     await page.goto(
       `/?route=/dashboard/hosts&scenario=multi-host&theme=${theme}&ticks=0`
@@ -100,17 +90,24 @@ for (const theme of ["light", "dark"]) {
     await expect(
       page.getByRole("heading", { name: "Studio Mac", exact: true })
     ).toBeVisible();
-    await page.screenshot({
-      animations: "disabled",
-      path: `test-results/screens/hosts-${theme}-${info.project.name}.png`,
-    });
+    await shot(page, `hosts-${theme}`);
     await page.getByRole("button", { name: "Add host", exact: true }).click();
-    await expect(page.getByRole("dialog")).toBeVisible();
-    await page.screenshot({
-      animations: "disabled",
-      path: `test-results/screens/add-host-${theme}-${info.project.name}.png`,
-    });
-    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Add host" });
+    await expect(dialog).toBeVisible();
+    await shot(page, `add-host-${theme}`);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+  });
+
+  test(`a remote host's capabilities follow its selection across pages (${theme})`, async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.setViewportSize({ width: 1280, height: 833 });
+    await page.goto(
+      `/?route=/dashboard/hosts&scenario=multi-host&theme=${theme}&ticks=0`
+    );
     await page.getByRole("combobox", { name: "Selected machine" }).click();
     await page.getByRole("option", { name: "Studio Mac", exact: true }).click();
     await page.getByRole("link", { name: "Overview", exact: true }).click();
@@ -122,30 +119,34 @@ for (const theme of ["light", "dark"]) {
         .getByRole("navigation", { name: "Dashboard sections" })
         .getByRole("link", { name: /^Battery/ })
     ).toHaveCount(0);
-    await page.screenshot({
-      animations: "disabled",
-      path: `test-results/screens/remote-overview-${theme}-${info.project.name}.png`,
-    });
+    await shot(page, `remote-overview-${theme}`);
     await page.getByRole("link", { name: "Processes", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "Processes", exact: true })
     ).toBeVisible();
     await expect(page.getByRole("button", { name: /Quit/ })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test(`Settings keeps the selected remote host (${theme})`, async ({
+    page,
+  }) => {
+    await page.goto(
+      `/?route=/dashboard/hosts&scenario=multi-host&theme=${theme}&ticks=0`
+    );
+    const selected = page.getByRole("combobox", { name: "Selected machine" });
+    await selected.click();
+    await page.getByRole("option", { name: "Studio Mac", exact: true }).click();
     await page.getByRole("link", { name: "Settings", exact: true }).click();
-    await expect(
-      page.getByRole("combobox", { name: "Selected machine" })
-    ).toContainText("Studio Mac");
+    await expect(selected).toContainText("Studio Mac");
     await page.getByRole("tab", { name: /^Access/ }).click();
     await expect(
       page.getByRole("switch", { name: "Allow remote monitoring", exact: true })
     ).toBeVisible();
-    expect(errors).toEqual([]);
   });
 }
 
-test("SSH host trust requires fingerprint confirmation", async ({
-  page,
-}, info) => {
+test("SSH host trust requires fingerprint confirmation", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 833 });
   await page.goto(
     "/?route=/dashboard/hosts&scenario=ssh-untrusted&theme=dark&ticks=0"
@@ -164,10 +165,7 @@ test("SSH host trust requires fingerprint confirmation", async ({
   await expect(
     page.getByRole("button", { name: "Connect", exact: true })
   ).toHaveCount(0);
-  await page.screenshot({
-    path: `test-results/screens/ssh-trust-${info.project.name}.png`,
-    animations: "disabled",
-  });
+  await shot(page, "ssh-trust");
   await page
     .getByRole("button", { name: "Trust this host", exact: true })
     .click();
@@ -182,9 +180,6 @@ test("a saved Mac can be renamed, disabled, selected, and removed without losing
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  // Dialog and select entrances otherwise keep WebKit's stability check
-  // waiting past the timeout on a loaded CI runner.
-  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/?route=/dashboard/hosts&theme=dark&ticks=0");
   await page.getByRole("button", { name: "Add host", exact: true }).click();
   await page.getByLabel("Name", { exact: true }).fill("Office Mac");
@@ -265,9 +260,7 @@ test("a saved Mac can be renamed, disabled, selected, and removed without losing
 });
 
 for (const theme of ["light", "dark"]) {
-  test(`Linux host setup and agent states (${theme})`, async ({
-    page,
-  }, info) => {
+  test(`Linux host setup and agent states (${theme})`, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 833 });
     await page.goto(
       `/?route=/dashboard/hosts&scenario=linux-host,linux-agent-update&theme=${theme}&ticks=0`
@@ -275,10 +268,7 @@ for (const theme of ["light", "dark"]) {
     await expect(
       page.getByRole("button", { name: "Update to 0.1.0", exact: true })
     ).toBeVisible();
-    await page.screenshot({
-      animations: "disabled",
-      path: `test-results/screens/hosts-linux-update-${theme}-${info.project.name}.png`,
-    });
+    await shot(page, `hosts-linux-update-${theme}`);
     await page.getByRole("button", { name: "Add host", exact: true }).click();
     await page
       .getByLabel("Tailscale SSH alias", { exact: true })
@@ -289,10 +279,7 @@ for (const theme of ["light", "dark"]) {
     await expect(
       page.getByText("sudo loginctl enable-linger riley", { exact: true })
     ).toBeVisible();
-    await page.screenshot({
-      animations: "disabled",
-      path: `test-results/screens/add-host-linux-user-${theme}-${info.project.name}.png`,
-    });
+    await shot(page, `add-host-linux-user-${theme}`);
     await page
       .getByRole("button", { name: "Install and connect", exact: true })
       .click();

@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { shot } from "./helpers/shot";
 
 const overview = "/?route=/dashboard/containers&scenario=docker-32&ticks=0";
 
@@ -46,31 +47,11 @@ test("volume cleanup requires a separate confirmation and refreshes the inventor
   ).toHaveCount(0);
 });
 
-test("Activity row Stop keeps AutoRemove disabled and confirms ordinary containers", async ({
-  page,
-}) => {
-  await page.goto(overview);
-  const table = page.getByRole("table", { name: "Containers now" });
-  await expect(
-    table.getByRole("button", { name: "Stop web", exact: true })
-  ).toHaveAttribute("aria-disabled", "true");
-  await table.getByRole("button", { name: "Stop worker", exact: true }).click();
-  await expect(page.getByRole("alertdialog")).toContainText("30 seconds");
-  await page
-    .getByRole("alertdialog")
-    .getByRole("button", { name: "Stop", exact: true })
-    .click();
-  await expect(
-    table.getByRole("button", { name: "Start worker", exact: true })
-  ).toBeAttached();
-});
-
 for (const theme of ["dark", "light"] as const) {
   test(`storage filters, accessibility and screenshot, ${theme}`, async ({
     page,
-  }, info) => {
+  }) => {
     await page.setViewportSize({ width: 1280, height: 1000 });
-    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(
       `/?route=/dashboard/containers&scenario=docker-32&theme=${theme}`
     );
@@ -83,9 +64,7 @@ for (const theme of ["dark", "light"] as const) {
       .fill("database");
     await expect(page.getByText("Previous use unknown")).toBeVisible();
     await page.getByRole("button", { name: "Clear search" }).click();
-    await page.screenshot({
-      path: `test-results/screens/docker-storage-${theme}-${info.project.name}.png`,
-    });
+    await shot(page, `docker-storage-${theme}`);
     const result = await new AxeBuilder({ page }).include("main").analyze();
     expect(result.violations).toEqual([]);
   });

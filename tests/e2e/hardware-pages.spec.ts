@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { chartsReady } from "./helpers/charts-ready";
+import { shot } from "./helpers/shot";
 
 /**
  * CPU, GPU, Memory and Power & Sensors pages on the mock transport, in both
@@ -28,7 +29,7 @@ for (const theme of THEMES) {
   for (const p of PAGES) {
     test(`${p.slug} page (${theme}) renders without console errors`, async ({
       page,
-    }, info) => {
+    }) => {
       const errors = trackConsoleErrors(page);
       await page.setViewportSize({ width: 1280, height: 1000 });
       await page.goto(
@@ -38,11 +39,7 @@ for (const theme of THEMES) {
         page.getByRole("heading", { name: p.heading, exact: true })
       ).toBeVisible();
       await chartsReady(page);
-      await page.screenshot({
-        animations: "disabled",
-        path: `test-results/screens/${p.slug}-${theme}-${info.project.name}.png`,
-        fullPage: true,
-      });
+      await shot(page, `${p.slug}-${theme}`, { fullPage: true });
       expect(errors).toEqual([]);
     });
   }
@@ -114,7 +111,7 @@ test("power page on an unknown chip offers the sensor dump", async ({
 
 test("cpu page across a sleep gap renders without console errors", async ({
   page,
-}, info) => {
+}) => {
   const errors: string[] = [];
   page.on("pageerror", (err) => errors.push(err.message));
   page.on("console", (m) => {
@@ -132,15 +129,11 @@ test("cpu page across a sleep gap renders without console errors", async ({
     name: /^Asleep .* not interpolated$/,
   });
   await expect(asleep.first()).toBeVisible();
-  await page.screenshot({
-    animations: "disabled",
-    path: `test-results/screens/cpu-sleep-gap-${info.project.name}.png`,
-    fullPage: true,
-  });
+  await shot(page, "cpu-sleep-gap", { fullPage: true });
   expect(errors).toEqual([]);
 });
 
-test("module page charts label a sleep gap", async ({ page }, info) => {
+test("module page charts label a sleep gap", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   for (const route of ["gpu", "memory", "network", "disk"]) {
     await page.goto(
@@ -151,17 +144,11 @@ test("module page charts label a sleep gap", async ({ page }, info) => {
       page.getByRole("note", { name: /^Asleep .* not interpolated$/ }).first(),
       route
     ).toBeVisible();
-    await page.screenshot({
-      animations: "disabled",
-      path: `test-results/screens/${route}-sleep-gap-${info.project.name}.png`,
-      fullPage: true,
-    });
+    await shot(page, `${route}-sleep-gap`, { fullPage: true });
   }
 });
 
-test("power stack and core heatmap label an open pause", async ({
-  page,
-}, info) => {
+test("power stack and core heatmap label an open pause", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   // At the 15m default the paused scenario's open gap, which started 2
   // minutes ago, is inside both charts.
@@ -188,11 +175,7 @@ test("power stack and core heatmap label an open pause", async ({
       "aria-valuetext",
       /Recording was paused during this interval. No samples were collected./
     );
-    await page.screenshot({
-      animations: "disabled",
-      path: `test-results/screens/${route}-paused-${info.project.name}.png`,
-      fullPage: true,
-    });
+    await shot(page, `${route}-paused`, { fullPage: true });
   }
 });
 

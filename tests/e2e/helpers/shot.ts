@@ -1,4 +1,12 @@
-import { type Page, type PageScreenshotOptions, test } from "@playwright/test";
+import {
+  type Locator,
+  type Page,
+  type PageScreenshotOptions,
+  test,
+} from "@playwright/test";
+import { chartsReady } from "./charts-ready";
+
+export const reviewScreens = process.env.E2E_SCREENS === "1";
 
 /**
  * Writes `test-results/screens/<name>-<project>.png` for the visual review
@@ -6,12 +14,17 @@ import { type Page, type PageScreenshotOptions, test } from "@playwright/test";
  * ordinary run skips the work.
  */
 export async function shot(
-  page: Page,
+  target: Page | Locator,
   name: string,
-  options: Omit<PageScreenshotOptions, "path"> = {}
+  {
+    waitForCharts,
+    ...options
+  }: Omit<PageScreenshotOptions, "path"> & { waitForCharts?: boolean } = {}
 ) {
-  if (process.env.E2E_SCREENS !== "1") return;
-  await page.screenshot({
+  if (!reviewScreens) return;
+  if (waitForCharts)
+    await chartsReady("page" in target ? target.page() : target);
+  await target.screenshot({
     animations: "disabled",
     ...options,
     path: `test-results/screens/${name}-${test.info().project.name}.png`,

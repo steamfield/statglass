@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { shot } from "./helpers/shot";
 
 /**
  * Per-process GPU time (v1.2 phase 1.2-B, D-085) on the mock transport: the
@@ -23,7 +24,7 @@ const gpuCard = (page: Page) => page.getByRole("link", { name: /^GPU/ }).last();
 for (const theme of THEMES) {
   test(`overview GPU card lists your processes (${theme})`, async ({
     page,
-  }, info) => {
+  }) => {
     const errors = trackConsoleErrors(page);
     await page.setViewportSize({ width: 1280, height: 833 });
     await page.goto(`/?window=dashboard&theme=${theme}&ticks=0`);
@@ -36,16 +37,12 @@ for (const theme of THEMES) {
     await expect(
       gpuCard(page).getByRole("img", { name: /GPU utilization, last/ })
     ).toBeVisible();
-    await gpuCard(page).screenshot({
-      path: `test-results/screens/overview-gpu-card-${theme}-${info.project.name}.png`,
-    });
-    await page.screenshot({
-      path: `test-results/screens/overview-process-gpu-${theme}-${info.project.name}.png`,
-    });
+    await shot(gpuCard(page), `overview-gpu-card-${theme}`);
+    await shot(page, `overview-process-gpu-${theme}`);
     expect(errors).toEqual([]);
   });
 
-  test(`GPU page apps table (${theme})`, async ({ page }, info) => {
+  test(`GPU page apps table (${theme})`, async ({ page }) => {
     const errors = trackConsoleErrors(page);
     await page.setViewportSize({ width: 1280, height: 1100 });
     await page.goto(
@@ -60,14 +57,11 @@ for (const theme of THEMES) {
       table.getByRole("columnheader", { name: /Avg GPU/ })
     ).toHaveAttribute("aria-sort", "descending");
     await expect(page.getByText(/long GPU compute job/)).toBeVisible();
-    await page.screenshot({
-      path: `test-results/screens/gpu-processes-${theme}-${info.project.name}.png`,
-      fullPage: true,
-    });
+    await shot(page, `gpu-processes-${theme}`, { fullPage: true });
     expect(errors).toEqual([]);
   });
 
-  test(`processes page GPU columns (${theme})`, async ({ page }, info) => {
+  test(`processes page GPU columns (${theme})`, async ({ page }) => {
     const errors = trackConsoleErrors(page);
     await page.setViewportSize({ width: 1280, height: 833 });
     await page.goto(
@@ -81,16 +75,14 @@ for (const theme of THEMES) {
     // Asking for GPU time brings a batch that carries it (no tick needed).
     await expect(table.getByRole("row").nth(1)).toContainText("WindowServer");
     await expect(table.getByRole("row").nth(1)).toContainText("14.2");
-    await page.screenshot({
-      path: `test-results/screens/processes-gpu-${theme}-${info.project.name}.png`,
-    });
+    await shot(page, `processes-gpu-${theme}`);
     expect(errors).toEqual([]);
   });
 }
 
 test("without per-process GPU the chart stays and no GPU columns show", async ({
   page,
-}, info) => {
+}) => {
   const errors = trackConsoleErrors(page);
   await page.setViewportSize({ width: 1280, height: 1100 });
   await page.goto(
@@ -102,9 +94,7 @@ test("without per-process GPU the chart stays and no GPU columns show", async ({
   await expect(
     page.getByRole("list", { name: "Top processes by GPU" })
   ).toHaveCount(0);
-  await gpuCard(page).screenshot({
-    path: `test-results/screens/overview-gpu-card-absent-${info.project.name}.png`,
-  });
+  await shot(gpuCard(page), "overview-gpu-card-absent");
 
   await page.getByRole("link", { name: "GPU", exact: true }).click();
   await expect(

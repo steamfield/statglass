@@ -7,6 +7,7 @@
  * Screenshots land in test-results/screens/ for the visual review.
  */
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { shot } from "./helpers/shot";
 
 const THEMES = ["light", "dark"] as const;
 const FIXED_NOW = new Date(2026, 9, 4, 22, 40);
@@ -67,9 +68,7 @@ async function revisitAlerts(page: Page) {
 
 for (const theme of THEMES) {
   test.describe(`alerts page (${theme})`, () => {
-    test("Recent lists the seeded alerts, newest first", async ({
-      page,
-    }, info) => {
+    test("Recent lists the seeded alerts, newest first", async ({ page }) => {
       const errors = trackConsoleErrors(page);
       await openAlerts(page, theme);
       const items = recentRegion(page).getByRole("listitem");
@@ -78,13 +77,11 @@ for (const theme of THEMES) {
       await expect(items.nth(0)).toContainText("21:28");
       await expect(items.nth(1)).toContainText(/^ffmpeg at 251% CPU/);
       await expect(items.nth(1)).toContainText("19:20");
-      await page.screenshot({
-        path: `test-results/screens/alerts-${theme}-${info.project.name}.png`,
-        fullPage: true,
-        animations: "disabled",
-      });
+      await shot(page, `alerts-${theme}`, { fullPage: true });
       expect(errors).toEqual([]);
     });
+    // The flows below do not depend on the theme, so they run once.
+    if (theme === "light") return;
 
     test("the built-in switches write through update_settings", async ({
       page,

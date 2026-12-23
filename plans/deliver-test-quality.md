@@ -143,7 +143,7 @@ Depends on: phase 1
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | tests/e2e/ | audit E, playwright.config.ts | | opus | running | deliver/test-quality-2a | both engines pass three times |
+| a | M | tests/e2e/ | audit E, playwright.config.ts | | opus | merged | deliver/test-quality-2a | both engines pass three times |
 | b | M | src/app/, tests/poll-clock.ts, tests/live-frames.ts, tests/fixtures/processes.ts, tests/test-utils.tsx | audit D | | opus | merged | deliver/test-quality-2b | findings D1 to D15 and D17 to D23 and D26 to D28 closed |
 | c | M | apps/mobile/test/, apps/mobile/src/hosts/host-loading.test.tsx, apps/mobile/jest.config.cjs | audit M | | opus | merged | deliver/test-quality-2c | findings M1, M3, M4, M7 to M17 closed |
 | d | M | crates/, src-tauri/src/handover/tests.rs, src-tauri/src/remote/agent_bundle.rs, src-tauri/src/bench.rs, .config/nextest.toml | audit R | | opus | running | deliver/test-quality-2d | findings R1 to R4, R6 to R11, R13, R27 to R29 closed |
@@ -292,9 +292,11 @@ names a make target or says it is run by hand. `tests/README.md` is the map. Fix
 - `suite_layout.py` found that `scripts/test-rename-statglass.py` (16 tests, all passing) was run by nothing; `make verification-test` now runs it. The unclear `#[ignore]` reasons are rewritten in phase 4, after the Rust lanes land.
 - Lane 2/b landed: `src/app` went from 88 s to 81 s on prod, with 26 tests over 1 s before and none after. Accepted: the four star-prompt guards as four cases, the sleep band shown before the window narrows, a fixed date for heatmap keys. On merge, `usePollClock` became `installPollClock` (it is not a hook, and Biome treats the `use` prefix as one), and the chip and dot tests got one check each that their states look different, since the class assertions that told them apart are gone.
 - Lane 2/c landed: the phone suite went from 50 s to 25 s on prod, and the "failed to exit gracefully" warning is gone (three `card-stack` tests left real timers running). Accepted: chart readings compared with written-out values instead of the product's own formatters, and the guards for the retired Settings stack, dev route and PairAction names removed. `useTestClock` became `installTestClock`, to match `installPollClock`.
+- Lane 2/a landed: 578 browser tests, down from 634, and 1,734 of 1,734 passed over three repeats on prod with no retries. Accepted: review pictures and their light-theme copies only with `E2E_SCREENS=1`, Docker populations 0, 11 and 200, and the host card held at 300 px so its name is cut off in any font. The Disk space tooltip that stayed up once in WebKit did not come back in 20 runs, so there is no confirmed product bug.
 
 ## Follow-ups
 
 - `playwright.config.ts`: two browser runs in one worktree share `target/e2e-dist`, so the second build pulls files from under the first. They already shared `test-results/`.
 - D17: nothing times `mergeCoverage` over 40,000 records any more. The 500 ms wall-clock limit was load-dependent; a perf-gate case would be the place for it.
 - D28: the sticky Time column and the meter widths have no check since the class assertions went. A browser assertion in `tests/e2e/docker-containers.spec.ts` would cover them.
+- Hosts page: the grid holds each card at 400 px or more, so at a 360 px window the cards are clipped (found by lane 2/a, not fixed: product code).

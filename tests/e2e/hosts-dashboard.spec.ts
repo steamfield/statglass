@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { shot } from "./helpers/shot";
 
 async function ready(page: Page) {
   await expect(
@@ -17,11 +18,10 @@ async function ready(page: Page) {
 for (const theme of ["dark", "light"]) {
   test(`saved Mac updates in place and keeps its host and mirror budget (${theme})`, async ({
     page,
-  }, info) => {
+  }) => {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.setViewportSize({ width: 1280, height: 1040 });
-    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(
       `/?window=dashboard&route=/dashboard/hosts&scenario=hosts-outdated&theme=${theme}&ticks=0`
     );
@@ -32,10 +32,7 @@ for (const theme of ["dark", "light"]) {
     await dialog.getByLabel("Size limit", { exact: true }).fill("731");
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect(dialog).toHaveCount(0);
-    await page.screenshot({
-      path: `test-results/screens/hosts-mac-update-${theme}-${info.project.name}.png`,
-      animations: "disabled",
-    });
+    await shot(page, `hosts-mac-update-${theme}`);
     await card.getByRole("button", { name: /^Update to / }).click();
     await expect(dialog).toHaveCount(0);
     await expect(card.getByText(/Latest/)).toBeVisible();
@@ -62,11 +59,10 @@ for (const theme of ["dark", "light"]) {
       page.on("console", (message) => {
         if (message.type() === "error") errors.push(message.text());
       });
-      await page.emulateMedia({ reducedMotion: "reduce" });
       await page.setViewportSize({ width: 1280, height: 1040 });
       if (scenario === "host-updating") {
         const time = new Date("2026-11-10T16:00:00Z");
-        await page.clock.install({ time });
+        await page.clock.install({ time: time.getTime() - 60_000 });
         await page.clock.pauseAt(time);
       }
       await page.goto(
@@ -116,11 +112,7 @@ for (const theme of ["dark", "light"]) {
         await expect(
           page.getByText("rr running", { exact: true })
         ).toBeVisible();
-      await page.screenshot({
-        path: `test-results/screens/hosts-${scenario}-${theme}-${info.project.name}.png`,
-        fullPage: true,
-        animations: "disabled",
-      });
+      await shot(page, `hosts-${scenario}-${theme}`, { fullPage: true });
       if (scenario === "host-updating") await page.clock.resume();
       const audit = await new AxeBuilder({ page })
         .include("main")
@@ -129,11 +121,7 @@ for (const theme of ["dark", "light"]) {
       expect(audit.violations).toEqual([]);
       if (scenario === "rr-jobs") {
         await page.setViewportSize({ width: 700, height: 1040 });
-        await page.screenshot({
-          path: `test-results/screens/hosts-rr-jobs-narrow-${theme}-${info.project.name}.png`,
-          fullPage: true,
-          animations: "disabled",
-        });
+        await shot(page, `hosts-rr-jobs-narrow-${theme}`, { fullPage: true });
         expect(
           await page.evaluate(
             () => document.documentElement.scrollWidth <= innerWidth
@@ -146,15 +134,10 @@ for (const theme of ["dark", "light"]) {
           exact: true,
         });
         await page.setViewportSize({ width: 700, height: 1040 });
-        const box = await card.boundingBox();
-        if (!box) throw new Error("Missing host card");
-        await page.setViewportSize({
-          width: Math.round(700 + 400 - box.width),
-          height: 1040,
+        // The grid holds each track at 400 px, which can fit this name in the fallback font.
+        await card.evaluate((element) => {
+          element.style.maxWidth = "300px";
         });
-        await expect
-          .poll(async () => (await card.boundingBox())?.width)
-          .toBe(400);
         const statusIcon = card
           .getByText("Connection failed", { exact: true })
           .locator("..")
@@ -169,6 +152,13 @@ for (const theme of ["dark", "light"]) {
           exact: true,
         });
         await expect(title.locator("[tabindex]")).toHaveCount(0);
+        await expect
+          .poll(() =>
+            title
+              .locator("span")
+              .evaluate((text) => text.scrollWidth > text.clientWidth)
+          )
+          .toBe(true);
         await title.scrollIntoViewIfNeeded();
         await title.evaluate(
           () =>
@@ -204,10 +194,8 @@ for (const theme of ["dark", "light"]) {
           "Permission denied (publickey)"
         );
         await page.keyboard.press("Escape");
-        await page.screenshot({
-          path: `test-results/screens/hosts-worst-case-narrow-${theme}-${info.project.name}.png`,
+        await shot(page, `hosts-worst-case-narrow-${theme}`, {
           fullPage: true,
-          animations: "disabled",
         });
         expect(
           await page.evaluate(
@@ -225,7 +213,6 @@ for (const theme of ["dark", "light"]) {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.setViewportSize({ width: 1280, height: 1040 });
-    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(
       `/?window=dashboard&route=/dashboard/hosts&scenario=hosts-dashboard&theme=${theme}&ticks=0`
     );
@@ -254,10 +241,7 @@ for (const theme of ["dark", "light"]) {
       await expect(
         dialog.getByRole("heading", { name: section, exact: true })
       ).toBeVisible();
-    await page.screenshot({
-      path: `test-results/screens/hosts-settings-${theme}-${info.project.name}.png`,
-      animations: "disabled",
-    });
+    await shot(page, `hosts-settings-${theme}`);
     expect(
       (
         await new AxeBuilder({ page })

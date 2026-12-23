@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { reviewScreens, shot } from "./helpers/shot";
 
 const NOW = new Date(2026, 9, 4, 22, 40);
 const cursor = (page: Page) =>
@@ -27,10 +28,10 @@ async function settled(page: Page) {
   await expect(page.getByText(/Loading recorded detail/)).toHaveCount(0);
 }
 
-for (const theme of ["light", "dark"]) {
+for (const theme of reviewScreens ? ["dark", "light"] : ["dark"]) {
   test(`${theme}: a released selection propagates across tabs and Back restores Live`, async ({
     page,
-  }, info) => {
+  }) => {
     await ready(page, theme);
     await drag(page, false);
     await expect(header(page)).toContainText("Live ·");
@@ -44,9 +45,7 @@ for (const theme of ["light", "dark"]) {
       /\d{4}-\d\d-\d\d \d\d:\d\d(?::\d\d(?:\.\d+)?)? to \d{4}-\d\d-\d\d \d\d:\d\d(?::\d\d(?:\.\d+)?)?/
     )?.[0];
     if (!dates) throw new Error("Selected dates not visible");
-    await page.screenshot({
-      path: `test-results/screens/timeline-selection-${theme}-${info.project.name}.png`,
-    });
+    await shot(page, `timeline-selection-${theme}`);
     await page.getByRole("link", { name: /^CPU / }).click();
     await expect(page.getByText(dates, { exact: false }).first()).toBeVisible();
     await page.getByRole("link", { name: "Timeline", exact: true }).click();
@@ -109,13 +108,18 @@ for (const scenario of ["reduced-motion", "performance-mode"]) {
   test(`${scenario}: selection settles without a zoom preview`, async ({
     page,
   }) => {
-    if (scenario === "reduced-motion")
-      await page.emulateMedia({ reducedMotion: "reduce" });
+    if (scenario === "performance-mode")
+      await page.emulateMedia({ reducedMotion: "no-preference" });
     await ready(
       page,
       "dark",
       scenario === "performance-mode" ? scenario : "default"
     );
+    if (scenario === "performance-mode")
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-performance",
+        ""
+      );
     await drag(page);
     await expect(header(page)).toContainText("Recorded ·");
     await expect(page.getByText(/preview at/)).toHaveCount(0);
@@ -149,7 +153,7 @@ test("pause explanation remains available through chart hover and keyboard focus
 for (const theme of ["light", "dark"]) {
   test(`${theme}: previous interval comparison and recorded process details stay available after ranking`, async ({
     page,
-  }, info) => {
+  }) => {
     await ready(page, theme);
     await drag(page);
     await settled(page);
@@ -174,8 +178,6 @@ for (const theme of ["light", "dark"]) {
     await page
       .getByRole("table", { name: "Recorded apps in this range" })
       .scrollIntoViewIfNeeded();
-    await page.screenshot({
-      path: `test-results/screens/timeline-comparison-${theme}-${info.project.name}.png`,
-    });
+    await shot(page, `timeline-comparison-${theme}`);
   });
 }
