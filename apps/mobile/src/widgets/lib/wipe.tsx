@@ -15,11 +15,35 @@ import Animated, {
 } from "react-native-reanimated";
 import { useMotion } from "@/ui/motion";
 
+interface WipeStart {
+  pending: number;
+  edgeMs: number | undefined;
+  since: number;
+}
+
+/** Scrolling shrinks the share even when the first reading stands still. */
+function onlyScrolled(
+  previous: WipeStart | null,
+  pending: number,
+  edgeMs: number | undefined,
+  intervalMs: number
+) {
+  if (previous?.edgeMs === undefined || edgeMs === undefined) return false;
+  if (previous.pending === 1 && pending === 0) return false;
+  return previous.edgeMs - edgeMs <= intervalMs / 2;
+}
+
 /** A retained range stays visible while the requested range loads. */
-export function useWipe(pending: number, preview = false) {
+export function useWipe(
+  pending: number,
+  edgeMs?: number,
+  intervalMs = 0,
+  preview = false
+) {
   const { wipe, fast, enter, easeTick } = useMotion();
-  const last = useRef<{ pending: number; since: number } | null>(null);
-  const position = useSharedValue(preview ? 0 : pending);
+  const last = useRef<WipeStart | null>(null);
+  const target = preview ? 0 : pending;
+  const position = useSharedValue(target);
   const opacity = useSharedValue(1);
   const marks = useSharedValue(1);
   const light = useSharedValue(0);
@@ -29,10 +53,14 @@ export function useWipe(pending: number, preview = false) {
     const previous = last.current;
     const now = performance.now();
     const since = previous?.pending ? previous.since : now;
-    last.current = { pending, since };
+    last.current = { pending, edgeMs, since };
     const from = previous?.pending ?? pending;
     const reduceMotion = ReduceMotion.Never;
-    position.set(preview ? 0 : pending);
+    position.set(target);
+    if (wipe && onlyScrolled(previous, pending, edgeMs, intervalMs)) {
+      setWiping(false);
+      return;
+    }
     opacity.set(1);
     marks.set(1);
     light.set(0);
@@ -67,7 +95,9 @@ export function useWipe(pending: number, preview = false) {
     return () => clearTimeout(timer);
   }, [
     pending,
-    preview,
+    edgeMs,
+    intervalMs,
+    target,
     wipe,
     fast,
     enter,

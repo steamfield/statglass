@@ -28,6 +28,7 @@ import {
   waitForLiveSubscriber,
 } from "@test/helpers/module-screen";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
+import { AccessibilityInfo } from "react-native";
 
 beforeEach(setModuleClock);
 afterEach(() => {
@@ -315,6 +316,56 @@ test("a status with a zero interval still draws the ring on the 1 s grid", async
   });
   await chartAction("decrement");
   expect(readTime()).toBe(formatHistoryTime(EDGE - bucketMs, false));
+});
+
+test("a recorded pause splits the pending Network head until the overlay is refused", async () => {
+  jest
+    .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+    .mockResolvedValue(false);
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+  const overlay =
+    Promise.withResolvers<
+      Awaited<ReturnType<MockTransport["recentSamples"]>>
+    >();
+  jest.spyOn(transport, "recentSamples").mockReturnValue(overlay.promise);
+  jest.spyOn(transport, "hostHistory").mockImplementation(async (request) => ({
+    status: "ok",
+    data: {
+      ...storedReply(request),
+      series: [],
+      gaps: [
+        {
+          reason: "paused",
+          module: "network",
+          start_ms: EDGE - 30 * MINUTE_MS,
+          end_ms: EDGE - 20 * MINUTE_MS,
+        },
+      ],
+    },
+  }));
+  await openNetwork(transport, HOUR_MS);
+  await layoutChart("history-chart-plot");
+  await startRing(transport, 1);
+  await screen.findByRole("note", { name: PAUSE_EXPLANATION });
+  await chartAction("decrement");
+  expect(networkChart()).toHaveAccessibilityValue({
+    text: reading(EDGE, RING, 30_000),
+  });
+  const sweeps = () =>
+    screen.queryAllByTestId("chart-sweep", { includeHiddenElements: true });
+  expect(sweeps()).toHaveLength(2);
+  expect(sweeps()[0]?.parent).toHaveStyle({ width: `${100 * (59 / 120)}%` });
+  expect(sweeps()[1]?.parent).toHaveStyle({ left: `${100 * (79 / 120)}%` });
+  await act(() =>
+    overlay.resolve({
+      status: "error",
+      error: { kind: "remote_unsupported", message: "No overlay" },
+    })
+  );
+  await waitFor(() => expect(sweeps()).toHaveLength(0));
+  expect(
+    screen.getByRole("note", { name: PAUSE_EXPLANATION })
+  ).toBeOnTheScreen();
 });
 
 test("a stored bar half inside a gap keeps its measured rate beside the gap band", async () => {

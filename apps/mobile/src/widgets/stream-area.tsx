@@ -72,7 +72,12 @@ export function StreamArea(
     windowLabel,
   } = model;
   const { tick } = useMotion();
-  const wipe = useWipe(pendingLead(loading, gaps));
+  const pending = pendingLead(loading, gaps);
+  const edgeMs =
+    !loading && data.gaps?.some((band) => band.pending)
+      ? tEndMs - (1 - pending) * (slots - 1) * intervalMs
+      : undefined;
+  const wipe = useWipe(pending, edgeMs, intervalMs);
   const scroll = useTickScroll(
     tEndMs,
     intervalMs,

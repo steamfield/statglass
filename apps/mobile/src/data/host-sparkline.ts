@@ -446,7 +446,6 @@ export function useHostSparkline(id: HostId, allowed = true): RowCharts {
     refetch
   );
   const cpu = useMemo(() => {
-    if (history.isLoading) return loadingCpuSparkline(windowMs);
     const reply = answer
       ? { page: answer.page, toMs: answer.range.toMs }
       : null;
@@ -459,7 +458,8 @@ export function useHostSparkline(id: HostId, allowed = true): RowCharts {
     const gaps = answer
       ? rowGapBands(answer.page, plotted.timing, host.agent)
       : [];
-    return cpuSparkline(plotted.values, plotted.timing, gaps);
+    const { values, timing } = plotted;
+    return cpuSparkline(values, timing, gaps, history.isLoading);
   }, [
     answer,
     bucketMs,

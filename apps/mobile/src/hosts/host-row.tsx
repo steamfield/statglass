@@ -116,8 +116,14 @@ function useHeldPlot(
 ) {
   const failed = charts.monitoring && charts.error != null;
   const expired = useGraceExpired(failed, charts.graceMs);
-  const waiting = !connected || charts.cpu.loading || (failed && !expired);
-  return previous && !previous.loading && waiting ? previous : charts.cpu;
+  const waiting =
+    !connected || charts.pending || charts.cpu.loading || (failed && !expired);
+  return previous &&
+    !previous.loading &&
+    !previous.gaps?.some((band) => band.pending) &&
+    waiting
+    ? previous
+    : charts.cpu;
 }
 
 function useHeldReadings(

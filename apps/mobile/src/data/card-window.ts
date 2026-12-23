@@ -20,6 +20,7 @@ import {
   subscribing,
   useHostLive,
 } from "./live";
+import { firstValueMs } from "./pending-head";
 import { useRingView } from "./ring-buckets";
 
 export { stitchCardWindow } from "./card-window-model";
@@ -173,13 +174,18 @@ export function useCardWindow(
     count,
     firstRingMs,
   });
+  const waiting = status.loading || loading;
   return {
     values: useStableValues(edgeMs, values),
     bucketMs: stored?.bucketMs ?? bucketMs,
     intervalMs,
     edgeMs,
     tEndMs: stored?.endMs ?? ring.newestMs,
-    loading: status.loading || loading,
+    loading: waiting && !ring.hasRows,
+    pendingUntil:
+      waiting && ring.hasRows
+        ? firstValueMs(values, ring.newestMs, bucketMs)
+        : null,
     /** The failed first history read to show a notice for, else null. */
     historyFailure: failure,
   };

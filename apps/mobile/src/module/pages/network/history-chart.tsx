@@ -2,12 +2,10 @@
 import { eventLabel } from "@core/events";
 import { formatRate, type RateUnits } from "@core/format";
 import type { Event, Gap } from "@core/generated/types";
-import { gapBands } from "@core/history-state";
 import { NETWORK_HERO } from "@core/module-hero";
 import { MINUTE_MS } from "@core/time-grid";
 import { annotationsModel } from "@core/widget-models/chart-annotation";
-import { gapBandsModel } from "@core/widget-models/gap-band";
-import { memo, useCallback, useContext, useMemo, useState } from "react";
+import { memo, useCallback, useContext, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import type { HistoryRange } from "@/data/history";
@@ -18,7 +16,6 @@ import { useInspection } from "@/module/chart-inspection";
 import { usePinnedFrame } from "@/module/chart-scrub";
 import type { ChartSeries } from "@/module/chart-types";
 import { PreviewPlot, useRangeWipe } from "@/module/range-preview";
-import { RecordedByAgent } from "@/module/recorder";
 import { ChartAnnotationBand } from "@/widgets/chart-annotations";
 import { GapBands } from "@/widgets/gap-bands";
 import { MirrorPlot } from "@/widgets/mirror-bars";
@@ -83,9 +80,7 @@ export function NetworkHistoryChart({
   rate: RateUnits;
 }) {
   const preview = useContext(PreviewPlot);
-  const agent = useContext(RecordedByAgent);
   const disabled = loading || preview !== null;
-  const wipe = useRangeWipe(loading, preview !== null);
   const [width, setWidth] = useState(0);
   const { fontScale } = useWindowDimensions();
   const format = useCallback(
@@ -132,19 +127,12 @@ export function NetworkHistoryChart({
     width,
     fontScale
   );
-  const gapSpecs = useMemo(
-    () =>
-      gapBands(frame.gaps, fromMs, toMs, {
-        module: "network",
-        style: "duration",
-        agent,
-      }),
-    [frame.gaps, fromMs, toMs, agent]
-  );
-  const bands = useMemo(
-    () => gapBandsModel(gapSpecs, fromMs, toMs),
-    [gapSpecs, fromMs, toMs]
-  );
+  const { wipe, gapSpecs, bands } = useRangeWipe(frame, {
+    loading,
+    preview: preview !== null,
+    headPending: grid?.headPending,
+    module: "network",
+  });
   const { time, resolution, values, gapNote, accessibilityValue } =
     networkReadout({
       slot: scrub.slot,

@@ -14,6 +14,7 @@ import type { Accent } from "@core/widget-models/tokens";
 import { useMemo, useRef } from "react";
 import { type CardHistoryQuery, useCardWindow } from "./card-window";
 import { useNiceCeiling } from "./nice-ceiling";
+import { chartBands } from "./pending-head";
 import { usePhoneSettings } from "./phone-settings";
 
 const STREAM_SLOTS = 60;
@@ -53,6 +54,10 @@ function useLiveChartLabel(
 export type WithHistoryFailure<T> = T & {
   historyFailure: CardHistoryQuery | null;
 };
+
+type NetworkBars = WithHistoryFailure<
+  MirrorBarsData & { pendingFrac?: number }
+>;
 
 /** Display options for a single series on a live card. */
 export interface CompactStreamOptions {
@@ -107,6 +112,7 @@ export function useCompactStream(
     intervalMs,
     edgeMs,
     loading,
+    pendingUntil,
     historyFailure,
   } = useCardWindow(host, keys, windowMs, compact ? STREAM_SLOTS : "area");
   // The ceiling decays on the 1 Hz edge, not the bucket boundary.
@@ -126,6 +132,13 @@ export function useCompactStream(
     () => ({
       historyFailure,
       loading,
+      ...(pendingUntil !== null && {
+        gaps: chartBands(
+          tEndMs - (values.length - 1) * bucketMs,
+          tEndMs,
+          pendingUntil
+        ),
+      }),
       series: [{ key: seriesKey, values, step: 1 }],
       tEndMs,
       intervalMs: bucketMs,
@@ -142,6 +155,7 @@ export function useCompactStream(
     [
       historyFailure,
       loading,
+      pendingUntil,
       seriesKey,
       values,
       tEndMs,
@@ -162,10 +176,7 @@ export function useCompactStream(
  * @throws {Error} When no phone transport is available.
  * @throws {RangeError} When the saved window is invalid.
  */
-export function useNetworkBars(
-  host: HostId,
-  compact = false
-): WithHistoryFailure<MirrorBarsData> {
+export function useNetworkBars(host: HostId, compact = false): NetworkBars {
   const windowMs = usePhoneSettings((s) => s.chartWindowMs);
   const {
     values: [up = EMPTY_VALUES, down = EMPTY_VALUES],
@@ -174,6 +185,7 @@ export function useNetworkBars(
     bucketMs,
     edgeMs,
     loading,
+    pendingUntil,
     historyFailure,
   } = useCardWindow(
     host,
@@ -190,10 +202,16 @@ export function useNetworkBars(
     intervalMs,
     scope: `${host}:${windowMs}`,
   });
-  return useMemo<WithHistoryFailure<MirrorBarsData>>(
+  return useMemo<NetworkBars>(
     () => ({
       historyFailure,
       loading,
+      ...(pendingUntil !== null && {
+        pendingFrac:
+          1 -
+          (tEndMs + bucketMs - pendingUntil) /
+            (Math.max(up.length, down.length) * bucketMs),
+      }),
       up,
       down,
       intervalMs: bucketMs,
@@ -213,6 +231,7 @@ export function useNetworkBars(
     [
       historyFailure,
       loading,
+      pendingUntil,
       up,
       down,
       bucketMs,

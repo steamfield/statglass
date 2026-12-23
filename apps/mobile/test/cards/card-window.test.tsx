@@ -351,6 +351,13 @@ test("15-minute CPU and GPU cards stitch 900 points and follow a settings change
   const data = await renderCards(transport, longWindow);
   await waitFor(() => expect(chart("CPU", 15, true)).toBeOnTheScreen());
   expect(chart("GPU", 15, true)).toBeOnTheScreen();
+  expect(
+    chart("CPU", 15, true).queryAll((node) => node.type === "RNSVGPath").length
+  ).toBeGreaterThan(0);
+  expect(
+    within(chart("Network", 15, true)).getAllByTestId("mirror-bar", child)
+      .length
+  ).toBeGreaterThan(0);
   await act(() => release.resolve());
 
   function expected(stored: number, recent: number) {
