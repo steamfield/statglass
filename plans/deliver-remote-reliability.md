@@ -248,6 +248,7 @@ impl TransitionLog { pub(super) fn observe(&mut self, host: HostId, status: &Con
 Demo: the browser dev server and the iPhone simulator on mock scenarios `remote-syncing`, `remote-reconnecting` and `remote-gaps`, light and dark, beside the neighbouring screens.
 Depends on: phase 2
 Scaffold: edf99aef42fb2704e2cc50196cf66ed42a455b70
+Tag: deliver-remote-reliability-phase-3
 
 Rust publishes the facts and `@statglass/core` words them once for both apps. No layout, color or component changes: existing bands, notices, pills and cards get new states and words.
 
@@ -317,6 +318,8 @@ The desktop's first screens are sent to the user as one sample when lane a lands
 - 2026-12-23: a new viewer now gets a host's last hour before anything older, in pages that start at 64 KiB, and process rows slow down on a link that queues. The slow-link probe has the numbers in D-167.
 - 2026-12-23: final review (Codex) of the loading flow: fourteen of fifteen findings held or led to a change. The largest: the Processes page was never slowed down, because it asks for a period of 0; a page read before any rows had landed was not read again; the Timeline took no part in the flow; a chart that scrolled replayed its wipe every tick; a failed first read left the loading light on. D-167 claimed the newest page of the hour comes first; the sync sends the oldest first, so the text and the mock changed, not the sync. Rejected: the light passing over newly hatched parts when a host drops mid-copy.
 - 2026-12-23: fix review (Codex): eight findings. Fixed: a hole of up to 12 minutes inside the copied hour was taken for ordinary lag, so a chart stopped looking before its last page landed; an empty page counted as final; an open Timeline table kept its old readings; wipes at two edges of a scrolling chart; busy states for parts in the middle; a rounded column in the heat matrix; a waiting disk axis that ran past its range. Rejected: the mock's first-sync host moving on to older history, since that scenario stands for a host that is still copying.
+- 2026-12-23: final gate at 80d22a45: Vitest 3,408, mobile 995, Rust 2,045 on prod and 414 for the app on the Mac, frontend performance gate 16, all passed. Browser suite on prod: 620 of 628. Four failures are `hosts-worst-case`, which main has too. The other four come and go under load: the same four files, repeated four times, failed four runs of 56 on this branch and four on main, and the events test passed 20 of 20 on the Mac.
+- 2026-12-23: the exercise agent ran three hours on prod with a full history: 109 MB resident, 114 MB at its peak.
 
 ## Follow-ups
 
@@ -325,13 +328,12 @@ The desktop's first screens are sent to the user as one sample when lane a lands
 - Disk I/O pages carry no `unsynced` spans, so a remote host's disk charts show loading for the first answer only.
 - GPU Frequency, Containers, Folders and the Overview hosts card still say "Loading…" in words.
 - The Timeline's five seconds of slack around the minute poll have no test.
-- `hosts-worst-case` in `tests/e2e/hosts-dashboard.spec.ts` fails on prod, on main too: with Linux fonts the text is not cut, so its tooltip never opens.
+- `hosts-worst-case` in `tests/e2e/hosts-dashboard.spec.ts` fails on prod, on main too: the tooltip for cut-off text never opens there, probably because of Linux fonts. It passes on a Mac.
 
 - `linux::space::tests::volumes_are_the_reported_filesystems_and_plan_walks_their_mount` compares two live readings of a disk's usage, so it fails on a host whose disk is being written to. Not from this branch.
 - `docker::integration_tests::idle_probe_resumes_within_one_minute_without_stats_while_idle` failed once on prod under load. This branch does not touch that code.
 - `AgentStatus.warnings` (such as linger being off) is not shown in the app's setup screen. The warning before install already carries the command to run.
 - The iPhone's system log keeps warnings and above, so the new connect, drop and failure lines appear in the desktop log only.
 - A CSV export ignores `memory_from`, and the M1 tier counts as present as soon as it has any rows.
-- `docker_pair` in `statglass-mobile` fails on an unexpected `units: null` field. It comes from outside this branch's lanes; check it against main.
 - `make mobile-check` ends red on `expo install --check`: Expo has published newer patch versions (jest-expo 58.0.18 and others). It is not from this branch.
 - `ce` plan_graph: `check-lane` reads `fn exit(` as an `xit(` test marker.
