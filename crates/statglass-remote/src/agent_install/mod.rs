@@ -16,6 +16,7 @@ use crate::transport::{sh_c, sh_word, ssh_command};
 use crate::{AgentLayout, AgentPaths, RemoteCommand, RemoteError};
 
 mod flows;
+mod linger;
 mod probe;
 mod unit;
 mod upload;
@@ -155,6 +156,7 @@ impl AgentTarget {
             all,
             data_only,
             systemctl,
+            user_layout: self.layout == AgentLayout::User,
         })
     }
 }
@@ -170,6 +172,8 @@ pub(crate) struct Words {
     /// For `configure`, `uninstall` and `reset-identity`.
     pub data_only: String,
     pub systemctl: &'static str,
+    /// Whether the agent runs as a login's user unit, which needs linger to outlive it.
+    pub user_layout: bool,
 }
 
 /// What a remote command printed and its exit status.
