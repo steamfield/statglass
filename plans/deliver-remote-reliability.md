@@ -156,6 +156,7 @@ Inline, after both merge: the mimalloc global allocator, `crates/statglass-agent
 Demo: `link_probe` against liveoak through a 250 ms, 1 MB/s link: connected once, the last hour within about 10 s, every tier complete, no reconnects.
 Depends on: phase 1
 Scaffold: 92b9d3a3e960b2e4353ca055e0fddf4aeeb5cccf
+Tag: deliver-remote-reliability-phase-2
 
 Sync, connections, mirror and linger. The full briefs follow the table.
 
@@ -246,13 +247,14 @@ impl TransitionLog { pub(super) fn observe(&mut self, host: HostId, status: &Con
 
 Demo: the browser dev server and the iPhone simulator on mock scenarios `remote-syncing`, `remote-reconnecting` and `remote-gaps`, light and dark, beside the neighbouring screens.
 Depends on: phase 2
+Scaffold: edf99aef42fb2704e2cc50196cf66ed42a455b70
 
 Rust publishes the facts and `@statglass/core` words them once for both apps. No layout, color or component changes: existing bands, notices, pills and cards get new states and words.
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | src/app/hooks/use-gap-bands.ts, src/app/hooks/use-gap-bands.test.tsx, src/app/hooks/use-host-recent-history.ts, src/app/components/disk-io-chart.ts, src/app/routes/dashboard/timeline/, src/app/routes/dashboard/_components/, src/app/routes/dashboard/route.tsx, src/app/routes/dashboard/route.test.tsx, src/app/routes/dashboard/hosts/ | contracts, packages/core/src/history-state.ts, packages/core/src/remote-connection.ts | | opus | pending | | its cases pass, `bun run test -- src/app` passes |
-| b | M | apps/mobile/src/data/, apps/mobile/src/host/, apps/mobile/src/hosts/, apps/mobile/src/module/ | contracts, packages/core/src/history-state.ts, packages/core/src/phone-connection.ts | | opus | pending | | its cases pass, `bun run --cwd apps/mobile test` passes |
+| a | M | src/app/hooks/use-gap-bands.ts, src/app/hooks/use-gap-bands.test.tsx, src/app/hooks/use-host-recent-history.ts, src/app/components/disk-io-chart.ts, src/app/routes/dashboard/timeline/, src/app/routes/dashboard/_components/, src/app/routes/dashboard/route.tsx, src/app/routes/dashboard/route.test.tsx, src/app/routes/dashboard/hosts/ | contracts, packages/core/src/history-state.ts, packages/core/src/remote-connection.ts | | opus | running | deliver/remote-reliability-3a | its cases pass, `bun run test -- src/app` passes |
+| b | M | apps/mobile/src/data/, apps/mobile/src/host/, apps/mobile/src/hosts/, apps/mobile/src/module/ | contracts, packages/core/src/history-state.ts, packages/core/src/phone-connection.ts | | opus | running | deliver/remote-reliability-3b | its cases pass, `bun run --cwd apps/mobile test` passes |
 
 Phase 3 scaffold, inline: the Rust facts, bindings, mock scenarios and the shared wording, each with tests.
 
@@ -312,6 +314,8 @@ The desktop's first screens are sent to the user as one sample when lane a lands
 
 ## Follow-ups
 
+- `linux::space::tests::volumes_are_the_reported_filesystems_and_plan_walks_their_mount` compares two live readings of a disk's usage, so it fails on a host whose disk is being written to. Not from this branch.
+- `docker::integration_tests::idle_probe_resumes_within_one_minute_without_stats_while_idle` failed once on prod under load. This branch does not touch that code.
 - `AgentStatus.warnings` (such as linger being off) is not shown in the app's setup screen. The warning before install already carries the command to run.
 - The iPhone's system log keeps warnings and above, so the new connect, drop and failure lines appear in the desktop log only.
 - A CSV export ignores `memory_from`, and the M1 tier counts as present as soon as it has any rows.
