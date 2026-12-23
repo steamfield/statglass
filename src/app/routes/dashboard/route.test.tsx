@@ -2,9 +2,14 @@ import { createMockTransport } from "@core/mock-transport";
 import { GITHUB_ISSUES_URL } from "@core/star-prompt";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { Profiler } from "react";
+import { Route, Routes } from "react-router";
 import { Toaster } from "~/components/ui/sonner";
+import { HostSelectionContext } from "~/lib/host-selection";
+import { HostStoreProvider } from "~/stores/host-store";
 import { renderWithProviders } from "../../../../tests/test-utils";
+import ContainersRoute from "./containers/route";
 import { RemoteHostCard } from "./hosts/_components/host-cards";
+import ProcessesRoute from "./processes/route";
 import DashboardLayout from "./route";
 
 function renderShell(
@@ -193,4 +198,77 @@ it("refreshes host status on a mock push and derives updating from Rust status",
     mounted.unmount();
     transport.dispose();
   }
+});
+
+describe.each([
+  ["processes", "Processes"],
+  ["containers", "Containers"],
+])("a remote host's %s page through a drop", (path, title) => {
+  const HOST = "remote-linux";
+  const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const card = () => screen.queryByRole("region", { name: "Host connection" });
+  /** The page below its header and banners. */
+  const body = () => document.querySelector("[data-enter-group]");
+
+  async function openPage() {
+    vi.useFakeTimers({ now: 1_795_000_000_000 });
+    const transport = createMockTransport({
+      scenarios: ["linux-host"],
+      autoTick: false,
+      historyRows: 60,
+    });
+    const hosts = await transport.listHosts();
+    const view = renderWithProviders(
+      <HostSelectionContext value={{ hosts, selected: HOST, select: () => {} }}>
+        <HostStoreProvider hostId={HOST}>
+          <Routes>
+            <Route path="/dashboard" element={<DashboardLayout />}>
+              <Route path="processes" element={<ProcessesRoute />} />
+              <Route path="containers" element={<ContainersRoute />} />
+            </Route>
+          </Routes>
+        </HostStoreProvider>
+      </HostSelectionContext>,
+      { transport, route: `/dashboard/${path}` }
+    );
+    onTestFinished(() => {
+      view.unmount();
+      transport.dispose();
+      vi.useRealTimers();
+    });
+    await advance(1_000);
+    expect(screen.getByRole("heading", { name: title })).toBeVisible();
+    expect(body()).not.toBeEmptyDOMElement();
+    const push = async (
+      status: Parameters<typeof transport.pushRemoteStatus>[1]
+    ) => {
+      transport.pushRemoteStatus(HOST, status);
+      await advance(0);
+    };
+    return { push };
+  }
+
+  it("keeps the page under one status line for 30 seconds, then shows the card", async () => {
+    const { push } = await openPage();
+    const page = body();
+    await push({ state: "connecting", route: null, last_seen_ms: Date.now() });
+    await advance(5_000);
+    expect(screen.getByText("last reading 5 s ago")).toBeVisible();
+    expect(body()).toBe(page);
+    expect(card()).toBeNull();
+    await advance(25_000);
+    expect(card()).toBeVisible();
+    expect(body()).toBeNull();
+  });
+
+  it("goes straight to the card when the host key fails", async () => {
+    const { push } = await openPage();
+    await push({
+      state: "connecting",
+      failure_kind: "host_key",
+      last_seen_ms: Date.now(),
+    });
+    expect(card()).toHaveTextContent("Verify linux-tailscale’s SSH host key");
+    expect(body()).toBeNull();
+  });
 });

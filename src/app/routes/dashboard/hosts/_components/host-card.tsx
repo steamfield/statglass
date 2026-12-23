@@ -21,7 +21,7 @@ import { HostCardVersion } from "./host-card-version";
 import { HostMemoryMeter } from "./host-memory-meter";
 import { HostMetricLane } from "./host-metric-lane";
 
-/** Show the host's metrics or its reconnect panel when offline. */
+/** Show the host's metrics, or its reconnect panel once a drop is no longer brief. */
 export const HostCard = memo(function HostCard({
   model,
   local = false,
@@ -128,7 +128,7 @@ export const HostCard = memo(function HostCard({
         <HostCardAddresses
           hostId={model.id}
           tailscale={remote?.config.tailscale ?? null}
-          shown={model.isLive && !model.reconnect}
+          shown={!model.reconnect}
         />
         <dt className="text-muted-foreground">System</dt>
         <dd className="min-w-0">

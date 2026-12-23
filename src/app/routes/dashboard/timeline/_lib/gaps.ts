@@ -6,22 +6,47 @@
  */
 
 import { formatClock } from "@core/format";
-import type { Gap } from "@core/generated/types";
+import type { Gap, UnsyncedSpan } from "@core/generated/types";
 import { dedupeGaps, type GapBandSpec, gapBands } from "@core/history-state";
 import type { Span } from "./time";
 
 /** A gap band on the Timeline; a module-scoped one covers that lane only. */
 export type Band = GapBandSpec;
 
+/**
+ * The union of `spans`, oldest first. Every lane reads its own page, so the
+ * same span comes back once per lane; spans that touch are one span.
+ */
+export function mergeUnsynced(spans: readonly UnsyncedSpan[]): UnsyncedSpan[] {
+  const merged: UnsyncedSpan[] = [];
+  for (const span of [...spans].sort((a, b) => a.from_ms - b.from_ms)) {
+    const last = merged.at(-1);
+    if (last && span.from_ms <= last.to_ms)
+      last.to_ms = Math.max(last.to_ms, span.to_ms);
+    else merged.push({ ...span });
+  }
+  return merged;
+}
+
+/** What a remote host adds to its bands: spans still to be copied, and who records there. */
+export interface RemoteBandFacts {
+  unsynced?: readonly UnsyncedSpan[] | undefined;
+  /** The host records with the headless agent (Linux). */
+  agent?: boolean | undefined;
+}
+
 /** The Timeline's bands: clock times fit on 1h, durations on 24h. */
 export function timelineBands(
   gaps: readonly Gap[],
   fromMs: number,
   toMs: number,
-  span: Span
+  span: Span,
+  { unsynced = [], agent = false }: RemoteBandFacts = {}
 ): Band[] {
   return gapBands(gaps, fromMs, toMs, {
     style: span === "1h" ? "clock" : "duration",
+    agent,
+    unsynced: mergeUnsynced(unsynced),
   });
 }
 

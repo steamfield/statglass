@@ -5,6 +5,7 @@ import { gapBands } from "@core/history-state";
 import { spanWords } from "@core/live-window";
 import { DAY_MS, floorTo } from "@core/time-grid";
 import { useMemo } from "react";
+import { useHostRecord } from "~/hooks/use-host-record";
 import type { MirrorChartProps } from "./charts/mirror-chart";
 
 /**
@@ -28,9 +29,10 @@ export function useDiskIoReadWriteChart(
       (_, i) => byTime.get(first + i * page.bucket_ms) ?? null
     );
   }, [page.points, page.bucket_ms, count, first]);
+  const agent = useHostRecord()?.info.os === "linux";
   const gaps = useMemo(
-    () => gapBands(page.gaps, first, range.toMs, { module: "disk" }),
-    [page.gaps, first, range.toMs]
+    () => gapBands(page.gaps, first, range.toMs, { module: "disk", agent }),
+    [page.gaps, first, range.toMs, agent]
   );
   const chart: MirrorChartProps = {
     up: points.map((p) => p?.read_bps ?? null),

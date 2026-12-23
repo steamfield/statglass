@@ -6,7 +6,6 @@ import {
   retryScheduleText,
 } from "@core/remote-connection";
 import { remoteErrorText } from "@core/remote-errors";
-import { connectionLabel } from "@core/remote-hosts";
 import { DAY_MS, MINUTE_MS } from "@core/time-grid";
 import { useQueryClient } from "@tanstack/react-query";
 import { History, Laptop, Power, RefreshCw } from "lucide-react";
@@ -21,6 +20,8 @@ import { useRangeNavigation } from "~/hooks/use-range-navigation";
 import { useSecondsUntil } from "~/hooks/use-seconds-until";
 import { useHostSelection } from "~/lib/host-selection";
 import { useTransport } from "~/lib/transport-context";
+import { ConnectionLine } from "./connection-line";
+import { briefDropEndsMs, useBriefDrop } from "./use-brief-drop";
 
 /** Local wall clock matching Rust's `last_seen_ms` epoch, ticking only when needed. */
 function useLocalMinuteNow(active: boolean): number {
@@ -73,9 +74,8 @@ function RetryButton({
 }
 
 /**
- * Connection failures are recoverable states, not render errors.
- * Adapts between a compact `banner` (when mirrored history is available below)
- * and a dominant `focal` state (when no saved history exists or the page is live-only).
+ * A remote host's connection state: one line while it is connected or in a brief
+ * drop, the connection card otherwise.
  */
 export function HostConnectionNotice({
   remote,
@@ -84,6 +84,24 @@ export function HostConnectionNotice({
   remote: RemoteHostRecord;
   variant?: ErrorStateVariant;
 }) {
+  const reconnecting = useBriefDrop(briefDropEndsMs(remote));
+  if (remote.status.state === "connected" || reconnecting)
+    return <ConnectionLine remote={remote} reconnecting={reconnecting} />;
+  return <ConnectionCard remote={remote} variant={variant} />;
+}
+
+/**
+ * Connection failures are recoverable states, not render errors.
+ * Adapts between a compact `banner` (when mirrored history is available below)
+ * and a dominant `focal` state (when no saved history exists or the page is live-only).
+ */
+function ConnectionCard({
+  remote,
+  variant,
+}: {
+  remote: RemoteHostRecord;
+  variant: ErrorStateVariant;
+}) {
   const transport = useTransport();
   const cache = useQueryClient();
   const selection = useHostSelection();
@@ -91,24 +109,10 @@ export function HostConnectionNotice({
   const { pathname } = useLocation();
   const rangeNav = useRangeNavigation();
   const { status, config } = remote;
-  const connected = status.state === "connected";
-  const nowMs = useLocalMinuteNow(!connected && status.last_seen_ms !== null);
+  const nowMs = useLocalMinuteNow(status.last_seen_ms !== null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const localHost = selection?.hosts.find((host) => host.is_local);
-
-  if (connected) {
-    return (
-      <p
-        role="status"
-        className="m-0 border-border-subtle border-b pb-2.5 text-muted-foreground text-small"
-      >
-        {config.name} · {connectionLabel(remote)}
-        {Math.abs(status.clock_offset_ms ?? 0) >= 30000 &&
-          " · chart times follow this Mac’s clock"}
-      </p>
-    );
-  }
 
   const view = remoteConnectionView(remote, nowMs);
 

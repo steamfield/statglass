@@ -42,6 +42,7 @@ import { useSettings } from "~/stores/settings-store";
 import { MODULE_META } from "~/widgets/lib/module-meta";
 import { version } from "../../../../../package.json";
 import { batteryBackoff } from "../_lib/sampling-status";
+import { briefDropEndsMs, useBriefDrop } from "./use-brief-drop";
 
 const NAV_ENTRIES: readonly SidebarEntry[] = [
   {
@@ -189,17 +190,21 @@ export function LiveSidebar() {
   const activeRemote = useRemoteHosts((hosts) =>
     hosts.find((host) => host.config.id === hostId)
   ).data;
+  const reconnecting = useBriefDrop(
+    activeRemote ? briefDropEndsMs(activeRemote) : null
+  );
   const remoteStatus = useMemo(() => {
     if (!activeRemote || activeRemote.status.state === "connected") {
       return undefined;
     }
+    if (reconnecting) return { label: "Reconnecting…", tone: "idle" as const };
     const view = remoteConnectionView(activeRemote);
     return {
       label: view.sidebarLabel,
       tone:
         view.tone === "destructive" ? ("error" as const) : ("idle" as const),
     };
-  }, [activeRemote]);
+  }, [activeRemote, reconnecting]);
   const selected = useHostSelection()?.hosts.find((host) => host.id === hostId);
   const linux = (activeRemote?.os ?? selected?.info.os) === "linux";
   const tools = useMemo(() => {

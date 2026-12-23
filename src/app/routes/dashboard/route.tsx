@@ -26,6 +26,7 @@ import { HostConnectionNotice } from "./_components/host-connection-notice";
 import { HostUpdateNotice } from "./_components/host-update-notice";
 import { LiveSidebar } from "./_components/live-sidebar";
 import { StarPromptHost } from "./_components/star-prompt-host";
+import { briefDropEndsMs, useBriefDrop } from "./_components/use-brief-drop";
 
 /**
  * An open dashboard window follows `navigate-requested`: Rust sends it when
@@ -86,6 +87,7 @@ function selectConnection(hosts: RemoteHostRecord[]) {
       identity_changed: host.status.identity_changed,
       agent_update: host.status.agent_update,
     },
+    briefDropEndsMs: briefDropEndsMs(host),
   }));
 }
 
@@ -116,6 +118,20 @@ function isLinuxAlertsPage(
     (host) => !host.is_local && host.id === hostId
   );
   return (os ?? saved?.info.os) === "linux";
+}
+
+const LIVE_ONLY_PAGES: readonly string[] = [
+  "/dashboard/processes",
+  "/dashboard/containers",
+  "/dashboard/disk-space",
+];
+
+/** A disconnected host leaves this page empty: it has no saved history, or the page shows none. */
+function hasNothingToShow(
+  { synced_through_ms }: Pick<RemoteHostRecord["status"], "synced_through_ms">,
+  pathname: string
+): boolean {
+  return synced_through_ms === null || LIVE_ONLY_PAGES.includes(pathname);
 }
 
 /**
@@ -160,14 +176,12 @@ export default function DashboardLayout() {
     metricPage || isLinuxAlertsPage(pathname, remote?.os, selection, hostId);
   const hasRemote = remote !== undefined;
   const remoteDisconnected = hasRemote && remote.status.state !== "connected";
-  const liveOnlyPage =
-    pathname === "/dashboard/processes" ||
-    pathname === "/dashboard/containers" ||
-    pathname === "/dashboard/disk-space";
+  const briefDrop = useBriefDrop(remote?.briefDropEndsMs ?? null);
   const useFocal =
     metricPage &&
     remoteDisconnected &&
-    (remote.status.synced_through_ms === null || liveOnlyPage);
+    !briefDrop &&
+    hasNothingToShow(remote.status, pathname);
   // A page opens on a new route, or another host on a host-scoped page.
   // Range, filter and Containers' view params keep the same header and
   // controls in place, so they never replay it.

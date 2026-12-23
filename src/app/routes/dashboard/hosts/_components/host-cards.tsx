@@ -17,6 +17,10 @@ import { HostStoreProvider, useHostId } from "~/stores/host-store";
 import type { Corner } from "~/widgets/lib/accent";
 import { version } from "../../../../../../package.json";
 import {
+  briefDropEndsMs,
+  useBriefDrop,
+} from "../../_components/use-brief-drop";
+import {
   localHostCardModel,
   remoteHostCardModel,
 } from "../_lib/host-card-model";
@@ -40,8 +44,10 @@ export const RemoteHostCard = memo(function RemoteHostCard({
   const [editing, setEditing] = useState(false);
   const { history, query, window } = useHostRecentHistory(
     id,
-    remote?.status.clock_offset_ms ?? 0
+    remote?.status.clock_offset_ms ?? 0,
+    remote?.os === "linux"
   );
+  const briefDrop = useBriefDrop(remote ? briefDropEndsMs(remote) : null);
   const host = selection?.hosts.find((host) => host.id === id);
   const select = useCallback(() => selection?.select(id), [selection, id]);
   const show = useCallback(() => {
@@ -50,7 +56,13 @@ export const RemoteHostCard = memo(function RemoteHostCard({
   }, [select, navigate]);
   const openSettings = useCallback(() => setEditing(true), []);
   if (!remote || !window) return null;
-  const model = remoteHostCardModel(remote, units, host, selection?.hosts);
+  const model = remoteHostCardModel(
+    remote,
+    units,
+    host,
+    selection?.hosts,
+    briefDrop
+  );
   return (
     <>
       <div className="flex h-full flex-col gap-2">

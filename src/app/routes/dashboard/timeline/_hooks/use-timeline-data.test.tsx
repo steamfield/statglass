@@ -7,7 +7,11 @@ import { createMockTransport, type MockTransport } from "@core/mock-transport";
 import { act, screen, waitFor } from "@testing-library/react";
 import { renderWithProviders } from "@tests/test-utils";
 import { useState } from "react";
-import { type HostStore, useHostStore } from "~/stores/host-store";
+import {
+  type HostStore,
+  HostStoreProvider,
+  useHostStore,
+} from "~/stores/host-store";
 import { LANES } from "../_lib/lanes";
 import {
   type TimelineData,
@@ -533,4 +537,44 @@ describe("useTimelineData when the call itself fails", () => {
     renderWithProviders(<TimelineProbe />, { transport });
     await waitFor(() => expect(latest?.error?.message).toBe("ipc closed"));
   });
+});
+
+it("reads a page again each minute until its missing span is copied", async () => {
+  vi.useFakeTimers({ now: NOW });
+  const transport = createMockTransport({
+    scenarios: ["remote-syncing"],
+    historyRows: 1,
+    autoTick: false,
+  });
+  const read = vi.spyOn(transport, "queryHistory");
+  function DayProbe() {
+    latest = useTimelineData({ windowMs: 24 * 60 * MIN, endMs: NOW }, CPU);
+    return null;
+  }
+  const view = renderWithProviders(
+    <HostStoreProvider hostId="remote-syncing">
+      <DayProbe />
+    </HostStoreProvider>,
+    { transport }
+  );
+  onTestFinished(() => {
+    view.unmount();
+    transport.dispose();
+  });
+  await act(() => vi.advanceTimersByTimeAsync(100));
+  expect(latest?.unsynced).toHaveLength(1);
+  const before = cpuBuckets().length;
+  expect(read).toHaveBeenCalledTimes(1);
+  act(() =>
+    transport.pushRemoteStatus("remote-syncing", {
+      sync: "current",
+      sync_percent: null,
+    })
+  );
+  await act(() => vi.advanceTimersByTimeAsync(MIN));
+  expect(latest?.unsynced).toEqual([]);
+  expect(cpuBuckets().length).toBeGreaterThan(before);
+  expect(read).toHaveBeenCalledTimes(2);
+  await act(() => vi.advanceTimersByTimeAsync(5 * MIN));
+  expect(read).toHaveBeenCalledTimes(2);
 });
