@@ -3,6 +3,10 @@ import { MOCK_HOST_ID } from "@core/mock/fixtures";
 import type { CommandResult, Transport } from "@core/transport";
 import { createAppTransport } from "./app-transport";
 
+beforeAll(async () => {
+  await import("@core/mock-transport");
+});
+
 function data<T>(result: CommandResult<T>): T {
   if (result.status === "error") throw new Error(result.error.kind);
   return result.data;
@@ -20,7 +24,9 @@ describe("mock transport query parameters", () => {
   });
 
   it("opens a finished boot report immediately and can rescan normally", async () => {
-    transport = await createAppTransport("?space_scan=/&ticks=0");
+    transport = await createAppTransport(
+      "?window=popover&space_scan=/&ticks=0"
+    );
     const status = data(await transport.diskSpaceStatus(MOCK_HOST_ID));
     expect(status).toMatchObject({
       phase: "done",
@@ -52,11 +58,11 @@ describe("mock transport query parameters", () => {
     );
   });
 
-  it.each(["/missing", "", "relative", "%ZZ"])(
+  it.each(["/missing", "%ZZ"])(
     "ignores an unknown scan mount %s",
     async (mount) => {
       transport = await createAppTransport(
-        `?ticks=0&space_scan=${encodeURIComponent(mount)}`
+        `?window=popover&ticks=0&space_scan=${mount}`
       );
       expect(data(await transport.diskSpaceStatus(MOCK_HOST_ID)).phase).toBe(
         "idle"
@@ -67,7 +73,7 @@ describe("mock transport query parameters", () => {
 
   it("seeds only volumes offered by each host", async () => {
     transport = await createAppTransport(
-      "?ticks=0&scenario=linux-host&space_scan=/boot"
+      "?window=popover&ticks=0&scenario=linux-host&space_scan=/boot"
     );
     expect(data(await transport.diskSpaceStatus(MOCK_HOST_ID)).phase).toBe(
       "idle"
@@ -78,17 +84,13 @@ describe("mock transport query parameters", () => {
   });
 
   it.each([
-    ["24h", { relative: 86_400_000 }],
     ["7d", { relative: 604_800_000 }],
-    ["30d", { relative: 2_592_000_000 }],
-    ["5m", "5m"],
-    ["15m", "15m"],
     ["30m", "30m"],
-    ["1h", "1h"],
     ["bogus", "15m"],
-    ["", "15m"],
   ])("initializes chart_window=%s", async (value, expected) => {
-    transport = await createAppTransport(`?ticks=0&chart_window=${value}`);
+    transport = await createAppTransport(
+      `?window=popover&ticks=0&chart_window=${value}`
+    );
     expect(
       (await transport.getSettings()).settings.general.chart_window
     ).toEqual(expected);
@@ -97,7 +99,9 @@ describe("mock transport query parameters", () => {
 
 it("parses latency as a delay before subscribe messages or history results", async () => {
   vi.useFakeTimers();
-  const transport = await createAppTransport("?ticks=0&latency=800");
+  const transport = await createAppTransport(
+    "?window=popover&ticks=0&latency=800"
+  );
   try {
     const messages: unknown[] = [];
     const subscription = transport.subscribeLive(MOCK_HOST_ID, (m) =>

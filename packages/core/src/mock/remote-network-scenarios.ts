@@ -184,7 +184,7 @@ function failAttempt(remotes: MockRemotes, id: string, waitMs: number) {
   const scheduled = publish(remotes, id, {
     dialing: false,
     attempt,
-    next_attempt_ms: Date.now() + waitMs,
+    next_attempt_ms: remotes.now() + waitMs,
   });
   if (!scheduled) return;
   const timer = setTimeout(() => dialBackoffHost(remotes, id), waitMs);

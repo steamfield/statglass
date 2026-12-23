@@ -38,3 +38,16 @@ it.each(["SGP1:broken", "SGPDEMO:bad-scenario", ""])(
     });
   }
 );
+
+it("uses the current clock to set the preview expiry", async () => {
+  const pairing = createMockPhonePairing();
+  vi.useFakeTimers({ now: 1_800_000_000_000 });
+  try {
+    expect(await pairing.previewPairing("SGPDEMO:approve")).toMatchObject({
+      status: "ok",
+      data: { expires_ms: 1_800_000_060_000 },
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});

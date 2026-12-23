@@ -30,6 +30,7 @@ export class MockStream {
   private nextStream = 1;
   private timer: ReturnType<typeof setInterval> | null = null;
   private lastTimerMs: number | null = null;
+  private resumeTimer: ReturnType<typeof setTimeout> | null = null;
   constructor(
     private readonly options: MockTransportOptions,
     private readonly ring: MockRing,
@@ -51,7 +52,8 @@ export class MockStream {
       this.fastForward(30 * MINUTE_MS);
       // Shown in a later task, so anything the hidden window was sent
       // renders before it is shown, as it would sit in a real webview.
-      setTimeout(() => {
+      this.resumeTimer = setTimeout(() => {
+        this.resumeTimer = null;
         this.setWindowVisible(true);
         // The perf gate measures long tasks from here: building the messages
         // above is Rust's work, applying them is the webview's.
@@ -359,6 +361,8 @@ export class MockStream {
   dispose() {
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
+    if (this.resumeTimer !== null) clearTimeout(this.resumeTimer);
+    this.resumeTimer = null;
     this.channels.dispose();
   }
 

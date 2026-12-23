@@ -31,6 +31,10 @@ describe("plainBucketMs", () => {
     expect(plainBucketMs(500, 1000)).toBe(1000);
   });
 
+  it("keeps one interval when the window ratio underflows to zero", () => {
+    expect(plainBucketMs(Number.MIN_VALUE, 1000)).toBe(1000);
+  });
+
   it("defaults the cap to MAX_CHART_POINTS", () => {
     expect(MAX_CHART_POINTS).toBe(1200);
     expect(plainBucketMs(HOUR, 1000)).toBe(
@@ -93,5 +97,17 @@ describe("bucketCount", () => {
 
   it("is at least one", () => {
     expect(bucketCount(500, 10_000)).toBe(1);
+  });
+
+  it.each([0, Number.NaN])("rejects a bucket width of %s", (bucketMs) => {
+    const count = () => bucketCount(60_000, bucketMs);
+    expect(count).toThrow(RangeError);
+    expect(count).toThrow(/bucketMs/);
+  });
+
+  it("identifies an invalid window separately from the width", () => {
+    const count = () => bucketCount(0, 1000);
+    expect(count).toThrow(RangeError);
+    expect(count).toThrow(/windowMs/);
   });
 });

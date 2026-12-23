@@ -7,7 +7,7 @@ import type {
   UpdatePhase,
   UpdateStatus,
 } from "@core/generated/types";
-import { mockHostVitals } from "./mock/remote-updates";
+import { remoteHostRecord } from "@tests/fixtures/remote-host-record";
 import {
   agentVersionLine,
   agentVersionState,
@@ -25,40 +25,18 @@ function host(
   agent_update: AgentUpdate,
   state: RemoteState = "connected"
 ): RemoteHostRecord {
-  return {
-    config: {
-      id: "h",
-      name: "box",
-      lan: "box",
-      tailscale: null,
-      enabled: true,
-      mirror_budget_mb: 100,
-    },
-    os: "linux",
-    status: {
+  return remoteHostRecord(
+    {
       state,
       route: "lan",
-      last_seen_ms: null,
-      synced_through_ms: null,
-      error: null,
-      failure_kind: null,
-      route_failures: [],
-      next_attempt_ms: null,
-      attempt: 0,
-      dialing: false,
-      waiting_for_network: false,
       sync: "current",
-      clock_offset_ms: 0,
       agent_version:
         "installed" in agent_update ? agent_update.installed : null,
       agent_update,
-      identity_changed: null,
-      rr: null,
-      vitals: mockHostVitals(true),
-      update: null,
-      last_update_failure: null,
     },
-  };
+    { id: "h", name: "box", lan: "box", tailscale: null },
+    "linux"
+  );
 }
 
 const behind = host({

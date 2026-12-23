@@ -1,227 +1,175 @@
-/**
- * The mock's destination validation against every good and bad row in Rust's
- * `Destination::validate` tests (crates/statglass-schema/src/alert_destination.rs
- * and alert_destination_tests.rs), so the two cannot drift silently. Each
- * refusal must carry the same `ALERT_DESTINATION_LIMITS` message Rust returns.
- */
 import {
   ALERT_DESTINATION_LIMITS,
+  type AlertDestinationsView,
   type Destination,
 } from "@core/generated/types";
+import fixtures from "@tests/fixtures/alert-destinations.json";
 import { describe, expect, it } from "vitest";
-import { createMockTransport } from "../mock-transport";
+import {
+  createMockTransport,
+  type MockTransportOptions,
+} from "../mock-transport";
 
-type Rule = keyof typeof ALERT_DESTINATION_LIMITS.messages;
-
-function ntfy(server: string, topic = "alerts", token: string | null = null) {
-  return destination("Phone", { type: "ntfy", server, topic, token });
+function transport(options: MockTransportOptions = {}) {
+  return createMockTransport({ historyRows: 1, autoTick: false, ...options });
 }
 
-function webhook(url: string) {
-  return destination("Team chat", { type: "webhook", url });
-}
-
-function named(name: string) {
-  return destination(name, {
-    type: "ntfy",
-    server: "https://ntfy.sh",
-    topic: "statglass-4f2a",
-    token: null,
-  });
-}
-
-function destination(name: string, kind: Destination["kind"]): Destination {
+function ntfy(n: number, overrides: Partial<Destination> = {}): Destination {
   return {
-    id: "de570000-0000-4000-8000-000000000001",
-    name,
+    id: `de570000-0000-4000-8000-${String(n).padStart(12, "0")}`,
+    name: `Phone ${n}`,
     enabled: true,
-    kind,
+    kind: {
+      type: "ntfy",
+      server: "https://ntfy.sh",
+      topic: `statglass-topic-${n}`,
+      token: null,
+    },
+    ...overrides,
   };
 }
 
-/** An http(s) URL of exactly `len` characters with a host. */
-function urlOfLen(len: number): string {
-  const base = "https://hooks.example.com/";
-  return base + "a".repeat(len - base.length);
+function webhook(n: number, url: string): Destination {
+  return {
+    id: `de580000-0000-4000-8000-${String(n).padStart(12, "0")}`,
+    name: `Chat ${n}`,
+    enabled: true,
+    kind: { type: "webhook", url },
+  };
 }
 
-/** The Rust message the mock refuses `d` with, or null when it saves it. */
-async function refusal(d: Destination): Promise<string | null> {
-  const result = await createMockTransport().saveAlertDestination(d);
-  if (result.status === "ok") return null;
-  expect(result.error.kind).toBe("invalid_argument");
-  return result.error.kind === "invalid_argument" ? result.error.message : "";
-}
+const messages: Readonly<Record<string, string>> =
+  ALERT_DESTINATION_LIMITS.messages;
 
-const BAD_URLS = [
-  "",
-  "ntfy.sh",
-  "ftp://ntfy.sh",
-  "file:///etc/hosts",
-  "https://",
-  "http:///path",
-  "HTTPS//ntfy.sh",
-  "javascript:alert(1)",
-  urlOfLen(2049),
-  "https://hooks.example.com/a b",
-  "https://hooks.example.com/a\tb",
-  'https://hooks.example.com/a\nurl = "http://evil"',
-  "https://hooks.example.com/a\rb",
-  "https://hooks.example.com/a\u0007b",
-  "https://hooks.example.com/a\u007fb",
-  'https://hooks.example.com/a"b',
-  "https://hooks.example.com/a\\b",
-  " https://hooks.example.com/",
-  "https://user@hooks.example.com/x",
-  "https://user:secret@hooks.example.com/x",
-  "https://@hooks.example.com/",
-  "https://user:pa/ss@hooks.example.com/x",
-  "http://user:secret@[::1]:8080/x",
-  "HTTPS://ntfy.sh",
-  "Http://ntfy.sh",
-  "hTTps://ntfy.sh/",
-  "http://ntfy.local:",
-  "http://ntfy.local:port",
-  "http://ntfy.local:123456",
-  "http://:8080/x",
-  "http://[::1/x",
-  "http://[::1]x/",
-  "http://[]:80/",
-  "http://./",
-  "http://-/",
-  "http://.-./x",
-  "http://[::1/secret",
-  "http://a[b/",
-  "http://ab]/",
-  "http://[[::1]/",
-];
-
-const CASES: [string, Destination, Rule | null][] = [
-  ...["P", "Phone", "My phone", "n".repeat(40)].map(
-    (name): [string, Destination, null] => [`name ${name}`, named(name), null]
-  ),
-  ["name of 40 accented letters", named("é".repeat(40)), null],
-  ...[
-    "",
-    "   ",
-    "\t",
-    "n".repeat(41),
-    "  Phone  ",
-    " Phone",
-    "Phone\n",
-    "Phone ",
-    ` ${"n".repeat(40)} `,
-  ].map((name): [string, Destination, Rule] => [
-    `name ${name}`,
-    named(name),
-    "name",
-  ]),
-  ...[
-    "https://ntfy.sh",
-    "http://ntfy.local:8080",
-    "https://ntfy.example.com/",
-  ].map((s): [string, Destination, null] => [`server ${s}`, ntfy(s), null]),
-  ...[
-    "https://chat.example.com/hooks/T0/B0/xyz",
-    "http://192.168.1.20:5000/hook?x=1",
-    "https://hooks.example.com/a-b_c~d%20e",
-    urlOfLen(2048),
-    "https://hooks.example.com/@team",
-    "https://hooks.example.com/x?to=a@b",
-    "http://ntfy.local:8080",
-    "http://[::1]:8080/x",
-    "http://[::1]/x",
-    "http://a-b.c/",
-    "https://hooks.example.com/x?a=1#b",
-  ].map((u): [string, Destination, null] => [`url ${u}`, webhook(u), null]),
-  ...BAD_URLS.flatMap((u): [string, Destination, Rule][] => [
-    [`url ${u}`, webhook(u), "url"],
-    [`server ${u}`, ntfy(u), "url"],
-  ]),
-  ...["https://ntfy.sh/?x", "https://ntfy.sh#x", "https://ntfy.sh/a?"].map(
-    (s): [string, Destination, Rule] => [`server ${s}`, ntfy(s), "url"]
-  ),
-  ...["a", "statglass-4f2a", "Mac_Alerts-01", "t".repeat(64)].map(
-    (t): [string, Destination, null] => [
-      `topic ${t}`,
-      ntfy("https://ntfy.sh", t),
-      null,
-    ]
-  ),
-  ...[
-    "",
-    "t".repeat(65),
-    "my topic",
-    "topic/sub",
-    "topic.dot",
-    "tópico",
-    'a"b',
-    "a\nb",
-  ].map((t): [string, Destination, Rule] => [
-    `topic ${t}`,
-    ntfy("https://ntfy.sh", t),
-    "topic",
-  ]),
-  ...["tk_example_0123456789", "k".repeat(256), 'a"b\\c', ""].map(
-    (k): [string, Destination, null] => [
-      `token ${k}`,
-      ntfy("https://ntfy.sh", "alerts", k),
-      null,
-    ]
-  ),
-  ["no token", ntfy("https://ntfy.sh", "alerts", null), null],
-  ...[
-    "k".repeat(257),
-    "tk 123",
-    "tk\t123",
-    "tk\n123",
-    "tk\r123",
-    "tk\u0000123",
-    " tk",
-  ].map((k): [string, Destination, Rule] => [
-    `token ${k}`,
-    ntfy("https://ntfy.sh", "alerts", k),
-    "token",
-  ]),
-];
-
-describe("mock destination validation matches Rust's", () => {
-  it.each(CASES)("%j", async (_, d, rule) => {
-    const expected =
-      rule === null ? null : ALERT_DESTINATION_LIMITS.messages[rule];
-    expect(await refusal(d)).toBe(expected);
+describe("shared destination validation", () => {
+  it.each(fixtures)("$label", async ({ destination, error }) => {
+    const t = transport();
+    // The command also receives wire data whose kind the client does not know.
+    const d = destination as Destination;
+    const result = await t.saveAlertDestination(d);
+    if (error === null) {
+      expect(result).toEqual({ status: "ok", data: listed([d]) });
+    } else {
+      const message =
+        error === "unknown_kind"
+          ? "Unknown destination kind"
+          : Object.hasOwn(messages, error)
+            ? messages[error]
+            : undefined;
+      expect(message).toBeDefined();
+      expect(result).toEqual({
+        status: "error",
+        error: { kind: "invalid_argument", message },
+      });
+      expect(await t.getAlertDestinations()).toEqual(listed([]));
+    }
   });
 });
 
-describe("mock destination service messages", () => {
-  it("refuses a ninth destination and an unknown id in Rust's words", async () => {
-    const t = createMockTransport();
-    for (let n = 1; n <= ALERT_DESTINATION_LIMITS.max_destinations; n++) {
-      await t.saveAlertDestination({
-        ...named(`Phone ${n}`),
-        id: `de570000-0000-4000-8000-${String(n).padStart(12, "0")}`,
-      });
-    }
-    expect(
-      await t.saveAlertDestination({
-        ...named("Phone 9"),
-        id: "de570000-0000-4000-8000-000000000009",
-      })
-    ).toEqual({
-      status: "error",
-      error: {
-        kind: "invalid_argument",
-        message: ALERT_DESTINATION_LIMITS.messages.too_many,
-      },
+function listed(destinations: Destination[]): AlertDestinationsView {
+  return {
+    destinations: destinations.map((destination) => ({
+      destination,
+      last: null,
+    })),
+    load_error: null,
+  };
+}
+
+describe("mock alert destinations", () => {
+  it("stores a destination and answers it back", async () => {
+    const t = transport();
+    expect(await t.getAlertDestinations()).toEqual(listed([]));
+    const d = ntfy(1);
+    expect(await t.saveAlertDestination(d)).toEqual({
+      status: "ok",
+      data: listed([d]),
     });
-    expect(
-      await t.deleteAlertDestination("de570000-0000-4000-8000-0000000000ff")
-    ).toEqual({
+    expect(await t.getAlertDestinations()).toEqual(listed([d]));
+  });
+
+  it("replaces a destination with the same id in place", async () => {
+    const t = transport();
+    const a = ntfy(1);
+    const b = webhook(2, "https://chat.example.com/hooks/2");
+    await t.saveAlertDestination(a);
+    await t.saveAlertDestination(b);
+    const renamed = { ...a, name: "Renamed", enabled: false };
+    expect(await t.saveAlertDestination(renamed)).toEqual({
+      status: "ok",
+      data: listed([renamed, b]),
+    });
+  });
+
+  it("deletes a destination and refuses an unknown id", async () => {
+    const t = transport();
+    const a = ntfy(1);
+    const b = ntfy(2);
+    await t.saveAlertDestination(a);
+    await t.saveAlertDestination(b);
+    expect(await t.deleteAlertDestination(a.id)).toEqual({
+      status: "ok",
+      data: listed([b]),
+    });
+    expect(await t.deleteAlertDestination(a.id)).toEqual({
       status: "error",
       error: {
         kind: "invalid_argument",
         message: ALERT_DESTINATION_LIMITS.messages.unknown_id,
       },
     });
+    expect(await t.getAlertDestinations()).toEqual(listed([b]));
+  });
+
+  it("refuses a ninth destination and keeps the saved list", async () => {
+    const t = transport();
+    const eight = Array.from(
+      { length: ALERT_DESTINATION_LIMITS.max_destinations },
+      (_, i) => ntfy(i + 1)
+    );
+    for (const d of eight) await t.saveAlertDestination(d);
+    expect(await t.saveAlertDestination(ntfy(9))).toEqual({
+      status: "error",
+      error: {
+        kind: "invalid_argument",
+        message: ALERT_DESTINATION_LIMITS.messages.too_many,
+      },
+    });
+    expect(await t.getAlertDestinations()).toEqual(listed(eight));
+  });
+
+  it("emits the new list after each save and delete", async () => {
+    const t = transport();
+    const seen: AlertDestinationsView[] = [];
+    const stop = t.onAlertDestinationsChanged((view) => seen.push(view));
+    const a = ntfy(1);
+    await t.saveAlertDestination(a);
+    await t.deleteAlertDestination(a.id);
+    await t.saveAlertDestination(ntfy(2, { name: "" }));
+    stop();
+    await t.saveAlertDestination(ntfy(3));
+    expect(seen).toEqual([listed([a]), listed([])]);
+  });
+
+  it("delivers a test message without saving the destination", async () => {
+    const t = transport();
+    const result = await t.testAlertDestination(ntfy(1));
+    expect(result).toEqual({
+      status: "ok",
+      data: { kind: "delivered", status: 200 },
+    });
+    expect(await t.getAlertDestinations()).toEqual(listed([]));
+  });
+
+  it("fails test deliveries in the alert-delivery-fails scenario", async () => {
+    const t = transport({ scenarios: ["alert-delivery-fails"] });
+    const d = ntfy(1);
+    await t.saveAlertDestination(d);
+    const result = await t.testAlertDestination(d);
+    expect(result).toEqual({
+      status: "ok",
+      data: { kind: "failed", reason: "http", detail: "HTTP 403" },
+    });
+    expect(await t.getAlertDestinations()).toEqual(listed([d]));
   });
 });
