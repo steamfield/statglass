@@ -422,20 +422,23 @@ test("Low Power Mode engages Performance mode and stops all motion", async ({
   await expect(page.locator("html")).toHaveAttribute("data-performance", "");
   const tokens = await page.evaluate(() => {
     const s = getComputedStyle(document.documentElement);
+    // The build shortens "0ms" to "0s".
+    const duration = (name: string) =>
+      Number.parseFloat(s.getPropertyValue(name));
     return {
-      tick: s.getPropertyValue("--motion-tick").trim(),
-      count: s.getPropertyValue("--motion-count").trim(),
-      enter: s.getPropertyValue("--motion-enter").trim(),
-      page: s.getPropertyValue("--motion-page").trim(),
-      crossfade: s.getPropertyValue("--motion-crossfade").trim(),
+      tick: duration("--motion-tick"),
+      count: duration("--motion-count"),
+      enter: duration("--motion-enter"),
+      page: duration("--motion-page"),
+      crossfade: duration("--motion-crossfade"),
     };
   });
   expect(tokens).toEqual({
-    tick: "0ms",
-    count: "0ms",
-    enter: "0ms",
-    page: "0ms",
-    crossfade: "0ms",
+    tick: 0,
+    count: 0,
+    enter: 0,
+    page: 0,
+    crossfade: 0,
   });
 });
 

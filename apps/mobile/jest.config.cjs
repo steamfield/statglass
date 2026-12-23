@@ -95,4 +95,6 @@ module.exports = {
     pattern.replace("(?!(", `(?!(${TRANSPILED_PACKAGES.join("|")}|`)
   ),
   testTimeout: 5000,
+  // One worker per core starves them all, and tests then miss the timeout.
+  maxWorkers: "50%",
 };

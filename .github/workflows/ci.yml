@@ -67,6 +67,7 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # Playwright against the mock transport, one browser and shard per runner.
+  # `chromium*` also runs chromium-dev, the specs that need the dev server.
   # Each shard has its own 10-minute globalTimeout (playwright.config.ts); the
   # whole Chromium project on one runner reached it. The perf gates are skipped
   # here: their budgets are macOS Chromium numbers, so the local pre-push hook
@@ -112,7 +113,7 @@ jobs:
         run: bunx playwright install --with-deps ${{ matrix.project }}
 
       - name: Playwright
-        run: bun run test:e2e --project ${{ matrix.project }} --shard ${{ matrix.shard }}/3
+        run: bun run test:e2e --project '${{ matrix.project }}*' --shard ${{ matrix.shard }}/3
 
       - name: Upload Playwright report
         if: failure()
@@ -124,8 +125,8 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # iPhone app (apps/mobile): everything in `make mobile-check` runs on Linux
-  # (Biome, tsc, jest-expo, the iOS JS export, expo install --check and the
-  # single-React check). Xcode builds and the iOS Rust target stay local
+  # (Biome, tsc, jest-expo, the iOS JS export and the single-React check here,
+  # Expo's dependency checks in mobile-drift). Xcode builds and the iOS Rust target stay local
   # (D-118, D-131). Runs only when the app, a shared package or its tooling
   # changed.
   # ---------------------------------------------------------------------------
@@ -134,6 +135,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       mobile: ${{ steps.filter.outputs.mobile }}
+      mobile_deps: ${{ steps.filter.outputs.mobile_deps }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
@@ -155,6 +157,10 @@ jobs:
               - 'bunfig.toml'
               - '.node-version'
               - '.github/workflows/ci.yml'
+            mobile_deps:
+              - 'apps/mobile/package.json'
+              - 'bun.lock'
+              - 'scripts/mobile/expo-drift.sh'
 
   mobile:
     needs: changes
@@ -188,6 +194,44 @@ jobs:
 
       - name: Mobile checks
         run: scripts/mobile/check.sh
+
+  # ---------------------------------------------------------------------------
+  # `expo install --check` and expo-doctor compare our versions with what Expo
+  # publishes today. They block a change to the dependencies; for any other
+  # change a failure means Expo released something, so it only shows.
+  # ---------------------------------------------------------------------------
+  mobile-drift:
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.mobile == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: ${{ needs.changes.outputs.mobile_deps != 'true' }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+
+      - name: Cache bun dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-linux-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            bun-linux-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Expo dependency drift
+        run: scripts/mobile/expo-drift.sh
 
   # ---------------------------------------------------------------------------
   # Dependency audit: cargo-deny (deny.toml) and bun audit. Licenses, bans and
@@ -240,12 +284,60 @@ jobs:
       - name: bun audit
         run: bun audit
 
-  # ---------------------------------------------------------------------------
   # The portable crates must build and pass on Linux (v4 agent). Native on
   # ubuntu rather than cross-compiled from macOS: bundled SQLite runs a C build
   # script that would need a cross compiler. src-tauri is not built here.
+  # The three Rust jobs build different things (debug tests, static release
+  # binaries, a release test), so each has its own runner and cache.
+  # rust-cache keeps dependencies and drops this workspace's own crates; a
+  # cache of the whole target folder grew to 8.7 GB and took five minutes to
+  # restore.
   # ---------------------------------------------------------------------------
   linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Backtraces keep file and line. Full debug info only makes the build
+      # and the cache bigger.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      NEXTEST_PROFILE: ci
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Install Rust toolchain
+        run: rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: nextest@0.9.154
+
+      # Remote trust tests exercise the real OpenSSH key fingerprinting command.
+      - name: Install remote test prerequisites
+        run: sudo apt-get update && sudo apt-get install --yes openssh-client
+
+      - name: Architecture boundaries and regression tests
+        run: make architecture-check
+
+      # Builds every library, binary, example and test, so it covers
+      # rust-portable-check too.
+      - name: Portable crate tests
+        run: make rust-portable-test
+
+      # This bridge ships for macOS only; Linux compilation catches portability
+      # regressions cheaply without claiming Linux product support.
+      - name: Remote helper compile check
+        run: cargo check -p statglass-remote-helper --all-targets
+
+  # ---------------------------------------------------------------------------
+  # The static Linux agents the app bundles (make agent-linux, D-116), built the way
+  # the release builds them. Versions match ZIG_VERSION and CARGO_ZIGBUILD_VERSION in
+  # the Makefile, which fails on a mismatch.
+  # ---------------------------------------------------------------------------
+  linux-agent:
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -255,35 +347,8 @@ jobs:
       - name: Install Rust toolchain
         run: rustup show active-toolchain
 
-      - name: Cache cargo
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: cargo-linux-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: |
-            cargo-linux-
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      # Remote trust tests exercise the real OpenSSH key fingerprinting command.
-      - name: Install remote test prerequisites
-        run: sudo apt-get update && sudo apt-get install --yes openssh-client
-
-      - name: Architecture boundaries and regression tests
-        run: make architecture-check
-
-      - name: Portable crate checks and tests
-        run: make rust-portable-check rust-portable-test
-
-      # This bridge ships for macOS only; Linux compilation catches portability
-      # regressions cheaply without claiming Linux product support.
-      - name: Remote helper compile check
-        run: cargo check -p statglass-remote-helper --all-targets
-
-      # The static Linux agents the app bundles (make agent-linux, D-116), built the way
-      # the release builds them. Versions match ZIG_VERSION and CARGO_ZIGBUILD_VERSION in
-      # the Makefile, which fails on a mismatch.
       - name: Install zig
         uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
@@ -306,8 +371,22 @@ jobs:
       - name: Linux agent pipe test (musl)
         run: cargo-zigbuild test --locked -p statglass-agent --test pipe --target x86_64-unknown-linux-musl
 
-      # 30 days of synthetic history through the real store writer, pruned, then
-      # measured: fails if 150 series exceed 150 MB, and logs the 250-series size.
-      # Ignored in plain `cargo test` because it writes ~1 GB; see `make test-fill`.
+  # ---------------------------------------------------------------------------
+  # 30 days of synthetic history through the real store writer, pruned, then
+  # measured: fails if 150 series exceed 150 MB, and logs the 250-series size.
+  # Ignored in plain test runs because it writes ~1 GB; see `make test-fill`.
+  # ---------------------------------------------------------------------------
+  store-fill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Install Rust toolchain
+        run: rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
       - name: Store fill test
-        run: cargo test --release -p statglass-store --test fill -- --ignored --nocapture
+        run: make test-fill
