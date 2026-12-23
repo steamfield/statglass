@@ -2,7 +2,9 @@
 import { createMockTransport } from "@core/mock-transport";
 import { DAY_MS } from "@core/time-grid";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { installPollClock } from "@tests/poll-clock";
 import { renderWithProviders } from "@tests/test-utils";
+import { COPY_POLL_MS } from "~/lib/queries/timing";
 import { HostStoreProvider } from "~/stores/host-store";
 import TimelineRoute from "./route";
 
@@ -44,6 +46,7 @@ function openTimeline(scenario: "remote-syncing" | "remote-gaps") {
 }
 
 it("draws the part being copied as loading across the lanes and lists it in the table", async () => {
+  const poll = installPollClock(COPY_POLL_MS);
   const { user, transport } = openTimeline("remote-syncing");
   const lanes = await screen.findByRole("region", { name: "Stacked lanes" });
   await waitFor(() =>
@@ -69,13 +72,11 @@ it("draws the part being copied as loading across the lanes and lists it in the 
       sync_percent: null,
     })
   );
-  await waitFor(
-    () => {
-      expect(dialog().queryByText(/Loading history/)).toBeNull();
-      expect(dialog().getAllByRole("row").length).toBeGreaterThan(before);
-    },
-    { timeout: 4_500 }
-  );
+  await poll();
+  await waitFor(() => {
+    expect(dialog().queryByText(/Loading history/)).toBeNull();
+    expect(dialog().getAllByRole("row").length).toBeGreaterThan(before);
+  });
 });
 
 it("names the agent, the stall and the outage in a Linux host's gaps", async () => {
