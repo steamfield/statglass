@@ -321,6 +321,8 @@ The desktop's first screens are sent to the user as one sample when lane a lands
 - 2026-12-23: final gate at 80d22a45: Vitest 3,408, mobile 995, Rust 2,045 on prod and 414 for the app on the Mac, frontend performance gate 16, all passed. Browser suite on prod: 620 of 628. Four failures are `hosts-worst-case`, which main has too. The other four come and go under load: the same four files, repeated four times, failed four runs of 56 on this branch and four on main, and the events test passed 20 of 20 on the Mac.
 - 2026-12-23: the exercise agent ran three hours on prod with a full history: 109 MB resident, 114 MB at its peak.
 
+- 2026-12-23: main had gained the test quality delivery, so it was merged into this branch first (46acfcc2) and everything ran again on prod: Vitest 3,343, mobile 982, browser suite 584 of 584, clippy and the portable Rust tests, all passed. Merged to main as a560c7ce.
+
 ## Follow-ups
 
 - Charts fill faster only once a release is out and the agents on the hosts are updated. Until then prod and m1-linux run 0.17.0 and keep growing in memory.
