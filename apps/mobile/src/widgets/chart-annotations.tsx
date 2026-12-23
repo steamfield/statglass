@@ -1,8 +1,10 @@
 import type { PlacedAnnotation } from "@core/widget-models/chart-annotation";
 import { useColorScheme, View } from "react-native";
+import Animated from "react-native-reanimated";
 import Svg, { Line } from "react-native-svg";
 import { themeColors } from "@/theme.generated";
 import { Text } from "@/ui/text";
+import type { Wipe } from "./lib/wipe";
 
 const MARKER_INSET = 12;
 const rowPitch = (fontScale: number) =>
@@ -14,6 +16,7 @@ export function ChartAnnotationBand(props: {
   widthPx: number;
   fontScale: number;
   inset: number;
+  late: Wipe["late"];
 }) {
   const rows = props.annotations.reduce(
     (count, { row }) => Math.max(count, row + 1),
@@ -21,15 +24,18 @@ export function ChartAnnotationBand(props: {
   );
   if (rows === 0) return null;
   return (
-    <View
-      style={{
-        height: rows * rowPitch(props.fontScale),
-        marginLeft: props.inset,
-      }}
+    <Animated.View
+      style={[
+        props.late,
+        {
+          height: rows * rowPitch(props.fontScale),
+          marginLeft: props.inset,
+        },
+      ]}
       pointerEvents="none"
     >
       <ChartAnnotations {...props} />
-    </View>
+    </Animated.View>
   );
 }
 

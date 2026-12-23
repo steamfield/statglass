@@ -194,7 +194,9 @@ test("retries a busy host, then distinguishes an empty history and its gap from 
   await screen.findByRole("tab", { name: "More, History range" });
   await selectMoreRange("Last 7 days");
   await layoutCharge();
-  expect(screen.getByText("Loading history…")).toBeOnTheScreen();
+  expect(
+    screen.getByRole("adjustable", { name: "Battery charge history" })
+  ).toBeBusy();
   await act(() => jest.advanceTimersByTimeAsync(3000));
   expect(await screen.findByText(/StatGlass on .* is busy/)).toBeOnTheScreen();
   expect(read).toHaveBeenCalledTimes(3);

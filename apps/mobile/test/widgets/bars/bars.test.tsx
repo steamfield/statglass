@@ -11,6 +11,7 @@ import { renderWithProviders } from "@test/render";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { useState } from "react";
 import * as ReactNative from "react-native";
+import * as Reanimated from "react-native-reanimated";
 import { motionDurations, themeColors } from "@/theme.generated";
 import { WidgetAccent } from "@/widgets/accent";
 import { InlineBar } from "@/widgets/inline-bar";
@@ -158,10 +159,9 @@ test("places measured mirrored bars in their model slots and leaves gaps empty",
     screen.getByRole("image", { name: model.ariaLabel, busy: true })
   ).toBeOnTheScreen();
   expect(screen.queryAllByTestId("mirror-bar")).toHaveLength(0);
-  expect(screen.getByTestId("mirror-loading")).toHaveStyle({
-    backgroundColor: themeColors.light.net,
-    height: "100%",
-  });
+  await rerender(<MirrorBars {...data} />);
+  expect(screen.getByRole("image", { name: model.ariaLabel })).not.toBeBusy();
+  expect(screen.getAllByTestId("mirror-bar")).toHaveLength(3);
 });
 
 test.each(["light", "dark"] as const)(
@@ -261,12 +261,7 @@ test.each([false, true])(
     jest
       .spyOn(ReactNative.AccessibilityInfo, "isReduceMotionEnabled")
       .mockResolvedValue(reduced);
-    const start = jest.fn();
-    const timing = jest.spyOn(ReactNative.Animated, "timing").mockReturnValue({
-      start,
-      stop: jest.fn(),
-      reset: jest.fn(),
-    });
+    const timing = jest.spyOn(Reanimated, "withTiming");
     await renderWithProviders(<LiveBars />);
     await fireEvent(
       screen.getByRole("image", { name: net.ariaLabel }),
@@ -275,7 +270,7 @@ test.each([false, true])(
         nativeEvent: { layout: { width: 120 } },
       }
     );
-    expect(start).not.toHaveBeenCalled();
+    expect(timing).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByRole("button", { name: "Next sample" }));
     if (reduced) {
       expect(timing).not.toHaveBeenCalled();
@@ -283,53 +278,41 @@ test.each([false, true])(
     }
     expect(timing).toHaveBeenCalledTimes(1);
     expect(timing).toHaveBeenCalledWith(
-      expect.anything(),
+      0,
       expect.objectContaining({ duration: motionDurations.tick })
     );
-    expect(start).toHaveBeenCalledTimes(1);
     await fireEvent.press(screen.getByRole("button", { name: "Jump ahead" }));
-    expect(start).toHaveBeenCalledTimes(1);
+    expect(timing).toHaveBeenCalledTimes(1);
   }
 );
 
-test("sweeps the loading mark with theme tokens and stops it in Low Power Mode", async () => {
+test("sweeps the mirror axis and stops in Low Power Mode", async () => {
   jest
     .spyOn(ReactNative.AccessibilityInfo, "isReduceMotionEnabled")
     .mockResolvedValue(false);
-  const stop = jest.fn();
-  const timing = jest.spyOn(ReactNative.Animated, "timing").mockReturnValue({
-    start: jest.fn(),
-    stop: jest.fn(),
-    reset: jest.fn(),
-  });
-  jest.spyOn(ReactNative.Animated, "loop").mockReturnValue({
-    start: jest.fn(),
-    stop,
-    reset: jest.fn(),
-  });
+  const timing = jest.spyOn(Reanimated, "withTiming");
+  const delay = jest.spyOn(Reanimated, "withDelay");
+  const stop = jest.spyOn(Reanimated, "cancelAnimation");
   await renderWithProviders(<MirrorBars {...net} loading />);
-  await fireEvent(
-    screen.getByRole("image", { name: net.ariaLabel }),
-    "layout",
-    {
-      nativeEvent: { layout: { width: 120 } },
-    }
-  );
+  const plot = screen.getByRole("image", { name: net.ariaLabel, busy: true });
+  const axis = () =>
+    plot.queryAll(
+      (el) => el.type === "RNSVGRect" && Number(el.props.height) === 1
+    );
+  expect(axis()[0]?.props.y).toBe(18);
   expect(timing).toHaveBeenCalledWith(
-    expect.anything(),
-    expect.objectContaining({
-      duration: motionDurations.scan,
-      delay: motionDurations.fast,
-    })
+    -60,
+    expect.objectContaining({ duration: motionDurations.sweep })
   );
+  expect(delay.mock.calls[0]?.[0]).toBe(motionDurations.fast);
   await act(() =>
     ReactNative.DeviceEventEmitter.emit("mockLowPowerModeChanged", {
       lowPowerMode: true,
     })
   );
   expect(stop).toHaveBeenCalledTimes(1);
-  expect(timing).toHaveBeenCalledTimes(1);
-  expect(screen.getByTestId("mirror-loading")).toBeOnTheScreen();
+  expect(axis()).toHaveLength(0);
+  expect(plot).toBeBusy();
 });
 
 test("prints the power stat grid including a measured zero", async () => {

@@ -182,7 +182,8 @@ const REQUIRED_DURATIONS = [
   "--motion-page",
   "--motion-stagger",
   "--motion-crossfade",
-  "--motion-scan",
+  "--motion-sweep",
+  "--motion-wipe",
 ];
 
 /**
@@ -278,7 +279,12 @@ export function readMotionTokens(motionCss) {
       collectMotionDeclarations(easings, theme, "--ease-");
     }
   });
-  for (const name of ["--ease-out", "--ease-tick", "--ease-enter"]) {
+  for (const name of [
+    "--ease-out",
+    "--ease-tick",
+    "--ease-enter",
+    "--ease-sweep",
+  ]) {
     if (!easings.has(name))
       throw new ThemeSourceError(
         `motion.css: ${name} is missing in @theme static`

@@ -25,7 +25,7 @@ import { ChartLegend } from "./chart-readout";
 import { buildChartReadout } from "./chart-readout-model";
 import { usePinnedFrame } from "./chart-scrub";
 import type { Ceiling, ChartGrid, ChartSeries } from "./chart-types";
-import { PreviewPlot } from "./range-preview";
+import { PreviewPlot, useRangeWipe } from "./range-preview";
 import { RecordedByAgent } from "./recorder";
 
 export type { Ceiling, ChartSeries };
@@ -74,6 +74,7 @@ export function ModuleChart({
   const preview = useContext(PreviewPlot);
   const agent = useContext(RecordedByAgent);
   const disabled = loading || preview !== null;
+  const wipe = useRangeWipe(loading, preview !== null);
   const canPin = series.some((line) =>
     (line.readings ?? line.values).some((value) => value !== null)
   );
@@ -157,7 +158,8 @@ export function ModuleChart({
       <ChartLegend series={frame.series} accent={accent} />
       <View>
         <ChartAnnotationBand
-          annotations={annotations}
+          annotations={loading ? [] : annotations}
+          late={wipe.late}
           widthPx={width}
           fontScale={fontScale}
           inset={axisWidth + AXIS_GAP}
@@ -176,6 +178,7 @@ export function ModuleChart({
           >
             <View className="relative">
               <ChartPlot
+                wipe={wipe}
                 scrub={scrub}
                 label={label}
                 loading={loading}
@@ -190,7 +193,6 @@ export function ModuleChart({
                 height={height}
                 width={width}
                 fromMs={fromMs}
-                toMs={toMs}
                 span={span}
                 drawSeries={drawSeries}
                 gridLeft={count === 1 ? firstMs - interval : firstMs}
@@ -208,7 +210,9 @@ export function ModuleChart({
                 />
               </View>
               <GapBands
-                bands={bands}
+                bands={loading ? [] : bands}
+                late={wipe.late}
+                accent={accent}
                 widthPx={width}
                 height={height}
                 fontScale={fontScale}

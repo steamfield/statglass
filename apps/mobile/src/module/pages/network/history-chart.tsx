@@ -17,11 +17,11 @@ import { RangeTimeAxis } from "@/module/chart-axes";
 import { useInspection } from "@/module/chart-inspection";
 import { usePinnedFrame } from "@/module/chart-scrub";
 import type { ChartSeries } from "@/module/chart-types";
-import { PreviewPlot } from "@/module/range-preview";
+import { PreviewPlot, useRangeWipe } from "@/module/range-preview";
 import { RecordedByAgent } from "@/module/recorder";
 import { ChartAnnotationBand } from "@/widgets/chart-annotations";
 import { GapBands } from "@/widgets/gap-bands";
-import { MirrorBarsPlot } from "@/widgets/mirror-bars";
+import { MirrorPlot } from "@/widgets/mirror-bars";
 import { DirectionCeiling } from "./history-axes";
 import { networkReadout } from "./history-readout";
 
@@ -33,7 +33,7 @@ const HEIGHT = UP_HEIGHT + DOWN_HEIGHT + 1;
 const SUBJECT = "Network history, upload above the line, download below";
 // Never written to; typed as the chart series' values so the readout can take it.
 const NO_VALUES: ChartSeries["values"] = [];
-const HistoryBars = memo(MirrorBarsPlot);
+const HistoryBars = memo(MirrorPlot);
 
 function networkBars(grid: SeriesGrid | null) {
   const up = grid?.values[upKey] ?? NO_VALUES;
@@ -44,6 +44,22 @@ function networkBars(grid: SeriesGrid | null) {
     up,
     down,
     series: measured ? [{ values: up }, { values: down }] : [],
+  };
+}
+
+function barPlacement(
+  grid: SeriesGrid | null,
+  count: number,
+  width: number,
+  fromMs: number,
+  span: number
+) {
+  const firstMs = grid ? grid.endMs - (count - 1) * grid.bucketMs : fromMs;
+  return {
+    firstMs,
+    plotInset: (width * (firstMs - fromMs)) / span,
+    plotWidth:
+      grid && count > 0 ? (width * count * grid.bucketMs) / span : width,
   };
 }
 
@@ -69,6 +85,7 @@ export function NetworkHistoryChart({
   const preview = useContext(PreviewPlot);
   const agent = useContext(RecordedByAgent);
   const disabled = loading || preview !== null;
+  const wipe = useRangeWipe(loading, preview !== null);
   const [width, setWidth] = useState(0);
   const { fontScale } = useWindowDimensions();
   const format = useCallback(
@@ -93,15 +110,17 @@ export function NetworkHistoryChart({
   const count = Math.max(up.length, down.length);
   const hasSamples = frame.series.length > 0;
   const intervalMs = frame.grid?.bucketMs ?? span;
-  const firstMs = frame.grid
-    ? frame.grid.endMs - (count - 1) * intervalMs
-    : fromMs;
+  const { firstMs, plotInset, plotWidth } = barPlacement(
+    frame.grid,
+    count,
+    width,
+    fromMs,
+    span
+  );
   // Carry the scale across minute refreshes only within the displayed window.
   const refresh = { intervalMs: MINUTE_MS, scope: String(span) };
   const upMax = useNiceCeiling(up, toMs, minCeiling, refresh);
   const downMax = useNiceCeiling(down, toMs, minCeiling, refresh);
-  const plotInset = (width * (firstMs - fromMs)) / span;
-  const plotWidth = count > 0 ? (width * count * intervalMs) / span : width;
   const annotations = annotationsModel(
     frame.events.map((event) => ({
       tsMs: event.ts_ms,
@@ -150,7 +169,8 @@ export function NetworkHistoryChart({
   return (
     <View className="gap-1.5">
       <ChartAnnotationBand
-        annotations={annotations}
+        annotations={loading ? [] : annotations}
+        late={wipe.late}
         widthPx={width}
         fontScale={fontScale}
         inset={0}
@@ -205,6 +225,7 @@ export function NetworkHistoryChart({
               style={{ left: plotInset, width: width > 0 ? plotWidth : "100%" }}
             >
               <HistoryBars
+                wipe={wipe}
                 up={up}
                 down={down}
                 upMax={upMax}
@@ -234,7 +255,9 @@ export function NetworkHistoryChart({
           </View>
         </GestureDetector>
         <GapBands
-          bands={bands}
+          bands={loading ? [] : bands}
+          late={wipe.late}
+          accent="net"
           widthPx={width}
           height={HEIGHT}
           fontScale={fontScale}

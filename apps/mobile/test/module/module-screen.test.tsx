@@ -262,7 +262,9 @@ test("scrubbing reads the selected bucket, a long press pins a gap and plays a h
   await openModule(transport, "cpu");
   await layoutChart();
   await waitFor(() =>
-    expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen()
+    expect(
+      screen.getByRole("adjustable", { name: "CPU history" })
+    ).not.toBeBusy()
   );
   const chart = screen.getByRole("adjustable", { name: "CPU history" });
   const from = history.charts().at(-1)?.from_ms ?? now - 15 * MINUTE_MS;
@@ -315,7 +317,7 @@ test("loading resolves to explicit empty history and events", async () => {
   });
   await openModule(transport, "cpu");
   await layoutChart();
-  expect(screen.getByText("Loading history…")).toBeOnTheScreen();
+  expect(screen.getByRole("adjustable", { name: "CPU history" })).toBeBusy();
   expect(screen.getByLabelText("Loading events…")).toHaveProp(
     "accessibilityState",
     { busy: true }
@@ -344,7 +346,9 @@ test("the ceiling sits outside the plot and VoiceOver double-tap pins and clears
       within(screen.getByTestId("history-plot-layout")).getByText(tick)
     ).toBeOnTheScreen();
   await waitFor(() =>
-    expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen()
+    expect(
+      screen.getByRole("adjustable", { name: "CPU history" })
+    ).not.toBeBusy()
   );
   await fireEvent(plot, "accessibilityAction", {
     nativeEvent: { actionName: "increment" },
@@ -380,7 +384,9 @@ test("the right edge pins the last returned bucket time within the requested win
   await layoutChart();
   const plot = await screen.findByRole("adjustable", { name: "CPU history" });
   await waitFor(() =>
-    expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen()
+    expect(
+      screen.getByRole("adjustable", { name: "CPU history" })
+    ).not.toBeBusy()
   );
   const request = history.charts().at(-1);
   if (!request || request.to_ms === null)
@@ -452,7 +458,9 @@ test("a minute refresh keeps plotted samples, event rows, and the pinned reading
     try {
       expect(await screen.findByText(eventLabel(record))).toBeOnTheScreen();
       await waitFor(() =>
-        expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen()
+        expect(
+          screen.getByRole("adjustable", { name: "CPU history" })
+        ).not.toBeBusy()
       );
       const plot = () =>
         screen.getByRole("adjustable", { name: "CPU history" });
@@ -480,7 +488,9 @@ test("a minute refresh keeps plotted samples, event rows, and the pinned reading
       expect(
         within(screen.getByTestId("history-plot-layout")).getByText("now")
       ).toBeOnTheScreen();
-      expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen();
+      expect(
+        screen.getByRole("adjustable", { name: "CPU history" })
+      ).not.toBeBusy();
       expect(screen.getAllByText(eventLabel(record))).toHaveLength(2);
       expect(
         screen.getByRole("button", { name: "Clear pin" })
@@ -495,7 +505,6 @@ test("a minute refresh keeps plotted samples, event rows, and the pinned reading
       );
       // The watchdog replaced the silent subscription during that minute.
       // A pin still describes its original frame, but a new range must start clean.
-      expect(screen.getByText("Loading history…")).toBeOnTheScreen();
       expect(screen.queryByRole("button", { name: "Clear pin" })).toBeNull();
       expect(plot()).toBeDisabled();
       expect(plot()).toBeBusy();
@@ -970,7 +979,7 @@ test("backgrounding invalidates a pending chart preview, even on return", async 
   await change("background");
   await change("active");
   expect(screen.queryByText(/Showing 15m/)).toBeNull();
-  expect(screen.getByText("Loading history…")).toBeOnTheScreen();
+  expect(screen.getByRole("adjustable", { name: "CPU history" })).toBeBusy();
 });
 
 test("resizing the measured plot abandons an incompatible preview", async () => {
@@ -988,7 +997,7 @@ test("resizing the measured plot abandons an incompatible preview", async () => 
   expect(screen.getByText("Showing 15m · loading 7d")).toBeOnTheScreen();
   await layoutChart("history-plot-layout", 460);
   expect(screen.queryByText(/Showing 15m/)).toBeNull();
-  expect(screen.getByText("Loading history…")).toBeOnTheScreen();
+  expect(screen.getByRole("adjustable", { name: "CPU history" })).toBeBusy();
 });
 
 test("a cached return stays interactive through a failed refresh and a late abandoned reply", async () => {

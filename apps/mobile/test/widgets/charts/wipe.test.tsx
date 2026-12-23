@@ -1,0 +1,135 @@
+import { POPOVER_CPU_STREAM } from "@core/widget-models/fixtures/charts";
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+import { renderWithProviders } from "@test/render";
+import { act, fireEvent, screen } from "@testing-library/react-native";
+import { AccessibilityInfo } from "react-native";
+import * as Reanimated from "react-native-reanimated";
+import { motionDurations } from "@/theme.generated";
+import { StreamArea } from "@/widgets/stream-area";
+
+const fixture = { ...POPOVER_CPU_STREAM, height: 60 };
+const name = fixture.ariaLabel;
+const decorative = { includeHiddenElements: true };
+const caption = () => screen.queryByText("Loading history", decorative);
+const sweep = () => screen.queryByTestId("chart-sweep", decorative);
+const advance = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms));
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  jest
+    .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+    .mockResolvedValue(false);
+});
+afterEach(() => {
+  jest.useRealTimers();
+});
+
+function expectReadings() {
+  const chart = screen.getByRole("image", { name, busy: false });
+  const paths = chart.queryAll((element) => element.type === "RNSVGPath");
+  expect(paths).toHaveLength(2);
+  for (const path of paths) expect(path).toBeVisible();
+}
+
+it("waits one pass for the caption, then uncovers the readings and fades marks late", async () => {
+  const { rerender } = await renderWithProviders(
+    <StreamArea {...fixture} loading />
+  );
+  expect(screen.getByRole("image", { name })).toBeBusy();
+  expect(sweep()).toBeOnTheScreen();
+  await advance(1599);
+  expect(caption()).toBeNull();
+  await advance(1);
+  expect(caption()).toBeOnTheScreen();
+  expect(screen.queryByText("Loading history")).toBeNull();
+
+  // The still renderer lands on the target immediately. Check the timing at its boundary.
+  const timing = jest.spyOn(Reanimated, "withTiming");
+  const delay = jest.spyOn(Reanimated, "withDelay");
+  const cancel = jest.spyOn(Reanimated, "cancelAnimation");
+  await rerender(<StreamArea {...fixture} />);
+  expect(sweep()).toBeNull();
+  expect(caption()).toBeNull();
+  expect(cancel).toHaveBeenCalled();
+  expectReadings();
+  expect(timing).toHaveBeenCalledWith(
+    0,
+    expect.objectContaining({ duration: motionDurations.wipe })
+  );
+  expect(delay.mock.calls[0]?.[0]).toBe(motionDurations.wipe / 2);
+});
+
+it("shows the caption after the same wait but skips both motions with Reduce Motion", async () => {
+  jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(true);
+  const timing = jest.spyOn(Reanimated, "withTiming");
+  const { rerender } = await renderWithProviders(
+    <StreamArea {...fixture} loading />
+  );
+  await advance(1599);
+  expect(caption()).toBeNull();
+  expect(sweep()).toBeNull();
+  await advance(1);
+  expect(caption()).toBeOnTheScreen();
+  await rerender(<StreamArea {...fixture} />);
+  expectReadings();
+  expect(timing).not.toHaveBeenCalled();
+});
+
+it("omits the caption below 60 points", async () => {
+  await renderWithProviders(<StreamArea {...fixture} height={59} loading />);
+  await advance(2000);
+  expect(sweep()).toBeOnTheScreen();
+  expect(caption()).toBeNull();
+});
+
+it("leaves a plot mounted with data still", async () => {
+  const timing = jest.spyOn(Reanimated, "withTiming");
+  await renderWithProviders(<StreamArea {...fixture} />);
+  expectReadings();
+  expect(timing).not.toHaveBeenCalled();
+});
+
+it("only fades a reply that beats the first sweep", async () => {
+  const { rerender } = await renderWithProviders(
+    <StreamArea {...fixture} loading />
+  );
+  await advance(motionDurations.fast - 1);
+  const timing = jest.spyOn(Reanimated, "withTiming");
+  await rerender(<StreamArea {...fixture} />);
+  expectReadings();
+  expect(timing).toHaveBeenCalledTimes(1);
+  expect(timing).toHaveBeenCalledWith(
+    1,
+    expect.objectContaining({ duration: motionDurations.enter })
+  );
+});
+
+it("sweeps a pending lead without hatching and uncovers only the part that arrives", async () => {
+  const fromMs = fixture.tEndMs - 4000;
+  const plot = (ms: number) => (
+    <StreamArea
+      {...fixture}
+      series={[{ key: "cpu", step: 1, values: [null, null, 3, 5, 4] }]}
+      gaps={[
+        { fromMs, toMs: fromMs + ms, pending: true, label: "Loading history" },
+      ]}
+    />
+  );
+  const { rerender } = await renderWithProviders(plot(2000));
+  await fireEvent(screen.getByRole("image", { name }), "layout", {
+    nativeEvent: { layout: { width: 300, height: 60 } },
+  });
+  expect(screen.queryByRole("note")).toBeNull();
+  expect(sweep()?.parent).toHaveStyle({ width: "50%" });
+  await advance(1600);
+  expect(caption()).toBeOnTheScreen();
+  const timing = jest.spyOn(Reanimated, "withTiming");
+  await rerender(plot(1000));
+  expect(timing).toHaveBeenCalledWith(
+    0.25,
+    expect.objectContaining({ duration: motionDurations.wipe })
+  );
+  expect(sweep()?.parent).toHaveStyle({ width: "25%" });
+  await advance(1600);
+  expect(caption()).toBeNull();
+});

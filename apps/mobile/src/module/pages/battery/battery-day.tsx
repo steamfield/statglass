@@ -245,6 +245,7 @@ export const EmbeddedBatteryDay = memo(function EmbeddedBatteryDay({
           ) : (
             <HistoryNotice
               query={query}
+              showLoading={!loading}
               hostName={hostName}
               hasSamples={hasChargeSamples(grid)}
             />
