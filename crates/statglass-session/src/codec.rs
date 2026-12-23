@@ -1,9 +1,13 @@
 use crate::{RemoteError, Result};
 use statglass_proto::Message;
+use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// A tighter transport envelope than the compatibility codec's historical ceiling.
 pub const MAX_WIRE_BYTES: usize = 1024 * 1024;
+/// How long one frame may take to write before the peer counts as gone. The same as the
+/// client's heartbeat timeout, so a host never gives up on a slow link before its viewer.
+pub const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 pub async fn read<R: AsyncRead + Unpin>(reader: &mut R) -> Result<Message> {
     let len = reader.read_u32().await? as usize;
     if len == 0 || len > MAX_WIRE_BYTES {
@@ -19,11 +23,16 @@ pub async fn write<W: AsyncWrite + Unpin>(writer: &mut W, message: &Message) -> 
     write_frame(writer, &statglass_proto::encode_frame(message)?).await
 }
 /// Writes a frame already encoded with `statglass_proto::encode_frame`.
+///
+/// # Errors
+///
+/// [`RemoteError::Protocol`] for a frame over [`MAX_WIRE_BYTES`], and
+/// [`RemoteError::Transport`] when the peer takes longer than [`WRITE_TIMEOUT`] to read it.
 pub async fn write_frame<W: AsyncWrite + Unpin>(writer: &mut W, bytes: &[u8]) -> Result<()> {
     if bytes.len() > MAX_WIRE_BYTES + 4 {
         return Err(RemoteError::Protocol("outbound frame too large".into()));
     }
-    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+    tokio::time::timeout(WRITE_TIMEOUT, async {
         writer.write_all(bytes).await?;
         writer.flush().await
     })
@@ -71,5 +80,15 @@ mod tests {
             Err(RemoteError::Protocol(_))
         ));
         bytes.clear();
+    }
+    #[tokio::test(start_paused = true)]
+    async fn a_peer_that_stops_reading_gets_the_heartbeat_timeout_to_resume() {
+        let (mut host, _viewer) = tokio::io::duplex(8);
+        let start = tokio::time::Instant::now();
+        assert!(matches!(
+            write_frame(&mut host, &[0; 64]).await,
+            Err(RemoteError::Transport(_))
+        ));
+        assert_eq!(start.elapsed(), Duration::from_secs(30));
     }
 }
