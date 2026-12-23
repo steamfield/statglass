@@ -1,3 +1,4 @@
+import { refreshControl } from "@test/helpers/native-tree";
 /** Direct host moves, using the list's native callbacks and real settings writer. */
 
 import { createMockTransport } from "@core/mock-transport";
@@ -113,17 +114,15 @@ test("holding without movement stays on Hosts and a changed drop saves the whole
   expect(open.mock.calls).toEqual([]);
   const order = ["remote-build", ...ids];
   const from = order.indexOf("remote-offline");
-  const refresh = () =>
-    screen.container.queryAll((node) => node.type === "RCTRefreshControl")[0];
-  expect(refresh()).toBeDefined();
+  expect(refreshControl()).toBeDefined();
   await act(() => list.onDragStart?.({ index: from }));
-  expect(refresh()).toBeUndefined();
+  expect(refreshControl()).toBeUndefined();
   await act(() => {
     list.onDragEnd?.({ from, to: 0, cancelled: false });
     list.onReorder({ from, to: 0 });
   });
   await act(() => jest.advanceTimersByTimeAsync(500));
-  expect(refresh()).toBeDefined();
+  expect(refreshControl()).toBeDefined();
   expect(read()).toMatchObject({
     hostOrder: [
       "remote-offline",

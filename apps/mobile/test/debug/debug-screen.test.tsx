@@ -7,6 +7,7 @@ import type {
 } from "@core/generated/types";
 import { createMockTransport } from "@core/mock-transport";
 import { expect, jest, test } from "@jest/globals";
+import { statusMessage } from "@test/helpers/live-messages";
 import { installTestClock } from "@test/helpers/test-clock";
 import { renderWithProviders } from "@test/render";
 import { FakeNative, installNative, ok } from "@test/transport/fake-native";
@@ -270,17 +271,7 @@ test("a silent live stream hides the last CPU reading and looks for a new frame"
     await fireEvent.press(screen.getByRole("button", { name: "Connect" }));
     await screen.findByText("Live");
     await act(() => {
-      live(native, 1, {
-        kind: "status",
-        interval_ms: 1000,
-        frame_period_ms: 1000,
-        paused: false,
-        display_idle: false,
-        on_battery: false,
-        power_source: "adapter",
-        performance: "off",
-        primary_iface: null,
-      });
+      live(native, 1, statusMessage(1000));
       pushCpu(native, 1, 39);
     });
     expect(screen.getByText("39%")).toBeOnTheScreen();

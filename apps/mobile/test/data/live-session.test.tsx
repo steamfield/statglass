@@ -2,6 +2,7 @@ import { MOCK_HOST_ID } from "@core/mock/fixtures";
 import { phoneCommandFailures } from "@core/mock/phone-errors";
 import { createMockTransport } from "@core/mock-transport";
 import { beforeEach, expect, jest, test } from "@jest/globals";
+import { cpuFrame } from "@test/helpers/live-messages";
 import { installTestClock } from "@test/helpers/test-clock";
 import { renderWithProviders } from "@test/render";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
@@ -369,14 +370,7 @@ test("a fresh connection does not relabel the previous machine frame as live", a
   );
   const receive = subscribe.mock.calls.find(([id]) => id === host)?.[1];
   if (!receive) throw new Error("Expected the remote machine stream");
-  const frame = {
-    kind: "frame" as const,
-    layout_no: 77,
-    timeline: 2,
-    ts_ms: Date.now(),
-    values: [42],
-    held: [42],
-  };
+  const frame = cpuFrame(77, 2, Date.now(), 42);
   await act(() => {
     receive({
       kind: "layout",
@@ -429,14 +423,7 @@ test.each(["background", "blur", "duplicate", "backfill", "older"])(
     const send = (ts_ms: number) =>
       act(() => {
         layout();
-        transport.push({
-          kind: "frame",
-          layout_no: 77,
-          timeline: 0,
-          ts_ms,
-          values: [42],
-          held: [42],
-        });
+        transport.push(cpuFrame(77, 0, ts_ms, 42));
       });
     if (scenario === "backfill") {
       await act(() => {

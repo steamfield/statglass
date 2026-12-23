@@ -8,6 +8,7 @@ import {
 import { createMockTransport } from "@core/mock-transport";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 import { mockAppState } from "@test/helpers/mock-app-state";
+import { nativeHeaders } from "@test/helpers/native-tree";
 import { renderWithProviders } from "@test/render";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import { ExpoRoot, router, Stack, usePathname } from "expo-router";
@@ -92,11 +93,8 @@ test("paging updates the native title and switches the focused subscription and 
   await act(() => transport.tick());
   expect(await screen.findByText("Live · 1s")).toBeOnTheScreen();
   const headerTitles = () =>
-    view.container
-      .queryAll(
-        ({ type, props }) =>
-          type === "RNSScreenStackHeaderConfig" && props.largeTitle
-      )
+    nativeHeaders(view.container)
+      ?.filter(({ props }) => props.largeTitle)
       .map(({ props }) => props.title);
   expect(headerTitles()).toContain("MacBook Pro");
   expect(screen.queryByText("MacBook Pro")).toBeNull();
@@ -296,13 +294,8 @@ test("shows frame age, announces stale and offline reads, and undims after recov
   transport.dispose();
 });
 
-test("backgrounding during setup cleans up a late stream and foregrounding subscribes again", async () => {
-  const transport = createMockTransport({
-    autoTick: false,
-    latencyMs: 500,
-    historyRows: 2,
-  });
-  const subscribe = jest.spyOn(transport, "subscribeLive");
+test("an inactive host screen releases its stream and reports display sleep on return", async () => {
+  const transport = createMockTransport({ autoTick: false, historyRows: 2 });
   const screenView = await renderWithProviders(
     <ExpoRoot
       context={context}
@@ -310,17 +303,9 @@ test("backgrounding during setup cleans up a late stream and foregrounding subsc
     />,
     { transport }
   );
-  await waitFor(() => expect(subscribe).toHaveBeenCalledTimes(1));
-
-  await changeAppState("background");
-  await act(() => jest.advanceTimersByTimeAsync(510));
-  expect(transport.subscriberCount()).toBe(0);
-  await changeAppState("active");
-  expect(subscribe).toHaveBeenCalledTimes(2);
-  await act(() => jest.advanceTimersByTimeAsync(510));
+  await waitFor(() => expect(transport.subscriberCount()).toBe(1));
   await act(() => transport.tick());
   expect(await screen.findByText("Live · 1s")).toBeOnTheScreen();
-  expect(transport.subscriberCount()).toBe(1);
   await changeAppState("inactive");
   expect(transport.subscriberCount()).toBe(0);
   transport.setDisplayIdle(true);

@@ -9,6 +9,7 @@ import { MINUTE_MS } from "@core/time-grid";
 import type { MirrorBarsData } from "@core/widget-models/mirror-bars";
 import type { StreamAreaData } from "@core/widget-models/stream-area";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
+import { statusMessage } from "@test/helpers/live-messages";
 import { mockAppState } from "@test/helpers/mock-app-state";
 import { renderWithProviders } from "@test/render";
 import {
@@ -185,17 +186,7 @@ async function renderCards(
   });
   await waitFor(() => expect(transport.subscriberCount()).toBe(1));
   await act(() => {
-    transport.push({
-      kind: "status",
-      interval_ms: statusInterval,
-      frame_period_ms: statusInterval,
-      paused,
-      display_idle: false,
-      on_battery: false,
-      performance: "off",
-      power_source: "adapter",
-      primary_iface: null,
-    });
+    transport.push(statusMessage(statusInterval, { paused }));
     transport.push({
       kind: "layout",
       layout_no: layout,
@@ -487,6 +478,8 @@ test("a failed history refresh keeps the older CPU slots from the last good repl
   const data = await renderCards(transport, longWindow, { onlyCpu: true });
   await waitFor(() => expect(data.cpu?.series[0]?.values[0]).toBe(90));
 
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+
   history.mockImplementation(async () => ({
     status: "error",
     error: { kind: "internal", message: "History read failed." },
@@ -508,6 +501,8 @@ test("a failed history refresh keeps the older CPU slots from the last good repl
   expect(history.mock.calls.length).toBeGreaterThan(1);
   expect(data.cpu?.series[0]?.values[0]).toBe(90);
   expect(data.cpu?.series[0]?.values.at(-1)).toBe(20);
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  expect(screen.queryByText(/history/i)).toBeNull();
 });
 
 test("Network requests both directions once and draws old and new mirrored bars with gaps", async () => {

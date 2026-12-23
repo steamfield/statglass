@@ -8,6 +8,7 @@ import { createMockTransport } from "@core/mock-transport";
 import { MINUTE_MS } from "@core/time-grid";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 import { observeChartRenders } from "@test/helpers/chart-renders";
+import { statusMessage } from "@test/helpers/live-messages";
 import {
   layoutChart,
   openModule,
@@ -286,17 +287,13 @@ test.each([
       return frame.held[index] ?? null;
     });
     await act(() => {
-      transport.push({
-        kind: "status",
-        interval_ms: 1000,
-        frame_period_ms: 1000,
-        paused: false,
-        display_idle: false,
-        on_battery: source === "battery",
-        performance: "off",
-        power_source: source,
-        primary_iface: "en0",
-      });
+      transport.push(
+        statusMessage(1000, {
+          on_battery: source === "battery",
+          power_source: source,
+          primary_iface: "en0",
+        })
+      );
       transport.push({
         ...frame,
         ts_ms: frame.ts_ms + 1000,

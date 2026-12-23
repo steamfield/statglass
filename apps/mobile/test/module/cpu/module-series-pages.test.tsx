@@ -3,16 +3,16 @@ import "react-native-gesture-handler/jestSetup";
 import { MOCK_HOST_ID } from "@core/mock/fixtures";
 import { createMockTransport, type MockTransport } from "@core/mock-transport";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
+import { startRing as startLiveRing } from "@test/helpers/live-ring";
 import {
   layoutChart,
   MODULE_TEST_NOW,
   openModule,
   selectMoreRange,
   setModuleClock,
-  waitForLiveSubscriber,
   watchHistory,
 } from "@test/helpers/module-screen";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
+import { fireEvent, screen, waitFor } from "@testing-library/react-native";
 
 beforeEach(setModuleClock);
 afterEach(() => {
@@ -72,23 +72,11 @@ function mainChart(page: Page) {
 
 /** Give the host a 1 s ring of `RING_ROWS` rows for the page's series, ending on the fake clock. */
 async function fillRing(transport: MockTransport, keys: readonly string[]) {
-  await waitForLiveSubscriber(transport);
-  await act(() => {
-    transport.push({
-      kind: "layout",
-      layout_no: LAYOUT,
-      series: keys.map((metric) => ({ metric, labels: [] })),
-      kinds: keys.map(() => "gauge"),
-    });
-    transport.push({
-      kind: "backfill",
-      layout_no: LAYOUT,
-      timeline: 0,
-      interval_ms: SECOND,
-      start_ms: MODULE_TEST_NOW - (RING_ROWS - 1) * SECOND,
-      holds_ms: keys.map(() => SECOND),
-      rows: Array.from({ length: RING_ROWS }, () => keys.map(() => 50)),
-    });
+  await startLiveRing(transport, {
+    layout: LAYOUT,
+    series: keys.map((metric) => ({ metric, labels: [] })),
+    rows: Array.from({ length: RING_ROWS }, () => keys.map(() => 50)),
+    endMs: MODULE_TEST_NOW,
   });
 }
 

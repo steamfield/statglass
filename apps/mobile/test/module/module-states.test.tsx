@@ -1,11 +1,9 @@
-/** Module states: live-versus-history note, embedded battery range, thermal time axis, and truncated events. */
 import "react-native-gesture-handler/jestSetup";
 
-import type {
-  Event,
-  HostHistoryPage,
-  HostHistoryRequest,
-} from "@core/generated/types";
+import { emptyPage } from "@test/helpers/history-replies";
+/** Module states: live-versus-history note, embedded battery range, thermal time axis, and truncated events. */
+
+import type { Event } from "@core/generated/types";
 import { createMockTransport, type MockTransport } from "@core/mock-transport";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "@core/time-grid";
 import {
@@ -118,23 +116,6 @@ function sampleEvent(index: number): Event {
       secs: 30,
     },
     processes: [`Worker ${index}`],
-  };
-}
-
-function emptyPage(
-  request: HostHistoryRequest,
-  overrides: Partial<HostHistoryPage> = {}
-): HostHistoryPage {
-  return {
-    tier: "m1",
-    bucket_ms: MINUTE_MS,
-    complete_to_ms: request.to_ms ?? request.from_ms,
-    series: [],
-    gaps: [],
-    events: [],
-    stats: [],
-    clamped: [],
-    ...overrides,
   };
 }
 
