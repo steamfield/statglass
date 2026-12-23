@@ -1,30 +1,50 @@
-# StatGlass 0.17.0
+# StatGlass 0.18.0
 
 StatGlass is a free, open-source system monitor for Apple Silicon Macs running macOS
 26 or later.
 
-## Find the server using a port
+This release makes remote hosts dependable over slow, long-distance connections, stops
+the Linux agent's memory from growing, and gives charts one smooth path from loading to
+data. The dashboard also stays still while it loads and connects.
 
-On This Mac, open Processes and type a number such as 3000. Choose **Show port 3000**
-to see the exact TCP listener. Expand it to check the process, working directory and
-Git branch when available. Use **Show in All processes** to follow that process into
-the live table. If Containers is enabled, a matching Docker publication links to its
-container.
+## Hosts that are far away
 
-For verified loopback listeners you can copy the address or open it as HTTP or HTTPS.
-StatGlass checks the owner again before acting. It never probes a service to guess
-which protocol it uses.
+- A slow connection no longer makes a host drop out and reconnect every minute. Slow
+  viewers skip stale process rows instead of being disconnected.
+- A host's last hour of history arrives first, and older history follows. On a link with
+  a 250 ms round trip, an hour of CPU history now fills in about 8 seconds at 1 MB/s and
+  about 55 seconds at 60 KB/s, down from about 110.
+- StatGlass connects over any address that works. A sign-in or host key problem on one
+  no longer blocks the other.
+- When a host drops, its last readings stay on screen with their age while StatGlass
+  reconnects.
 
-## Find build output across checkouts
+## The Linux agent
 
-After scanning a local volume, choose **Developer files** in Disk space. Compare build
-output and dependencies across projects and worktrees, expand a location to see its
-folders, and reveal them in Finder. The report recognizes Cargo targets, Next.js builds
-and node_modules beside the relevant manifests.
+- The agent's memory stays level however many viewers read its history. It used to grow
+  until the system throttled it, which left "Sampling stalled" gaps.
+- Installing or updating a user agent keeps it running after you log out, where the host
+  allows that without sudo. Otherwise the installer gives you the command to run.
 
-## Keep your place in Disk space
+**Update the agent on each Linux host to get these fixes.** Hosts with automatic updates
+on pick them up within a day.
 
-**Scan again** returns to the folder you were inspecting or its nearest visible parent.
-Where both measurements are complete, you can see how much changed. From Largest files,
-jump to a file’s containing folder and back to your place in the list. Copy feedback
-stays with the row you used.
+## Charts
+
+- Charts draw their frame at once and fill in from now toward the past.
+- History that is still being copied shows as loading. Hatching now only means that the
+  data is missing, and says why.
+
+## Dashboard
+
+- Overview returns to where you had scrolled, separately for each host, when you come
+  back from a module page or switch hosts.
+- Overview and the CPU, GPU, Memory, Power, Disk and Network pages reserve room for
+  their figures and lists while connecting, so cards no longer shift when the first
+  readings arrive.
+- Pages finish opening sooner: the cards settle in 280 ms instead of 400.
+
+## Security
+
+- Updated `serde_json`, which reads JSON throughout the app, to a version that fixes
+  published security advisories (RUSTSEC-2026-0649, 0650 and 0659).

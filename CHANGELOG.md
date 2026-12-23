@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.18.0](https://github.com/steamfield/statglass/compare/v0.17.0...v0.18.0) - 2026-12-23
+
+### Added
+
+- Hosts report history a mirror has not copied yet (`unsynced` spans), the share copied
+  so far (`sync_percent`), and the age of the last reading while reconnecting.
+- Installing or updating a user agent turns on systemd linger where the host allows it.
+- An RSS gate on the shipped Linux agent (`agent.rss` in `perf-budget.json`).
+
+### Changed
+
+- Charts go from loading to data in one motion, from now toward the past (D-167).
+- A viewer gets a host's newest hour first, in pages sized by throughput, and coarser
+  complete tiers stand in while finer ones arrive.
+- Process rows slow down on a link that queues. SSH sessions are compressed and have
+  longer to connect.
+- Module pages and Overview reserve their layout while connecting, Overview keeps a
+  scroll position per host, and page entrances settle in 280 ms.
+- Browser tests run against a production build with no retries, and `make test-layout`
+  gives every test file one runner.
+
+### Fixed
+
+- The Linux agent's memory no longer grows without limit: sync pages stop reading at
+  their byte budget and the agent uses mimalloc for Rust and C (D-166).
+- History reads no longer delay pongs and live frames, and a slow viewer keeps its
+  session.
+- A sync page reads its tables in one snapshot, so a commit between them cannot move the
+  cursor past rows.
+- One route's host key or sign-in failure no longer ends the race for the other route.
+- A prune's checkpoint no longer fails on writes queued during it.
+- `serde_json` 1.0.157 clears RUSTSEC-2026-0649, -0650 and -0659. The iPhone app also
+  takes `p521` 0.14.1 and `ecdsa` 0.17.1 (RUSTSEC-2026-0662, -0675).
+
 ## [0.17.0](https://github.com/steamfield/statglass/compare/v0.16.2...v0.17.0) - 2026-12-12
 
 ### Added
