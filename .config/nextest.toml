@@ -9,14 +9,3 @@ slow-timeout = { period = "60s", terminate-after = 3 }
 
 [profile.ci]
 fail-fast = false
-
-# Measure elapsed time or this process's own CPU, so they run with nothing beside them.
-# Remove a test from this list once it no longer reads the wall clock.
-[[profile.default.overrides]]
-filter = '''
-binary(history_tick)
-| test(measures_own_busy_loop)
-| test(comparison_ranks_before_truncating_to_500_stored_identities)
-| test(a_write_that_runs_out_of_time_is_busy_without_waiting_to_read)
-'''
-threads-required = "num-test-threads"

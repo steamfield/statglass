@@ -322,18 +322,20 @@ mod tests {
         let mut c = SelfCpu::new();
         assert!(matches!(c.probe(), Probe::Supported(_)));
         let mut buf = SampleBuf::new();
-        c.sample(&tick(), &mut buf).unwrap();
+        let first = tick();
+        c.sample(&first, &mut buf).unwrap();
         assert!(buf.values().is_empty(), "first sample has no rate");
-        let until = std::time::Instant::now() + std::time::Duration::from_millis(300);
-        let mut x = 0u64;
-        while std::time::Instant::now() < until {
-            x = std::hint::black_box(x.wrapping_add(1));
-        }
-        c.sample(&tick(), &mut buf).unwrap();
+        let consumed = crate::tests::spin_thread_cpu_for(120_000_000);
+        let last = tick();
+        c.sample(&last, &mut buf).unwrap();
         let pct = buf.get(&c.key).unwrap();
-        // One thread spinning for the whole interval: close to 100% of a core, but the
-        // test harness runs other tests in parallel, so only bound it loosely.
-        assert!(pct > 30.0, "{pct}");
+        let reported_ns =
+            f64::from(pct) / 100.0 * (last.continuous_ns - first.continuous_ns) as f64;
+        // The process and thread clocks account for the running thread independently.
+        assert!(
+            reported_ns >= consumed.saturating_sub(5_000_000) as f64,
+            "reported {reported_ns} ns for a thread that used {consumed} ns"
+        );
         assert!(c.members() >= 1);
     }
 

@@ -157,23 +157,8 @@ impl Client {
             .set_read_timeout(Some(timeout))
             .and_then(|()| stream.set_write_timeout(Some(timeout)))
             .map_err(ClientError::Connect)?;
-        // An app at its connection cap answers `Busy` and closes without reading, so a
-        // request that could not be written may still have an answer waiting. A write
-        // that ran out of time has no such answer: the app is not reading.
-        let written = frame::write_frame(&mut stream, request, MAX_REQUEST_BYTES);
-        if let Err(e) = &written
-            && e.is_timeout()
-        {
-            return Err(ClientError::Timeout);
-        }
-        let response: QueryResponse = match frame::read_frame(&mut stream, MAX_RESPONSE_BYTES) {
-            Ok(response) => response,
-            Err(e) if e.is_timeout() => return Err(ClientError::Timeout),
-            Err(e) if is_closed(&e) || written.as_ref().err().is_some_and(is_closed) => {
-                return Err(self.closed_unanswered(socket));
-            }
-            Err(e) => return Err(written.err().unwrap_or(e).into()),
-        };
+        let response = exchange(&mut stream, request)
+            .map_err(|error| error.into_client(|| self.closed_unanswered(socket)))?;
         if let Body::Error(e) = &response.body
             && e.tag == ErrorTag::Unsupported
         {
@@ -219,6 +204,44 @@ impl Client {
         } else {
             ClientError::AppPredatesCli(socket)
         }
+    }
+}
+
+#[derive(Debug)]
+enum ExchangeError {
+    WriteTimeout,
+    ReadTimeout,
+    Closed,
+    Frame(FrameError),
+}
+
+impl ExchangeError {
+    fn into_client(self, when_closed: impl FnOnce() -> ClientError) -> ClientError {
+        match self {
+            Self::WriteTimeout | Self::ReadTimeout => ClientError::Timeout,
+            Self::Closed => when_closed(),
+            Self::Frame(e) => e.into(),
+        }
+    }
+}
+
+fn exchange(
+    stream: &mut UnixStream,
+    request: &QueryRequest,
+) -> Result<QueryResponse, ExchangeError> {
+    // An app at its connection cap can answer Busy and close without reading.
+    // A write timeout means the app is still holding the connection without reading.
+    let written = frame::write_frame(stream, request, MAX_REQUEST_BYTES);
+    if written.as_ref().is_err_and(|e| e.is_timeout()) {
+        return Err(ExchangeError::WriteTimeout);
+    }
+    match frame::read_frame(stream, MAX_RESPONSE_BYTES) {
+        Ok(response) => Ok(response),
+        Err(e) if e.is_timeout() => Err(ExchangeError::ReadTimeout),
+        Err(e) if is_closed(&e) || written.as_ref().err().is_some_and(is_closed) => {
+            Err(ExchangeError::Closed)
+        }
+        Err(e) => Err(ExchangeError::Frame(written.err().unwrap_or(e))),
     }
 }
 

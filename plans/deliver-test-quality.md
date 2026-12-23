@@ -146,7 +146,7 @@ Depends on: phase 1
 | a | M | tests/e2e/ | audit E, playwright.config.ts | | opus | merged | deliver/test-quality-2a | both engines pass three times |
 | b | M | src/app/, tests/poll-clock.ts, tests/live-frames.ts, tests/fixtures/processes.ts, tests/test-utils.tsx | audit D | | opus | merged | deliver/test-quality-2b | findings D1 to D15 and D17 to D23 and D26 to D28 closed |
 | c | M | apps/mobile/test/, apps/mobile/src/hosts/host-loading.test.tsx, apps/mobile/jest.config.cjs | audit M | | opus | merged | deliver/test-quality-2c | findings M1, M3, M4, M7 to M17 closed |
-| d | M | crates/, src-tauri/src/handover/tests.rs, src-tauri/src/remote/agent_bundle.rs, src-tauri/src/bench.rs, .config/nextest.toml | audit R | | opus | running | deliver/test-quality-2d | findings R1 to R4, R6 to R11, R13, R27 to R29 closed |
+| d | M | crates/, src-tauri/src/handover/tests.rs, src-tauri/src/remote/agent_bundle.rs, src-tauri/src/bench.rs, .config/nextest.toml | audit R | | opus | merged | deliver/test-quality-2d | findings R1 to R4, R6 to R11, R13, R27 to R29 closed |
 
 #### Lane a brief
 
@@ -293,6 +293,7 @@ names a make target or says it is run by hand. `tests/README.md` is the map. Fix
 - Lane 2/b landed: `src/app` went from 88 s to 81 s on prod, with 26 tests over 1 s before and none after. Accepted: the four star-prompt guards as four cases, the sleep band shown before the window narrows, a fixed date for heatmap keys. On merge, `usePollClock` became `installPollClock` (it is not a hook, and Biome treats the `use` prefix as one), and the chip and dot tests got one check each that their states look different, since the class assertions that told them apart are gone.
 - Lane 2/c landed: the phone suite went from 50 s to 25 s on prod, and the "failed to exit gracefully" warning is gone (three `card-stack` tests left real timers running). Accepted: chart readings compared with written-out values instead of the product's own formatters, and the guards for the retired Settings stack, dev route and PairAction names removed. `useTestClock` became `installTestClock`, to match `installPollClock`.
 - Lane 2/a landed: 578 browser tests, down from 634, and 1,734 of 1,734 passed over three repeats on prod with no retries. Accepted: review pictures and their light-theme copies only with `E2E_SCREENS=1`, Docker populations 0, 11 and 200, and the host card held at 300 px so its name is cut off in any font. The Disk space tooltip that stayed up once in WebKit did not come back in 20 runs, so there is no confirmed product bug.
+- Lane 2/d landed: 6 macOS and 35 Linux tests passed ten nextest and three `cargo test` runs in a row, and nextest's exclusive list is empty. Accepted: elapsed-time limits dropped from `history_tick`, the cgroup and cap passes and the notifier, each keeping what it checks. Changed on merge: the lane switched the Docker snapshot limit off whenever the unrelated `write-stats` feature was on; it is now 2 s in release and 60 s in debug builds, passed into `begin` so a test can expire one.
 
 ## Follow-ups
 
@@ -300,3 +301,5 @@ names a make target or says it is run by hand. `tests/README.md` is the map. Fix
 - D17: nothing times `mergeCoverage` over 40,000 records any more. The 500 ms wall-clock limit was load-dependent; a perf-gate case would be the place for it.
 - D28: the sticky Time column and the meter widths have no check since the class assertions went. A browser assertion in `tests/e2e/docker-containers.spec.ts` would cover them.
 - Hosts page: the grid holds each card at 400 px or more, so at a 360 px window the cards are clipped (found by lane 2/a, not fixed: product code).
+- Ten-host handover offers are 1,282 bytes; `rfc-ios-app.md` says about 1 KB and an ignored test expected under 1,200. Nothing enforces a size. `handover_bundle_fits_ten_hosts_in_a_qr` still shows the code fits.
+- Wall-clock limits left: the agent's first-pass test, the desktop query settle guard and the opt-in usage-volume checks.

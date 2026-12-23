@@ -11,13 +11,16 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 static READERS: AtomicUsize = AtomicUsize::new(0);
 const MAX_READERS: usize = 4;
-const MAX_LIFETIME: Duration = Duration::from_secs(2);
+/// How long one snapshot may keep reading. A debug build under a loaded test run reads
+/// far slower than the shipped one, so it gets longer.
+pub(crate) const LIFETIME: Duration =
+    Duration::from_secs(if cfg!(debug_assertions) { 60 } else { 2 });
 
 pub struct DockerReadSnapshot<'a> {
     conn: &'a Connection,
     engine: Option<i64>,
     host: HostId,
-    started: Instant,
+    deadline: Instant,
     retained_range: OnceCell<Option<(i64, i64)>>,
     pub generation: i64,
     pub durable_revision: i64,
@@ -32,6 +35,7 @@ pub(crate) fn begin<'a>(
     conn: &'a Connection,
     host: HostId,
     daemon: &str,
+    lifetime: Duration,
 ) -> Result<DockerReadSnapshot<'a>> {
     if !conn.is_autocommit() {
         return Err(invalid("reader already has a snapshot"));
@@ -53,7 +57,7 @@ pub(crate) fn begin<'a>(
             engine,
             generation,
             durable_revision,
-            started: Instant::now(),
+            deadline: Instant::now() + lifetime,
             retained_range: OnceCell::new(),
         })
     })();
@@ -68,7 +72,7 @@ impl DockerReadSnapshot<'_> {
         if bytes > MAX_QUERY_BYTES {
             return Err(invalid("history exceeds response byte bound"));
         }
-        if self.started.elapsed() > MAX_LIFETIME {
+        if Instant::now() >= self.deadline {
             return Err(invalid("history snapshot expired"));
         }
         Ok(())
@@ -313,6 +317,25 @@ fn bounds(start: i64, end: i64, alignment_slop: i64) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_snapshot_cannot_be_read_after_its_lifetime() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history.sqlite");
+        let _store = crate::Store::open(crate::StoreConfig::new(&path)).unwrap();
+        let (conn, _) = crate::db::open_reader(&path).unwrap();
+        let host = HostId(uuid::Uuid::nil());
+
+        let readable = begin(&conn, host, "daemon", LIFETIME).unwrap();
+        assert_eq!(readable.retained_range().unwrap(), None);
+        drop(readable);
+
+        let expired = begin(&conn, host, "daemon", Duration::ZERO).unwrap();
+        assert!(matches!(
+            expired.retained_range(),
+            Err(StoreError::Docker(reason)) if reason == "history snapshot expired"
+        ));
+    }
 
     #[test]
     fn a_long_range_names_the_30_day_limit_not_the_alignment_slop() {

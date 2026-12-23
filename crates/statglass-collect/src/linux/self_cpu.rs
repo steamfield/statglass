@@ -152,12 +152,9 @@ mod tests {
         let mut c = SelfCpu::new();
         assert!(matches!(c.probe(), Probe::Supported(_)));
         let mut buf = SampleBuf::new();
-        let start = std::time::Instant::now();
         c.sample(&tick(0), &mut buf).unwrap();
-        let mut x = 0u64;
-        while start.elapsed() < std::time::Duration::from_millis(300) {
-            x = std::hint::black_box(x.wrapping_add(1));
-        }
+        let start = std::time::Instant::now();
+        let consumed = crate::tests::spin_thread_cpu_for(120_000_000);
         let ns = start.elapsed().as_nanos() as u64;
         let t = Tick {
             continuous_ns: ns,
@@ -165,8 +162,12 @@ mod tests {
         };
         c.sample(&t, &mut buf).unwrap();
         let pct = buf.get(&c.key).unwrap();
-        // One spinning thread: close to 100%, loosely bounded because tests run in
-        // parallel and USER_HZ granularity is 10 ms.
-        assert!(pct > 30.0, "{pct}");
+        let reported_ns = f64::from(pct) / 100.0 * ns as f64;
+        // /proc reports whole user and system ticks. Other test threads can add CPU.
+        let rounding_ns = 2_000_000_000 / c.clk_tck;
+        assert!(
+            reported_ns >= consumed.saturating_sub(rounding_ns) as f64,
+            "reported {reported_ns} ns for a thread that used {consumed} ns"
+        );
     }
 }

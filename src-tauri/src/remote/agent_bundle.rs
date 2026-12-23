@@ -190,9 +190,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let dirs = [dir.path().to_path_buf()];
 
+        let path = dir.path().join(format!("statglass-agent-{TRIPLE}"));
+        std::fs::write(&path, b"agent").unwrap();
         let err = load(&dirs, TRIPLE, &[]).unwrap_err();
-        assert!(matches!(err, AgentBundleError::NotBuilt { .. }));
+        assert!(matches!(&err, AgentBundleError::NotBuilt { triple } if triple == TRIPLE));
         assert!(err.to_string().contains("make agent-linux"), "{err}");
+        std::fs::remove_file(path).unwrap();
 
         // A digest compiled in, but no directory has the file: not built, not unreadable.
         let digest = sha256_hex(b"x");
@@ -204,6 +207,10 @@ mod tests {
 
     #[test]
     fn compiled_table_matches_the_binaries_on_disk() {
+        if digests::AGENT_SHA256.is_empty() {
+            eprintln!("No bundled Linux agents to verify. Run `make agent-linux` to provide them.");
+            return;
+        }
         // Whatever `make agent-linux` left beside the manifest is what build.rs hashed.
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries/agent");
         for (triple, _) in digests::AGENT_SHA256 {

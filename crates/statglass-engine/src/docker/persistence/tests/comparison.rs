@@ -105,6 +105,7 @@ fn comparison_ranks_before_truncating_to_500_stored_identities() {
         assert_eq!(r.status().status, "recording");
     }
     let r = DockerRecorder::new(host().id);
+    r.state.lock_ok().read_budget = Duration::MAX;
     r.attach(store.writer(), store.path().to_path_buf());
     let page = r
         .comparison(&api::DockerComparisonRequest {

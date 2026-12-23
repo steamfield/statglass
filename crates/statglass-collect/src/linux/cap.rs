@@ -222,7 +222,6 @@ mod tests {
         cap.seed(&present(0));
         let mut sets = BTreeSet::from([cap.members().to_vec()]);
         let mut layouts = 1;
-        let started = std::time::Instant::now();
         for t in (0..3600).step_by(5) {
             let p = present(t);
             if cap.observe(t * 1000, &p) {
@@ -231,17 +230,8 @@ mod tests {
             }
             assert!(cap.members().len() <= OWN_MAX);
         }
-        let per_pass = started.elapsed() / 720;
-        println!(
-            "layouts {layouts}, distinct sets {}, {per_pass:?}/pass",
-            sets.len()
-        );
         assert!(layouts <= 60, "{layouts}");
         assert!(sets.len() <= 60);
         assert!(layouts > 10, "the scenario must churn: {layouts}");
-        assert!(
-            per_pass < std::time::Duration::from_millis(5),
-            "{per_pass:?}"
-        );
     }
 }
