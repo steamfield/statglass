@@ -73,10 +73,9 @@ export function StreamArea(
   } = model;
   const { tick } = useMotion();
   const pending = pendingLead(loading, gaps);
-  const edgeMs =
-    !loading && data.gaps?.some((band) => band.pending)
-      ? tEndMs - (1 - pending) * (slots - 1) * intervalMs
-      : undefined;
+  const edgeMs = loading
+    ? undefined
+    : tEndMs - (1 - pending) * (slots - 1) * intervalMs;
   const wipe = useWipe(pending, edgeMs, intervalMs);
   const scroll = useTickScroll(
     tEndMs,

@@ -500,3 +500,23 @@ fn a_mirror_without_rows_is_unsynced_up_to_its_head_while_a_round_copies_them() 
     assert_eq!(unsynced(Tier::S10), [(0, TS - HOUR)]);
     assert_eq!(unsynced(Tier::M1), [(0, TS)]);
 }
+
+/// The newest hour arrives oldest page first, between the durable rows and the last
+/// minutes the host sent on connecting. Its last hole is shorter than ordinary lag.
+#[test]
+fn the_last_hole_in_the_newest_hour_is_unsynced_until_its_page_lands() {
+    let host = hours_behind();
+    host.head(rows(TS - HOUR, TS - 12 * MIN, 20.), true, false)
+        .unwrap();
+    host.head(rows(TS - 5 * MIN, TS, 20.), false, false)
+        .unwrap();
+    let older = (DURABLE_TO + S10, TS - HOUR);
+    let hole = (TS - 12 * MIN, TS - 5 * MIN);
+    let spans = |copying| host.mirror.unsynced(Tier::S10, TS, copying).unwrap();
+    assert_eq!(spans(true), [older, hole]);
+    assert_eq!(spans(false), [older], "nothing is on its way");
+
+    host.head(rows(TS - 12 * MIN, TS - 5 * MIN, 20.), false, false)
+        .unwrap();
+    assert_eq!(spans(true), [older]);
+}

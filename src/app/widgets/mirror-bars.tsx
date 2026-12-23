@@ -14,6 +14,8 @@ import { useTickScroll } from "./lib/use-tick-scroll";
 export type MirrorBarsProps = MirrorBarsData & {
   /** Share of the plot, from its left edge, whose history is still on its way. */
   pendingFrac?: number;
+  /** Any part of the plot is still on its way, not only the leading one. */
+  busy?: boolean;
 };
 
 /**
@@ -31,6 +33,7 @@ export function MirrorBars(data: MirrorBarsProps) {
     downHeight = 30,
     loading,
     pendingFrac = 0,
+    busy = false,
   } = data;
   const pending = loading ? 1 : pendingFrac;
   const axis = `${upHeight + 1}px`;
@@ -39,6 +42,7 @@ export function MirrorBars(data: MirrorBarsProps) {
     endMs: tEndMs ?? 0,
     spanMs: n * intervalMs,
     stepMs: intervalMs,
+    loading,
   });
   const shift = cssPercent(1 / n);
   const upRef = useTickScroll<HTMLDivElement>(tEndMs, intervalMs, shift);
@@ -50,7 +54,7 @@ export function MirrorBars(data: MirrorBarsProps) {
     <div
       ref={plotRef}
       role="img"
-      aria-busy={pending > 0 || undefined}
+      aria-busy={pending > 0 || busy || undefined}
       aria-label={ariaLabel}
       className="relative overflow-hidden"
       style={accentVars(accent)}

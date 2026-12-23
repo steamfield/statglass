@@ -49,6 +49,7 @@ export function useWipe(
   const light = useSharedValue(0);
   const [wiping, setWiping] = useState(false);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a tick that moves only the edge must not cut a running wipe short; the effect below keeps the edge.
   useLayoutEffect(() => {
     const previous = last.current;
     const now = performance.now();
@@ -95,7 +96,6 @@ export function useWipe(
     return () => clearTimeout(timer);
   }, [
     pending,
-    edgeMs,
     intervalMs,
     target,
     wipe,
@@ -107,6 +107,10 @@ export function useWipe(
     marks,
     light,
   ]);
+
+  useLayoutEffect(() => {
+    if (last.current) last.current.edgeMs = edgeMs;
+  }, [edgeMs]);
 
   const clip = useAnimatedStyle(() => ({
     opacity: opacity.get(),

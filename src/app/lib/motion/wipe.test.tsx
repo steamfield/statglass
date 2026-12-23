@@ -4,8 +4,16 @@ import { useWipe } from "./wipe";
 
 const SPAN_MS = 100_000;
 
-function Plot({ pending, endMs }: { pending: number; endMs: number }) {
-  const axis = { endMs, spanMs: SPAN_MS, stepMs: 1000 };
+function Plot({
+  pending,
+  endMs,
+  loading = false,
+}: {
+  pending: number;
+  endMs: number;
+  loading?: boolean;
+}) {
+  const axis = { endMs, spanMs: SPAN_MS, stepMs: 1000, loading };
   return (
     <div ref={useWipe<HTMLDivElement>(pending, axis)}>
       <div data-wipe>
@@ -109,6 +117,21 @@ it("stays still while the loading part scrolls out, then uncovers what arrives",
   expect(moves()).toEqual([]);
   show(0.2, SPAN_MS + 10_000);
   expect(moves()[0]).toEqual(["wipe", "wipe", 0, at(40), at(20)]);
+});
+
+it("stays still while live rows scroll into a plot that is all on its way", () => {
+  const { moves, show } = setup(1);
+  for (let tick = 1; tick <= 3; tick++)
+    show(1 - tick / 100, SPAN_MS + tick * 1000);
+  expect(moves()).toEqual([]);
+});
+
+it("uncovers the first answer wherever its axis ends", () => {
+  const animate = mockElementAnimate();
+  const view = render(<Plot pending={1} endMs={0} loading />);
+  vi.advanceTimersByTime(400);
+  view.rerender(<Plot pending={0} endMs={9e12} />);
+  expect(animate).toHaveBeenCalled();
 });
 
 it("just shows the data when motion is off, and does not catch up later", () => {

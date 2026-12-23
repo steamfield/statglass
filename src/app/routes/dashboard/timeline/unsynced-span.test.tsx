@@ -1,7 +1,7 @@
 /** A remote host's Timeline while part of its history is still to be copied. */
 import { createMockTransport } from "@core/mock-transport";
 import { DAY_MS } from "@core/time-grid";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { renderWithProviders } from "@tests/test-utils";
 import { HostStoreProvider } from "~/stores/host-store";
 import TimelineRoute from "./route";
@@ -34,16 +34,17 @@ function openTimeline(scenario: "remote-syncing" | "remote-gaps") {
     historyRows: 60,
   });
   onTestFinished(() => transport.dispose());
-  return renderWithProviders(
+  const view = renderWithProviders(
     <HostStoreProvider hostId={scenario}>
       <TimelineRoute />
     </HostStoreProvider>,
     { transport, route: "/dashboard/timeline" }
   );
+  return { ...view, transport };
 }
 
 it("draws the part being copied as loading across the lanes and lists it in the table", async () => {
-  const { user } = openTimeline("remote-syncing");
+  const { user, transport } = openTimeline("remote-syncing");
   const lanes = await screen.findByRole("region", { name: "Stacked lanes" });
   await waitFor(() =>
     expect(lanes.querySelectorAll("[data-chart-loading]")).toHaveLength(1)
@@ -59,6 +60,22 @@ it("draws the part being copied as loading across the lanes and lists it in the 
       /Loading history/
     )
   ).toBeInTheDocument();
+  // The open table takes the readings that replace the loading row.
+  const dialog = () => within(screen.getByRole("dialog"));
+  const before = dialog().getAllByRole("row").length;
+  act(() =>
+    transport.pushRemoteStatus("remote-syncing", {
+      sync: "current",
+      sync_percent: null,
+    })
+  );
+  await waitFor(
+    () => {
+      expect(dialog().queryByText(/Loading history/)).toBeNull();
+      expect(dialog().getAllByRole("row").length).toBeGreaterThan(before);
+    },
+    { timeout: 4_500 }
+  );
 });
 
 it("names the agent, the stall and the outage in a Linux host's gaps", async () => {

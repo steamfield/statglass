@@ -24,6 +24,7 @@ it.each([
 it("keeps a page fresh only once nothing is missing from it", () => {
   expect(copyStaleMs(missing, HOUR)).toBe(0);
   expect(copyStaleMs(missing, "static")).toBe(0);
+  expect(copyStaleMs(empty, "static")).toBe(0);
   expect(copyStaleMs(complete, "static")).toBe("static");
   expect(copyStaleMs(undefined, HOUR)).toBe(HOUR);
 });

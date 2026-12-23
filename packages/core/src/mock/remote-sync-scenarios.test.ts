@@ -112,6 +112,16 @@ it("remote-first-sync holds a new host's last minutes, then fills its last hour 
     if (page.status === "error") throw new Error("history failed");
     const points = page.data.series[0]?.points ?? [];
     expect(points.length).toBeGreaterThan(0);
+    // Every minute that is not missing has readings.
+    for (let minute = 1; minute <= 60; minute++) {
+      const from = to - minute * 60_000;
+      const missing = page.data.unsynced.some(
+        (span) => from >= span.from_ms && from < span.to_ms
+      );
+      expect(points.some((p) => p.t >= from && p.t < from + 60_000)).toBe(
+        !missing
+      );
+    }
     return page.data.unsynced.map(({ from_ms, to_ms }) => {
       expect(points.some((p) => p.t >= from_ms && p.t < to_ms)).toBe(false);
       return [(to - from_ms) / 60_000, (to - to_ms) / 60_000];
@@ -120,6 +130,8 @@ it("remote-first-sync holds a new host's last minutes, then fills its last hour 
   expect(await missingMinutes()).toEqual([[60, 5]]);
   now += 3_000;
   expect(await missingMinutes()).toEqual([[44, 5]]);
-  now += 12_000;
+  now += 6_000;
+  expect(await missingMinutes()).toEqual([[12, 5]]);
+  now += 6_000;
   expect(await missingMinutes()).toEqual([]);
 });

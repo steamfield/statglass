@@ -167,14 +167,14 @@ const ROW_PX = 12;
 function pendingColumns(
   loading: boolean | undefined,
   bands: readonly PlacedGapBand[],
-  cols: number
+  { leftMs, bucketMs, cols }: { leftMs: number; bucketMs: number; cols: number }
 ): ColumnSpan[] {
   if (loading) return [{ from: 0, to: cols }];
   return bands
     .filter((band) => band.pending)
-    .map(({ leftFrac, widthFrac }) => ({
-      from: Math.floor(leftFrac * cols),
-      to: Math.ceil((leftFrac + widthFrac) * cols),
+    .map((band) => ({
+      from: Math.max(0, Math.floor((band.fromMs - leftMs) / bucketMs)),
+      to: Math.min(cols, Math.ceil((band.toMs - leftMs) / bucketMs)),
     }));
 }
 
@@ -230,8 +230,13 @@ export function HeatMatrix({
     endMs: right,
     spanMs: right - left,
     stepMs: bucketMs,
+    loading,
   });
-  const waiting = pendingColumns(loading, bands, cols);
+  const waiting = pendingColumns(loading, bands, {
+    leftMs: left,
+    bucketMs,
+    cols,
+  });
   const ticks = historyTicks(left, right, live, 3);
   // Rows are placed explicitly so the gap band can span the cell column of
   // every row without the auto-placement flowing around it.

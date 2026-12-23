@@ -5162,7 +5162,7 @@ popped in at once with a small settle.
 5. The sync serves the default range first: a viewer has a host's last five minutes on
    connecting, then fetches its newest hour before anything older, in pages that start at
    64 KiB. Pages inside that hour come oldest first, so a chart longer than an hour can
-   show two loading parts for a moment. An hour's chart takes the whole hour in one go. On a link that queues, process rows (the largest
+   show two loading parts for a moment. A live chart of up to an hour takes the whole hour in one go. On a link that queues, process rows (the largest
    live messages) slow down, from every 8 s until the link is known up to 16 times their
    normal period, so they don't hold up history.
 

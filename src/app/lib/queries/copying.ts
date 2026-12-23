@@ -22,12 +22,12 @@ export function copyPollMs(
 }
 
 /**
- * How long a page stays fresh: no time at all while it misses copied history, so a chart
- * that comes back into view never marks as missing what has landed since.
+ * How long a page stays fresh: no time at all while it misses copied history or holds
+ * none, so a chart that comes back into view shows what has landed since.
  */
 export function copyStaleMs<T extends number | "static">(
   page: Page | undefined,
   complete: T
 ): T | 0 {
-  return page?.unsynced.length ? 0 : complete;
+  return page && (page.unsynced.length > 0 || isEmpty(page)) ? 0 : complete;
 }

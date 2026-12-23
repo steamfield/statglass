@@ -144,6 +144,34 @@ it("scrolls a standing edge for three ticks and wipes only when an older row arr
   expect(wipes().map(([target]) => target)).toEqual([0.25, 0]);
 });
 
+it("does not wipe when the last pending slot scrolls out", async () => {
+  const plot = (tick: number) => {
+    const tEndMs = fixture.tEndMs + tick * 1000;
+    const values = [tick === 0 ? null : 5, ...Array<number>(8).fill(5)];
+    const fromMs = tEndMs - 8000;
+    const lead = { fromMs, toMs: fromMs + 1000, label: "Loading history" };
+    return (
+      <StreamArea
+        {...fixture}
+        tEndMs={tEndMs}
+        intervalMs={1000}
+        series={[{ key: "cpu", step: 1, values }]}
+        gaps={tick === 0 ? [{ ...lead, pending: true }] : []}
+      />
+    );
+  };
+  const { rerender } = await renderWithProviders(plot(0));
+  const timing = jest.spyOn(Reanimated, "withTiming");
+  await advance(1000);
+  await rerender(plot(1));
+  expect(sweep()).toBeNull();
+  expect(
+    timing.mock.calls.filter(
+      ([, config]) => config?.duration === motionDurations.wipe
+    )
+  ).toHaveLength(0);
+});
+
 it("sweeps a pending lead without hatching and uncovers only the part that arrives", async () => {
   const fromMs = fixture.tEndMs - 4000;
   const plot = (ms: number) => (

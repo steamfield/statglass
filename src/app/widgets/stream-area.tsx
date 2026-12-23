@@ -77,6 +77,7 @@ export function StreamArea(data: StreamAreaProps) {
     endMs: tEndMs,
     spanMs: (slots - 1) * intervalMs,
     stepMs: intervalMs,
+    loading,
   });
   const scrollRef = useTickScroll<HTMLDivElement>(
     tEndMs,

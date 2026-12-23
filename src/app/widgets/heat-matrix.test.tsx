@@ -148,6 +148,26 @@ describe("HeatMatrix", () => {
     expect(getByRole("img")).toHaveAttribute("aria-busy", "true");
   });
 
+  it("hatches the column right after a part on its way", () => {
+    // 31/60 of the plot rounds to just over 31 columns when taken as a fraction.
+    const { container } = render(
+      <HeatMatrix
+        {...props}
+        rows={[{ id: "a", label: "Zone 01", now: null, buckets: [] }]}
+        windowMs={600_000}
+        endMs={590_000}
+        gaps={[
+          { fromMs: 0, toMs: 50_000, label: "Loading", pending: true },
+          { fromMs: 150_000, toMs: 310_000, label: "Loading", pending: true },
+        ]}
+      />
+    );
+    const hatched = cellsOf(container).map((c) => c.hasAttribute("data-gap"));
+    expect(hatched).toHaveLength(60);
+    expect(hatched.slice(14, 16)).toEqual([true, false]);
+    expect(hatched.slice(30, 32)).toEqual([false, true]);
+  });
+
   it("does not draw a loading mark without rows", () => {
     const { container } = render(<HeatMatrix {...props} rows={[]} loading />);
     expect(container.querySelector("[data-chart-loading]")).toBeNull();

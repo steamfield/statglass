@@ -14,6 +14,10 @@ use crate::MirrorError;
 /// newest minute is still open. One more minute covers the reads themselves.
 const ORDINARY_LAG_MS: i64 = 12 * 60_000;
 
+/// A shorter hole between rows held here is a late sample. While a round is copying, a
+/// longer one is a page still to come, not lag.
+const HOLE_MS: i64 = 60_000;
+
 /// The tier whose rows a read of `tier` takes from memory, as the store merges them: a
 /// 15-minute read continues into the minutes, since hosts roll up only the minutes they
 /// are about to drop.
@@ -50,7 +54,9 @@ impl Mirror {
             None if copying => 0,
             None => return Ok(Vec::new()),
         };
-        let slack = tier.bucket_ms().unwrap_or(0).max(ORDINARY_LAG_MS);
+        let bucket_ms = tier.bucket_ms().unwrap_or(0);
+        let lag = bucket_ms.max(ORDINARY_LAG_MS);
+        let hole = if copying { bucket_ms.max(HOLE_MS) } else { lag };
         let mut held: Vec<(i64, i64)> = self
             .recent_rows(durable_to, now_ms)
             .iter()
@@ -61,15 +67,17 @@ impl Mirror {
             })
             .collect();
         held.sort_unstable();
-        held.push((now_ms, now_ms));
 
         let mut spans = Vec::new();
         let mut covered_to = durable_to;
         for (from, to) in held {
-            if from.saturating_sub(covered_to) > slack {
+            if from.saturating_sub(covered_to) > hole {
                 spans.push((covered_to, from));
             }
             covered_to = covered_to.max(to);
+        }
+        if now_ms.saturating_sub(covered_to) > lag {
+            spans.push((covered_to, now_ms));
         }
         Ok(spans)
     }

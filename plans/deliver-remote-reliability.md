@@ -313,8 +313,19 @@ The desktop's first screens are sent to the user as one sample when lane a lands
 - 2026-12-23: phase 2 review (opus): one block and three follow-ups, all held and fixed. 10 s rows held in memory no longer count as cover for a minute or 15-minute read; a session replaced mid-sync drops its percentage; the CLI query reports the same unsynced stretches as the app; round steps and progress moved out of `policy.rs` into `source/sync/`.
 - 2026-12-23: lane 3/a merged. A stream closed without a known cause arrives as `unreachable`, so it counts as unclassified for the first 30 s. The stall caption became "Too busy to sample": the longer one covered its neighbour and ran off the card. Accepted: Timeline hides captions on bands under 12% of the range, as before; a stored gap for one module also cuts the unsynced band in Timeline's other lanes.
 - 2026-12-23: lane 3/b merged with its test and fixture updates outside its files. Accepted: module pages still swap charts for the notice while connecting, as an existing test requires.
+- 2026-12-23: scope grew at the user's request: charts get one flow from loading to data (D-167). A recording of the desktop was approved before it went to every chart and the phone. From here on, delegates run on Codex.
+- 2026-12-23: a new viewer now gets a host's last hour before anything older, in pages that start at 64 KiB, and process rows slow down on a link that queues. The slow-link probe has the numbers in D-167.
+- 2026-12-23: final review (Codex) of the loading flow: fourteen of fifteen findings held or led to a change. The largest: the Processes page was never slowed down, because it asks for a period of 0; a page read before any rows had landed was not read again; the Timeline took no part in the flow; a chart that scrolled replayed its wipe every tick; a failed first read left the loading light on. D-167 claimed the newest page of the hour comes first; the sync sends the oldest first, so the text and the mock changed, not the sync. Rejected: the light passing over newly hatched parts when a host drops mid-copy.
+- 2026-12-23: fix review (Codex): eight findings. Fixed: a hole of up to 12 minutes inside the copied hour was taken for ordinary lag, so a chart stopped looking before its last page landed; an empty page counted as final; an open Timeline table kept its old readings; wipes at two edges of a scrolling chart; busy states for parts in the middle; a rounded column in the heat matrix; a waiting disk axis that ran past its range. Rejected: the mock's first-sync host moving on to older history, since that scenario stands for a host that is still copying.
 
 ## Follow-ups
+
+- Charts fill faster only once a release is out and the agents on the hosts are updated. Until then prod and m1-linux run 0.17.0 and keep growing in memory.
+- The phone's gap captions are cut to one line at the largest text sizes.
+- Disk I/O pages carry no `unsynced` spans, so a remote host's disk charts show loading for the first answer only.
+- GPU Frequency, Containers, Folders and the Overview hosts card still say "Loading…" in words.
+- The Timeline's five seconds of slack around the minute poll have no test.
+- `hosts-worst-case` in `tests/e2e/hosts-dashboard.spec.ts` fails on prod, on main too: with Linux fonts the text is not cut, so its tooltip never opens.
 
 - `linux::space::tests::volumes_are_the_reported_filesystems_and_plan_walks_their_mount` compares two live readings of a disk's usage, so it fails on a host whose disk is being written to. Not from this branch.
 - `docker::integration_tests::idle_probe_resumes_within_one_minute_without_stats_while_idle` failed once on prod under load. This branch does not touch that code.

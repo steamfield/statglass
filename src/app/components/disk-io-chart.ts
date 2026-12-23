@@ -45,7 +45,11 @@ export function useDiskIoReadWriteChart(
   range: TimeRange,
   fixedEndMs: number | null
 ) {
-  const first = floorTo(range.fromMs, page.bucket_ms);
+  // An empty page has no buckets to line up with: its axis is the range asked for.
+  const first =
+    page.points.length === 0
+      ? range.fromMs
+      : floorTo(range.fromMs, page.bucket_ms);
   const count = Math.max(1, Math.ceil((range.toMs - first) / page.bucket_ms));
   const windowMs = range.toMs - range.fromMs;
   const dates = windowMs >= DAY_MS;

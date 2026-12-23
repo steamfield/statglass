@@ -163,7 +163,11 @@ export function mirroredPage(
       ),
     })),
     unsynced: missing
-      .filter(([from, to]) => to - from > ORDINARY_LAG_MS)
+      .filter(
+        ([from, to]) =>
+          to - from >
+          (status?.sync === "catching_up" ? HOLE_MS : ORDINARY_LAG_MS)
+      )
       .map(([from, to]) => ({
         from_ms: Math.max(from, request.from_ms),
         to_ms: Math.min(to, request.to_ms),
@@ -172,8 +176,9 @@ export function mirroredPage(
   };
 }
 
-/** Rust marks nothing for a shorter wait (`mirror/unsynced.rs`). */
+/** Rust marks no shorter wait up to now, or hole while copying (`mirror/unsynced.rs`). */
 const ORDINARY_LAG_MS = 12 * MINUTE_MS;
+const HOLE_MS = MINUTE_MS;
 
 type Missing = [from: number, to: number];
 

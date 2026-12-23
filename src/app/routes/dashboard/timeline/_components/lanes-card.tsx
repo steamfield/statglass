@@ -152,7 +152,7 @@ export function LanesCard({
     onSelectRange: onSelectRange ? selectRange : undefined,
   });
   const [activeEvents, setActiveEvents] = useState<readonly Event[]>([]);
-  const [tableLane, setTableLane] = useState<LaneData | null>(null);
+  const [tableLane, setTableLane] = useState<LaneDef["id"] | null>(null);
 
   useEffect(() => {
     if (width > 0) onPlotWidth?.(width);
@@ -253,7 +253,7 @@ export function LanesCard({
             rankBy={rankBy}
             onRank={onRank}
             units={units}
-            onShow={setTableLane}
+            onShow={(lane) => setTableLane(lane.def.id)}
           />
         </div>
 
@@ -327,7 +327,7 @@ export function LanesCard({
             tabIndex={0}
             aria-label="Timeline cursor"
             aria-description="Arrow keys inspect. Hold Shift and use arrows to select a range, then Enter to zoom. Escape cancels."
-            aria-busy={loading}
+            aria-busy={loading || bands.some((band) => band.pending)}
             style={{ pointerEvents: zoom.preview ? "none" : undefined }}
             aria-valuemin={slider.min}
             aria-valuemax={slider.max}
@@ -370,7 +370,7 @@ export function LanesCard({
         </InlineMessage>
       )}
       <LaneTableDialog
-        lane={tableLane}
+        lane={lanes.find((lane) => lane.def.id === tableLane) ?? null}
         bands={bands}
         range={{ fromMs, toMs, bucketMs }}
         units={units}

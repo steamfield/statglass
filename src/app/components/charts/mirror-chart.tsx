@@ -204,6 +204,7 @@ export function MirrorChart({
           <MirrorBars
             loading={loading}
             pendingFrac={pendingLead(false, bands)}
+            busy={bands.some((band) => band.pending)}
             up={up}
             down={down}
             intervalMs={bucketMs}

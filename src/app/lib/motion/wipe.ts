@@ -73,6 +73,8 @@ export interface WipeAxis {
   endMs: number;
   spanMs: number;
   stepMs: number;
+  /** No first answer yet, so the axis may still move. */
+  loading?: boolean | undefined;
 }
 
 /**
@@ -100,7 +102,7 @@ export interface WipeAxis {
  */
 export function useWipe<T extends HTMLElement>(
   pending: number,
-  { endMs, spanMs, stepMs }: WipeAxis
+  { endMs, spanMs, stepMs, loading = false }: WipeAxis
 ): RefObject<T | null> {
   const ref = useRef<T>(null);
   const previous = useRef<{
@@ -108,8 +110,10 @@ export function useWipe<T extends HTMLElement>(
     edgeMs: number;
     sinceMs: number;
   } | null>(null);
-  // When the data drawn now starts.
-  const edgeMs = endMs - (1 - pending) * spanMs;
+  // When the data drawn now starts. Whatever ends the first load is new data.
+  const edgeMs = loading
+    ? Number.POSITIVE_INFINITY
+    : endMs - (1 - pending) * spanMs;
   useLayoutEffect(() => {
     const last = previous.current;
     if (last?.pending === pending) {
@@ -122,8 +126,7 @@ export function useWipe<T extends HTMLElement>(
     const plot =
       ref.current?.closest<HTMLElement>("[data-wipe-root]") ?? ref.current;
     if (!plot || !last || pending >= last.pending) return;
-    // A chart that showed nothing had no edge to compare with.
-    if (last.pending === 1 || last.edgeMs - edgeMs > stepMs / 2)
+    if (last.edgeMs - edgeMs > stepMs / 2)
       arrive(plot, last.pending, pending, now - sinceMs);
   }, [pending, edgeMs, stepMs]);
   return ref;
