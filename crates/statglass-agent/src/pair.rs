@@ -532,28 +532,30 @@ mod tests {
         assert!(*closed.borrow());
     }
 
-    #[tokio::test]
-    async fn pair_closes_when_the_phone_never_polls_for_the_final_reply() {
+    #[tokio::test(start_paused = true)]
+    async fn pair_serves_the_final_reply_for_one_request_and_poll_then_closes() {
         let (shutdown, mut closed) = watch::channel(false);
+        let decided = Instant::now();
         let server = async {
             closed.changed().await.unwrap();
-            assert!(*closed.borrow());
             Ok(())
         };
         tokio::time::timeout(
-            Duration::from_secs(3),
+            Duration::from_secs(60),
             drive_offer(
                 server,
                 shutdown,
                 std::future::pending(),
                 std::future::ready(Ok(true)),
-                Duration::ZERO,
+                PAIR_RECEIPT_GRACE,
                 || panic!("the terminal already decided"),
             ),
         )
         .await
         .expect("a missing final poll must not hold the socket open")
         .unwrap();
+        // A control request can take 10 s, and the phone's next poll comes 1 s later.
+        assert_eq!(decided.elapsed(), Duration::from_secs(11));
     }
 
     const SIGNAL_FIXTURE: &str = "STATGLASS_TEST_PAIR_SIGNAL_FIXTURE";
