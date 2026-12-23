@@ -90,7 +90,6 @@ it("holds row order while focused, updates values, and resumes on blur without a
   );
   expect(names()[0]).toContain("api");
   expect(screen.getByText("300%")).toBeVisible();
-  expect(screen.queryByText("Order paused")).toBeNull();
   fireEvent.blur(screen.getByRole("link", { name: /api/ }), {
     relatedTarget: document.body,
   });

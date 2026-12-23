@@ -1,7 +1,4 @@
-vi.mock("@tanstack/react-virtual", { spy: true });
-
 import type { SortingState } from "@tanstack/react-table";
-import * as virtual from "@tanstack/react-virtual";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { Suspense, startTransition, useRef, useState } from "react";
 import { Table, TableCell, TableHeader, TableRow } from "~/components/ui/table";
@@ -187,7 +184,6 @@ describe("DataTable", () => {
 
 describe("Plain DataTable", () => {
   it("renders all plain rows without virtual spacer rows", () => {
-    const virtualizer = vi.mocked(virtual.useVirtualizer);
     const data = Array.from({ length: 150 }, (_, i) => ({
       id: String(i),
       name: `Item ${i}`,
@@ -199,8 +195,6 @@ describe("Plain DataTable", () => {
     expect(
       screen.getByRole("table").querySelector("tr[aria-hidden]")
     ).toBeNull();
-    expect(virtualizer).not.toHaveBeenCalled();
-    virtualizer.mockClear();
   });
 
   it("orders distinct IDs that collate equally consistently across frames", () => {

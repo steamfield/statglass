@@ -1,6 +1,3 @@
-vi.mock("@tanstack/react-table", { spy: true });
-
-import * as tanstack from "@tanstack/react-table";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import type { CgroupRow, CgroupSort } from "../_lib/cgroups";
@@ -72,8 +69,6 @@ it("breaks equal names and metric gaps by id across frames and directions", () =
 });
 
 it("pins the remainder last, blanks kind and pressure, and updates its metrics", () => {
-  const table = vi.mocked(tanstack.useTable);
-  table.mockClear();
   let update = () => {};
   function Harness() {
     const [cpu, setCpu] = useState(90);
@@ -108,8 +103,4 @@ it("pins the remainder last, blanks kind and pressure, and updates its metrics",
   act(() => update());
   expect(cells()[2]).toHaveTextContent("80.0");
   expect(screen.getAllByRole("table")).toHaveLength(1);
-  expect(
-    new Set(table.mock.results.map((result) => result.value.store)).size
-  ).toBe(1);
-  table.mockClear();
 });

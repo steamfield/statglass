@@ -132,7 +132,7 @@ describe("AddressLine (D-093)", () => {
   );
 
   it("refreshes the public address when the host reports a new route", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     try {
       const t = transport();
       const getAddresses = t.getHostAddresses;

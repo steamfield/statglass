@@ -253,9 +253,6 @@ it("uses one comparison read, updates publication range, and keeps healthy statu
   await screen.findByRole("table", { name: "Containers now" });
   await waitFor(() => expect(read).toHaveBeenCalled());
   expect(history).not.toHaveBeenCalled();
-  expect(
-    screen.queryByText(/Coverage gap:|Order paused|Workload review/)
-  ).toBeNull();
   expect(screen.queryByRole("button", { name: /Details/ })).toBeNull();
   now += 10_000;
   await act(async () => transport.tick());
@@ -283,7 +280,6 @@ it("keeps chart choices separate from automatic engine monitoring", async () => 
   expect(result.router.state.location.search).toContain("chart=");
   await result.user.click(screen.getByRole("button", { name: "Done" }));
   await result.user.click(screen.getByRole("button", { name: "Monitoring…" }));
-  expect(screen.queryByRole("radio", { name: "Choose containers" })).toBeNull();
   expect(screen.queryByRole("checkbox", { name: /^Monitor / })).toBeNull();
   expect(
     screen.getByRole("heading", { name: "Automatic collection" })

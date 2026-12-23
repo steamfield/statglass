@@ -8,6 +8,11 @@ import { appKeys } from "@core/query-keys";
 import type { CommandResult } from "@core/transport";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
+import {
+  captureLiveStore,
+  expectIdleAcrossTicks,
+  tickingTransport,
+} from "@tests/live-frames";
 import { renderWithProviders } from "@tests/test-utils";
 import { Profiler } from "react";
 import { DestinationsPanel } from "./destinations-panel";
@@ -30,8 +35,10 @@ const HOOK: Destination = {
   kind: { type: "webhook", url: "https://chat.example.com/hooks/1" },
 };
 
-async function seeded(destinations: Destination[]): Promise<MockTransport> {
-  const transport = createMockTransport({ autoTick: false });
+async function seeded(
+  destinations: Destination[],
+  transport = createMockTransport({ autoTick: false })
+): Promise<MockTransport> {
   for (const destination of destinations) {
     const saved = await transport.saveAlertDestination(destination);
     if (saved.status === "error") throw new Error(JSON.stringify(saved.error));
@@ -173,21 +180,21 @@ describe("Send to panel edges", () => {
   });
 
   it("does not re-render on a live tick", async () => {
-    const transport = await seeded([PHONE, HOOK]);
+    const transport = await seeded([PHONE, HOOK], tickingTransport());
     let renders = 0;
+    const live = captureLiveStore();
     renderWithProviders(
-      <Profiler id="send-to" onRender={() => (renders += 1)}>
-        <DestinationsPanel />
-      </Profiler>,
+      <>
+        <live.Capture />
+        <Profiler id="send-to" onRender={() => (renders += 1)}>
+          <DestinationsPanel />
+        </Profiler>
+      </>,
       { transport }
     );
     await screen.findByRole("switch", { name: "Team chat" });
     await act(async () => {});
-    const settled = renders;
-    for (let tick = 0; tick < 3; tick++) {
-      await act(async () => transport.tick());
-    }
-    expect(renders).toBe(settled);
+    await expectIdleAcrossTicks(transport, live, () => renders);
   });
 });
 

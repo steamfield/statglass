@@ -2,7 +2,7 @@ import { recordedProcessStart } from "@core/chart-range";
 import type { LiveProcess } from "@core/generated/types";
 import { createMockTransport } from "@core/mock-transport";
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { liveProcess } from "@tests/fixtures/processes";
+import { liveProcess, smallProcessPages } from "@tests/fixtures/processes";
 import { renderWithProviders } from "@tests/test-utils";
 import { Profiler, useState } from "react";
 import { RUNNING_APPS_VIEW } from "~/hooks/use-running-apps";
@@ -15,6 +15,7 @@ const NOW = 1_800_000_000_000;
 const RANGE = { fromMs: NOW - 600_000, toMs: NOW - 10_000 };
 function setup(compare = false) {
   const transport = createMockTransport({ now: () => NOW, autoTick: false });
+  smallProcessPages(transport, 3);
   const apps = vi.spyOn(transport, "queryHistoricalUsage");
   const processes = vi.spyOn(transport, "queryUsageProcesses");
   const rendered = renderWithProviders(
@@ -215,7 +216,8 @@ it("compares a new metric only once its own answer arrives, not the held one", a
 it("keeps its rows and open app while a rolling window moves to the next answer", async () => {
   const transport = createMockTransport({ now: () => NOW, autoTick: false });
   const readApps = transport.queryHistoricalUsage.bind(transport);
-  const readProcesses = transport.queryUsageProcesses.bind(transport);
+  smallProcessPages(transport, 3);
+  const readProcesses = transport.queryUsageProcesses;
   let release = () => {};
   const gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -252,13 +254,13 @@ it("keeps its rows and open app while a rolling window moves to the next answer"
   await user.click(
     screen.getByRole("button", { name: "Show Compiler processes" })
   );
-  await screen.findByText("4099");
+  await screen.findByText("4002");
   await user.click(screen.getByRole("button", { name: "Advance" }));
   // The next window is still loading: the same table, rows and open app.
   expect(
     screen.getByRole("table", { name: "Recorded apps in this range" })
   ).toBe(table);
-  expect(screen.getByText("4099")).toBeVisible();
+  expect(screen.getByText("4002")).toBeVisible();
   expect(screen.queryByText(/Loading recorded|Refreshing recorded/)).toBeNull();
   await act(async () => release());
   await waitFor(() =>
@@ -269,8 +271,7 @@ it("keeps its rows and open app while a rolling window moves to the next answer"
   expect(
     screen.getByRole("table", { name: "Recorded apps in this range" })
   ).toBe(table);
-  // About 4 s locally; a loaded CI runner ran past the 5 s default.
-}, 15_000);
+});
 
 it("loads process instances lazily and refresh discards old continuation pages", async () => {
   const { user, processes } = setup();
@@ -279,20 +280,19 @@ it("loads process instances lazily and refresh discards old continuation pages",
   await user.click(
     screen.getByRole("button", { name: "Show Compiler processes" })
   );
-  await screen.findByText("4099");
-  expect(screen.queryByText("4100")).not.toBeInTheDocument();
+  await screen.findByText("4002");
+  expect(screen.queryByText("4003")).not.toBeInTheDocument();
   await user.click(
     screen.getByRole("button", { name: "Load more recorded processes" })
   );
-  await screen.findByText("4124");
+  await screen.findByText("4005");
   expect(processes.mock.calls[1]?.[0].cursor).not.toBeNull();
   await user.click(screen.getByRole("button", { name: "Refresh" }));
   await waitFor(() => expect(processes).toHaveBeenCalledTimes(3));
   expect(processes.mock.calls[2]?.[0].cursor).toBeNull();
-  await screen.findByText("4099");
-  expect(screen.queryByText("4124")).not.toBeInTheDocument();
-  // About 4 s locally; a loaded CI runner ran past the 5 s default.
-}, 15_000);
+  await screen.findByText("4002");
+  expect(screen.queryByText("4005")).not.toBeInTheDocument();
+});
 
 it("keeps a fixed answer cached across live ticks and exposes partial resource coverage to keyboard users", async () => {
   const transport = createMockTransport({ now: () => NOW, autoTick: false });
@@ -419,7 +419,7 @@ it("restarts a stale process continuation instead of retaining earlier pages", a
   await user.click(
     screen.getByRole("button", { name: "Show Compiler processes" })
   );
-  await screen.findByText("4099");
+  await screen.findByText("4002");
   processes.mockResolvedValueOnce({
     status: "error",
     error: {
@@ -432,11 +432,10 @@ it("restarts a stale process continuation instead of retaining earlier pages", a
   );
   await screen.findByRole("alert");
   await user.click(screen.getByRole("button", { name: "Reload processes" }));
-  await screen.findByText("4099");
+  await screen.findByText("4002");
   expect(processes.mock.calls.at(-1)?.[0].cursor).toBeNull();
-  expect(screen.queryByText("4124")).not.toBeInTheDocument();
-  // About 4 s locally; a loaded CI runner ran past the 5 s default.
-}, 15_000);
+  expect(screen.queryByText("4005")).not.toBeInTheDocument();
+});
 
 it("shows unrecorded history without inventing empty zero-valued app rows", async () => {
   const transport = createMockTransport({ now: () => NOW, autoTick: false });
@@ -600,7 +599,7 @@ describe("recorded rows act on what is running now", () => {
     await user.click(
       screen.getByRole("button", { name: "Show Compiler processes" })
     );
-    await screen.findByText("4099");
+    await screen.findByText("4002");
     const request = processes.mock.calls[0]?.[0];
     const first = await processes.mock.results[0]?.value;
     if (!request || first?.status !== "ok") throw new Error("no first page");
@@ -631,8 +630,7 @@ describe("recorded rows act on what is running now", () => {
     );
     await user.keyboard("{Meta>}a{/Meta}");
     expect(screen.getByText("3 selected")).toBeVisible();
-    // About 1 s locally; a loaded CI runner took it past the 5 s default.
-  }, 15_000);
+  });
 
   it("says nothing is running only once the running processes are known", async () => {
     const { transport } = setup();
@@ -710,7 +708,7 @@ describe("recorded rows on the live process stream", () => {
     await user.click(
       screen.getByRole("button", { name: "Show Compiler processes" })
     );
-    await screen.findByText("4099");
+    await screen.findByText("4002");
     await running(transport, [compilerMain, compilerHelper]);
     await screen.findByRole("checkbox", { name: "Select Compiler" });
     for (let tick = 1; tick <= 3; tick++) {
@@ -742,7 +740,7 @@ describe("recorded rows on the live process stream", () => {
     await user.click(
       screen.getByRole("button", { name: "Show Compiler processes" })
     );
-    await screen.findByText("4099");
+    await screen.findByText("4002");
     await running(transport, [compilerMain, compilerHelper]);
     await screen.findByRole("checkbox", { name: "Select Compiler" });
     const terminal = liveProcess({

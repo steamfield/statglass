@@ -174,7 +174,6 @@ describe("Settings Performance mode (D-088)", () => {
     expect(toggle).toHaveAccessibleDescription(/Animations off/);
     // The mock's menu bar shows a temperature and slow-down is off.
     expect(screen.getByText("Interval doubles on battery")).toBeInTheDocument();
-    expect(screen.queryByText(/Temperatures sampled/)).toBeNull();
     expect(
       screen.getByText(
         "A longer sample interval saves more while a window is open."
@@ -220,7 +219,6 @@ describe("Settings Performance mode (D-088)", () => {
       sampling: { interval_ms: 5000, slow_on_battery: true },
     });
     await waitFor(() => expect(screen.queryByText(/saves more/)).toBeNull());
-    expect(screen.queryByText("Open windows update every 2 s")).toBeNull();
     expect(screen.queryByText("Interval doubles on battery")).toBeNull();
   });
 

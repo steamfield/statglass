@@ -144,7 +144,7 @@ Depends on: phase 1
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | a | M | tests/e2e/ | audit E, playwright.config.ts | | opus | running | deliver/test-quality-2a | both engines pass three times |
-| b | M | src/app/, tests/poll-clock.ts, tests/live-frames.ts, tests/fixtures/processes.ts, tests/test-utils.tsx | audit D | | opus | running | deliver/test-quality-2b | findings D1 to D15 and D17 to D23 and D26 to D28 closed |
+| b | M | src/app/, tests/poll-clock.ts, tests/live-frames.ts, tests/fixtures/processes.ts, tests/test-utils.tsx | audit D | | opus | merged | deliver/test-quality-2b | findings D1 to D15 and D17 to D23 and D26 to D28 closed |
 | c | M | apps/mobile/test/, apps/mobile/src/hosts/host-loading.test.tsx, apps/mobile/jest.config.cjs | audit M | | opus | running | deliver/test-quality-2c | findings M1, M3, M4, M7 to M17 closed |
 | d | M | crates/, src-tauri/src/handover/tests.rs, src-tauri/src/remote/agent_bundle.rs, src-tauri/src/bench.rs, .config/nextest.toml | audit R | | opus | running | deliver/test-quality-2d | findings R1 to R4, R6 to R11, R13, R27 to R29 closed |
 
@@ -290,7 +290,10 @@ names a make target or says it is run by hand. `tests/README.md` is the map. Fix
 - From phase 2 on, lanes and reviews run on Codex (gpt-6.2-sol, high effort), at the maintainer's request. The Model column records the routing by difficulty.
 - Phase 1 review: three findings fixed (the CI matrix test could compare the full list with itself and ignored shards; the Expo check never failed locally and missed config inputs; `dev-warnings` skipped the Settings tabs and the process page). Not taken: comparing the visited pages with `appRoutes()`, which would need the app's module graph inside Playwright. The sidebar crawl finds new sections.
 - `suite_layout.py` found that `scripts/test-rename-statglass.py` (16 tests, all passing) was run by nothing; `make verification-test` now runs it. The unclear `#[ignore]` reasons are rewritten in phase 4, after the Rust lanes land.
+- Lane 2/b landed: `src/app` went from 88 s to 81 s on prod, with 26 tests over 1 s before and none after. Accepted: the four star-prompt guards as four cases, the sleep band shown before the window narrows, a fixed date for heatmap keys. On merge, `usePollClock` became `installPollClock` (it is not a hook, and Biome treats the `use` prefix as one), and the chip and dot tests got one check each that their states look different, since the class assertions that told them apart are gone.
 
 ## Follow-ups
 
 - `playwright.config.ts`: two browser runs in one worktree share `target/e2e-dist`, so the second build pulls files from under the first. They already shared `test-results/`.
+- D17: nothing times `mergeCoverage` over 40,000 records any more. The 500 ms wall-clock limit was load-dependent; a perf-gate case would be the place for it.
+- D28: the sticky Time column and the meter widths have no check since the class assertions went. A browser assertion in `tests/e2e/docker-containers.spec.ts` would cover them.

@@ -52,9 +52,6 @@ function staleReads(
   };
 }
 
-/** Let the query cache's batched notify (a 0 ms timer) render. */
-const settle = () => act(() => new Promise((r) => setTimeout(r, 10)));
-
 const eventCalls = (calls: { command: string }[]) =>
   calls.filter((c) => c.command === "query_events").length;
 
@@ -126,9 +123,13 @@ describe("useEvents", () => {
     await screen.findByText(FIXTURE);
     const ts = Date.now();
     staleReads(transport, ts);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     act(() => transport.recordEvent(spike(ts)));
     await act(() => queryClient.refetchQueries());
-    await settle();
+    await act(() => vi.advanceTimersByTimeAsync(0));
     expect(eventCalls(transport.calls)).toBe(2);
     expect(screen.getByText(WITH_PUSH)).toBeInTheDocument();
   });
@@ -166,17 +167,25 @@ describe("useEvents", () => {
     const rerun = queryClient.refetchQueries();
     await vi.waitFor(() => expect(gates).toHaveLength(2));
     for (const open of gates) open();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     await act(() => rerun);
-    await settle();
+    await act(() => vi.advanceTimersByTimeAsync(0));
     expect(screen.getByText(WITH_PUSH)).toBeInTheDocument();
   });
 
   it("says nothing when history is unavailable", async () => {
-    const { transport } = renderWithProviders(<Probe />, {
-      transportOptions: { scenarios: ["history-unavailable"] },
-    });
-    await vi.waitFor(() => expect(eventCalls(transport.calls)).toBe(1));
-    expect(screen.getByText("events")).toBeInTheDocument();
+    renderWithProviders(
+      <>
+        <Probe />
+        <QueryProbe />
+      </>,
+      { transportOptions: { scenarios: ["history-unavailable"] } }
+    );
+    expect(await screen.findByText("Failed")).toBeVisible();
+    expect(screen.getByText("events")).toBeVisible();
   });
 });
 

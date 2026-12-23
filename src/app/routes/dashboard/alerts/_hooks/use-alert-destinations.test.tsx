@@ -76,11 +76,7 @@ describe("useAlertDestinations", () => {
       throw new Error("ipc closed");
     };
     renderWithProviders(<Probe />, { transport });
-    expect(
-      await screen.findByText("read failed: ipc closed", undefined, {
-        timeout: 3000,
-      })
-    ).toBeVisible();
+    expect(await screen.findByText("read failed: ipc closed")).toBeVisible();
     expect(screen.queryByText(/destinations:/)).toBeNull();
   });
 });

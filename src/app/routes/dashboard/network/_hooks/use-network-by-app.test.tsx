@@ -4,12 +4,7 @@ import { createMockTransport } from "@core/mock-transport";
 import { act, screen } from "@testing-library/react";
 import { renderWithProviders } from "@tests/test-utils";
 import { useState } from "react";
-import {
-  PROBE_FAST_READS,
-  PROBE_POLL_MS,
-  useCompleteEdge,
-  useNetworkByApp,
-} from "./use-network-by-app";
+import { useCompleteEdge, useNetworkByApp } from "./use-network-by-app";
 
 const T = 1_700_000_000_000; // a 10 s edge
 const S = 1000;
@@ -64,8 +59,7 @@ const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
 beforeEach(() => {
   vi.useFakeTimers({
-    toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
-    shouldAdvanceTime: true,
+    toFake: ["setInterval", "clearInterval"],
   });
 });
 
@@ -113,7 +107,7 @@ describe("useNetworkByApp liveness (D-089)", () => {
     renderWithProviders(<Edge />, { transport });
     expect(await screen.findByText(`edge ${-10 * S}`)).toBeVisible();
     complete.ms = T;
-    await tick(PROBE_POLL_MS);
+    await tick(2 * S);
     expect(calls()).toBe(2);
     expect(await screen.findByText("edge 0")).toBeVisible();
     const final = calls();
@@ -121,7 +115,7 @@ describe("useNetworkByApp liveness (D-089)", () => {
     expect(calls()).toBe(final);
   });
 
-  it("a stalled stream is probed about once per 10 s, not every 2 s", async () => {
+  it("probes a stalled stream once each at the edge and after another 10 s", async () => {
     const { transport, complete, calls } = setup();
     // The per-app stream has stalled: buckets close only by grace, 30 s behind.
     complete.ms = T - 30 * S;
@@ -132,8 +126,7 @@ describe("useNetworkByApp liveness (D-089)", () => {
     await tick(10 * S);
     act(() => openEdge.set(T + 20 * S));
     await tick(10 * S);
-    // A read per edge and one per 10 s: about 6 over 30 s, not 15.
-    expect(calls()).toBeLessThanOrEqual(6);
+    expect(calls()).toBe(6);
   });
 
   it("a bucket that stays open while the edge holds (paused) slows to every 10 s", async () => {
@@ -143,7 +136,7 @@ describe("useNetworkByApp liveness (D-089)", () => {
     renderWithProviders(<Edge />, { transport });
     expect(await screen.findByText(`edge ${-10 * S}`)).toBeVisible();
     await tick(60 * S);
-    // The fast phase ends after PROBE_FAST_READS answers, then one per 10 s.
-    expect(calls()).toBeLessThanOrEqual(PROBE_FAST_READS + 6);
+    // The first read and four fast polls, then five polls at 10 s intervals.
+    expect(calls()).toBe(10);
   });
 });

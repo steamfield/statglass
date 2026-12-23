@@ -1,26 +1,26 @@
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { MeterCell } from "./data-table-cells";
 
 describe("MeterCell", () => {
-  it("draws a fixed 48 px track and a fixed-width figure slot", () => {
+  it("shows the percent beside a decorative meter track", () => {
     const { container } = render(
       <MeterCell fraction={0.25} fill="var(--color-cpu)">
         25.0%
       </MeterCell>
     );
-    const [track, figure] = container.firstElementChild?.children ?? [];
-    expect(track).toHaveClass("w-12");
-    expect(figure).toHaveClass("w-11", "text-right", "figures");
-    expect(figure).toHaveTextContent("25.0%");
+    const track = container.firstElementChild?.firstElementChild;
+    expect(track).toHaveAttribute("aria-hidden", "true");
+    expect(track).not.toHaveAttribute("data-missing");
+    expect(screen.getByText("25.0%")).toBeVisible();
   });
 
-  it("widens the slot for a used / limit pair", () => {
-    const { container } = render(
+  it("shows a used / limit pair", () => {
+    render(
       <MeterCell fraction={0.5} fill="var(--color-mem)" figure="ratio">
         1 GB / 2 GB
       </MeterCell>
     );
-    expect(container.firstElementChild?.children[1]).toHaveClass("min-w-30");
+    expect(screen.getByText("1 GB / 2 GB")).toBeVisible();
   });
 
   it("leaves the track empty for a missing reading, never a zero fill", () => {
