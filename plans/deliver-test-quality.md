@@ -137,6 +137,7 @@ Done inline in the landing checkout.
 ### Phase 2: flakes and tests that cannot fail
 
 Scaffold: da8a7c27
+Tag: deliver-test-quality-phase-2
 
 Demo: each suite three times in a row under load with no failure; the disk space route file under 6 s.
 Depends on: phase 1
@@ -201,15 +202,17 @@ Depends on: phase 1
 
 ### Phase 3: speed, duplicates and layout
 
+Scaffold: a8521a3d
+
 Demo: Vitest under 45 s, `make rust-test` test time under 20 s with nextest, no sidecar files.
 Depends on: phase 2
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | packages/core/, src/desktop-transport/, tests/fixtures/, crates/statglass-schema/src/alert_destination_tests.rs | audit C | | opus | pending | | every finding in C closed |
-| b | M | src/app/ | audit D | | sonnet | pending | | D16, D24, D25, D29 closed |
-| c | M | apps/mobile/ | audit M | | opus | pending | | M18 to M25 closed |
-| d | M | crates/statglass-engine/, crates/statglass-store/, crates/statglass-remote/, crates/statglass-collect/ | audit R | | opus | pending | | R5, R14 to R16, R18 to R23, R25, R26, R30 closed |
+| a | M | packages/core/, src/desktop-transport/, tests/fixtures/, crates/statglass-schema/src/alert_destination_tests.rs | audit C | | opus | running | deliver/test-quality-3a | every finding in C closed |
+| b | M | src/app/ | audit D | | sonnet | running | deliver/test-quality-3b | D16, D24, D25, D29 closed |
+| c | M | apps/mobile/ | audit M | | opus | running | deliver/test-quality-3c | M18 to M25 closed |
+| d | M | crates/statglass-engine/, crates/statglass-store/, crates/statglass-remote/, crates/statglass-collect/ | audit R | | opus | running | deliver/test-quality-3d | R5, R14 to R16, R18 to R23, R25, R26, R30 closed |
 | e | S | crates/statglass-agent/src/pair.rs, crates/statglass-agent/tests/ | audit R | | opus | pending | | R17, R24 closed |
 
 #### Lane a brief
@@ -294,6 +297,7 @@ names a make target or says it is run by hand. `tests/README.md` is the map. Fix
 - Lane 2/c landed: the phone suite went from 50 s to 25 s on prod, and the "failed to exit gracefully" warning is gone (three `card-stack` tests left real timers running). Accepted: chart readings compared with written-out values instead of the product's own formatters, and the guards for the retired Settings stack, dev route and PairAction names removed. `useTestClock` became `installTestClock`, to match `installPollClock`.
 - Lane 2/a landed: 578 browser tests, down from 634, and 1,734 of 1,734 passed over three repeats on prod with no retries. Accepted: review pictures and their light-theme copies only with `E2E_SCREENS=1`, Docker populations 0, 11 and 200, and the host card held at 300 px so its name is cut off in any font. The Disk space tooltip that stayed up once in WebKit did not come back in 20 runs, so there is no confirmed product bug.
 - Lane 2/d landed: 6 macOS and 35 Linux tests passed ten nextest and three `cargo test` runs in a row, and nextest's exclusive list is empty. Accepted: elapsed-time limits dropped from `history_tick`, the cgroup and cap passes and the notifier, each keeping what it checks. Changed on merge: the lane switched the Docker snapshot limit off whenever the unrelated `write-stats` feature was on; it is now 2 s in release and 60 s in debug builds, passed into `begin` so a test can expire one.
+- Phase 2 gate: `make check` on the Mac (2,368 Rust tests in 28.6 s, 3,331 Vitest); on prod 578 browser tests with no retries, `bun run check`, the phone checks (956) and 1,919 portable Rust tests, all passing.
 
 ## Follow-ups
 
