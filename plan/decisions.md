@@ -127,6 +127,7 @@ See [README](README.md) for the roadmap and [architecture.md](architecture.md) f
 | D-158 | StatGlass for iPhone ships on the App Store | Accepted |
 | D-164 | The iPhone app matches the Mac, and the Mac is the spec | Accepted |
 | D-165 | Phones ask for recent raw samples, and pairing carries the Mac's units | Accepted |
+| D-166 | The Linux agent reads bounded sync pages and uses mimalloc | Accepted |
 | D-163 | The engine-core allocation gate counts only ticks with no process churn | Accepted |
 
 ---
@@ -5080,3 +5081,53 @@ Date: 2026-12-12. Wire changes for D-164, written before the change per
 Older hosts keep working with newer phones and the reverse: the query is feature-gated
 and the pairing field is optional on both sides. The overlay adds one request per open
 module page, bounded by `MAX_WIRE_BYTES`; the ring's one-hour span bounds the reply.
+
+## D-166: The Linux agent reads bounded sync pages and uses mimalloc
+
+Date: 2026-12-23. Amends D-116, which kept the static build's allocator.
+
+### What happened
+
+On m1-linux the agent held about 462 MB against `MemoryHigh=256M` and the kernel
+throttled it: 6,869 stalls in nine days, 490 to 789 minutes a day recorded as `stalled`
+gaps. Two causes multiplied each other. A sync page read up to 2,000 rows (6.8 MB),
+encoded them, and reread half as many until the result fit the viewer's byte limit, so a
+16 KiB page of a few rows cost megabytes of reads. Viewers far away ask for the smallest
+pages. And the release build's `malloc` never returns freed memory to the system, nor
+reliably reuses memory freed on another thread. It is Zig's `SmpAllocator`, which
+`cargo-zigbuild` links, not musl's allocator as D-116 says.
+
+### Decision
+
+1. `Reader::read_page` stops at the first row that would not fit, by an upper bound on
+   the encoded size. `page_budget.rs` holds that bound against the real encoder.
+2. The agent uses mimalloc on Linux, with the crate's `override` feature so C code gets it
+   too. As Rust's allocator alone it is not enough: SQLite's allocations then stay with
+   the old `malloc` and still pile up. The version is pinned exactly because it decides
+   the agent's resident memory. It builds from bundled C source, so there is no new
+   runtime dependency.
+3. `crates/statglass-agent/tests/rss_gate.rs` gates resident memory on the release musl
+   build in CI, against `agent.rss` in `perf-budget.json`.
+
+### Measurements
+
+Anonymous resident memory of the release aarch64 musl agent in a container with 4 KiB
+pages. In a round, four viewers each sync 4,000 rows of 280 series at 16 KiB pages:
+
+| Reads | Allocator | First round | After repeated rounds |
+| --- | --- | --- | --- |
+| Reread and halve | Zig | 1,380 MiB peak, 180 s | not run |
+| Reread and halve | mimalloc, Rust only | 554 MiB peak, 154 s | not run |
+| Bounded | Zig | 179 MiB peak, 5 s | 333 MiB after 5, 598 after 10, climbing |
+| Bounded | mimalloc, Rust only | 101 to 111 MiB peak, 7 s | varies: level near 100 in two runs, 383 to 408 after 5 in three |
+| Bounded | mimalloc, everywhere | 116 to 132 MiB peak | 98 to 107 MiB after 5 in four runs; 127 after 30, level from round 23 |
+
+With mimalloc for Rust only, its arena stayed at 50 to 75 MiB while about 2,800 small
+anonymous mappings of Zig's allocator held the rest. With `override` there are 41
+mappings in all.
+
+### Consequences
+
+D-116 measured mimalloc 10 to 25 MB higher at idle and kept the old allocator for that.
+Idle is still higher, which is well inside the limit; the old allocator's growth was not.
+`MemoryHigh` and `MemoryMax` stay as they are. Hosts get this with their next agent update.

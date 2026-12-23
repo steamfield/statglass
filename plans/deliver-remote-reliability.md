@@ -3,7 +3,7 @@
 Skill: deliver. Profile: deliver. On resume, re-read shared/lane-dag.md before anything else.
 plan_graph: /Users/riley/.claude/plugins/cache/claude-essentials/ce/6.3.2/shared/scripts/plan_graph.py
 Started: 2026-12-23. Timebox: none. Landing branch: deliver/remote-reliability.
-Gate: `make check`. Filtered tests: `cargo test -p <crate> <name filter>`, `bun run test -- <path>`, `bun run --cwd apps/mobile test -- <path>`. Typecheck: `cargo check --workspace --all-targets`, `bun run typecheck`.
+Gate: `make check` (about 7 minutes; `updater-patch-test` fails in this nested worktree because cargo finds the main checkout's workspace, so run it on a copy of `vendor/tauri-plugin-updater` in the scratchpad, then `bun run check` and `make bindings-check`). Filtered tests: `cargo test -p <crate> <name filter>`, `bun run test -- <path>`, `bun run --cwd apps/mobile test -- <path>`. Typecheck: `cargo check --workspace --all-targets`, `bun run typecheck`.
 Runner: plain commands. Rust commands are prefixed with `CARGO_TARGET_DIR=/private/tmp/claude-501/-Users-riley-Projects-statglass/8e757a27-06a9-4909-bf32-0b61ec2c6908/scratchpad/target` so lanes share one build cache.
 Worktree setup: `bun install --frozen-lockfile && make stub-dist`.
 Suppressions: biome-ignore, #[allow(, #[expect(
@@ -43,7 +43,7 @@ Assumptions:
 - The 10 s tier's older rows still sync after the head hour; nothing is dropped from the mirror.
 - Compression is requested, never required: a server that refuses it connects without.
 
-Error model: host-side read failures still answer `Message::Error`. A second history request while one waits is answered in order; more than `MAX_WAITING_HISTORY` waiting is a protocol error that closes the session, since the client never has more than one outstanding. Mirror head rows that fail validation set `history_error` and the ordinary sync continues. A provider panic or an oversized sync reply ends the session with its error, as today; the history lane carries it to the session loop. A race where every route failed reports `RemoteError::Routes` when any failure is retryable (so it keeps retrying), else the first non-retryable error as today. `record_failure` takes `identity_changed`, `incompatible` and `incompatible_side` from the first route that has them, so a mixed failure still offers re-pairing or an update while it retries.
+Error model: host-side read failures still answer `Message::Error`. A second history request while one waits is answered in order; more than `MAX_WAITING_HISTORY` waiting is a protocol error that closes the session, since the client never has more than one outstanding. Head rows that fail validation set `history_error` and the ordinary sync continues. A provider panic or an oversized sync reply ends the session with its error, as today; the history lane carries it to the session loop. A race where every route failed reports `RemoteError::Routes` when any failure is retryable (so it keeps retrying), else the first non-retryable error as today. `record_failure` takes `identity_changed`, `incompatible` and `incompatible_side` from the first route that has them, so a mixed failure still offers re-pairing or an update while it retries.
 
 ## Contracts (scaffold commit)
 
@@ -97,6 +97,7 @@ impl HistoryLane {
 ### Phase 1: the host serves any number of viewers in bounded memory (MVP)
 
 Demo: `cargo-zigbuild test -p statglass-agent --test rss_gate --target aarch64-unknown-linux-musl` in a Linux container: four clients sync a full history at the smallest page while live frames and Pongs keep arriving, and RSS stays under the gate.
+Scaffold: fe901ac5051a69a7eeecf0c8013188df0eba2853
 
 Test cases:
 - Page: rows, gaps and events merge in `seq` order across a byte cut with none skipped or repeated; paging to the end at any budget equals one unbounded read; `more` is false only on the last page; a first row over the budget is still returned; the encoded page never passes the cap for rows, many layouts, gaps and events with large payloads; the read steps at most one row past the budget per table.
@@ -106,8 +107,8 @@ Test cases:
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | crates/statglass-store/src/reader.rs, crates/statglass-store/src/reader/page.rs, crates/statglass-remote/src/host_server.rs, crates/statglass-store/tests/page_regressions.rs, scripts/architecture/rust-size-ceilings.txt | contracts, crates/statglass-store/src/types.rs, crates/statglass-remote/src/lib.rs | crates/statglass-store/tests/page.rs, crates/statglass-remote/tests/page_budget.rs | opus | pending | | its tests and the store and remote suites pass |
-| b | M | crates/statglass-remote/src/server.rs, crates/statglass-remote/src/server/, crates/statglass-session/src/codec.rs | contracts, crates/statglass-remote/src/answering.rs, crates/statglass-engine/src/bus.rs | crates/statglass-remote/tests/slow_viewer.rs | opus | pending | | its tests and the remote suite pass |
+| a | M | crates/statglass-store/src/reader.rs, crates/statglass-store/src/reader/page.rs, crates/statglass-remote/src/host_server.rs, crates/statglass-store/tests/page_regressions.rs, scripts/architecture/rust-size-ceilings.txt | contracts, crates/statglass-store/src/types.rs, crates/statglass-remote/src/lib.rs | crates/statglass-store/tests/page.rs, crates/statglass-remote/tests/page_budget.rs | opus | merged | deliver/remote-reliability-1a | its tests and the store and remote suites pass |
+| b | M | crates/statglass-remote/src/server.rs, crates/statglass-remote/src/server/, crates/statglass-session/src/codec.rs | contracts, crates/statglass-remote/src/answering.rs, crates/statglass-engine/src/bus.rs | crates/statglass-remote/tests/slow_viewer.rs | opus | merged | deliver/remote-reliability-1b | its tests and the remote suite pass |
 
 Inline, in the scaffold: `checkpoint_truncate` commits any open batch first. In `prune`, `roll_down` handles queued writes and can return with their transaction open; `prune_mirror` cannot, so the test drives `prune`.
 
@@ -154,23 +155,90 @@ Inline, after both merge: the mimalloc global allocator, `crates/statglass-agent
 Demo: `link_probe` against liveoak through a 250 ms, 1 MB/s link: connected once, the last hour within about 10 s, every tier complete, no reconnects.
 Depends on: phase 1
 
-Behavior by lane, to be expanded into briefs with test cases during phase 1:
-
-- a, sync scheduling. Order after connecting: recent rows; the head hour when the 10 s cursor is missing or over an hour behind; M15, M1, S10; recent rows whenever due between pages. Page size starts at 32 KiB, floor 16 KiB, cap 256 KiB, and aims for about 1 s of transfer: the time measured is request to receipt, less the smallest heartbeat round trip seen, and never includes the mirror write. A heartbeat is lost only when no message at all has arrived for 30 s; a Pong still missing after 120 s ends the session. After a live hole over 10 s the ring refills with the next recent snapshot. The ring refills again when the head hour lands. Sync progress is published as a percentage at most once a second.
-- b, connections. A non-retryable failure on one route is held while others are pending and dropped when one succeeds; each route still verifies its own host key and identity, so a success is never less checked than today. `connect/tests.rs::non_retryable_failure_ends_the_race_during_grace` asserts the old rule and is replaced on purpose. `HANDSHAKE_TIMEOUT` 20 s, SSH connect 10 s on both dialers. `-oCompression=yes` for OpenSSH; russh with `flate2`, preferring `zlib@openssh.com`, falling back to none. Every connect, disconnect and scheduled retry is logged at info with host, route, duration and reason; repeated identical failures log once until they change.
-- c, mirror. `MirrorSink::head(epoch, page)` holds up to an hour of 10 s rows in memory beside `recent`, merged into `recent_rows`; dropped as durable pages cover them, on epoch change, and when S10 catches up. The Auto rule goes in the store's `auto_tier`, which every desktop chart, disk, stats and CLI read already uses: for a host with sync cursors, a tier counts only when its newest row reaches the next coarser tier's (less one coarse bucket), or, for S10, when the range starts within an hour of the newest M1 row, which the head covers. Otherwise the next coarser tier answers. A host sampled here has no cursors and is unaffected.
-- d, linger. Install and update run `loginctl enable-linger` for a user layout, verify it, and keep the existing warning when it fails.
+Sync, connections, mirror and linger. The full briefs follow the table.
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | crates/statglass-session/src/source.rs, crates/statglass-session/src/source/sync.rs, crates/statglass-session/src/source/page_size.rs, crates/statglass-session/src/source/policy.rs, crates/statglass-session/src/source/recent.rs, crates/statglass-session/src/source/quiesce.rs, crates/statglass-session/src/source/phone_tests.rs, scripts/architecture/rust-size-ceilings.txt | contracts | crates/statglass-session/src/source/long_link_tests.rs | opus | pending | | |
-| b | M | crates/statglass-session/src/connect.rs, crates/statglass-session/src/connect/, crates/statglass-remote/src/transport.rs, crates/statglass-ssh/src/, crates/statglass-session/src/source/status.rs, crates/statglass-session/src/source/transition_log.rs | contracts | crates/statglass-session/src/connect/route_tests.rs | opus | pending | | |
-| c | M | crates/statglass-session/src/mirror.rs, crates/statglass-session/src/mirror/, crates/statglass-session/src/mirror_sink.rs, crates/statglass-session/src/mirror_policy.rs, crates/statglass-session/src/recent_rows.rs, crates/statglass-store/src/reader/tiers.rs, crates/statglass-store/src/reader/sync_coverage.rs | contracts | crates/statglass-session/src/mirror/head_tests.rs | opus | pending | | |
-| d | S | crates/statglass-remote/src/agent_install/ | contracts | | sonnet | pending | | |
+| a | M | crates/statglass-session/src/source.rs, crates/statglass-session/src/source/sync.rs, crates/statglass-session/src/source/page_size.rs, crates/statglass-session/src/source/policy.rs, crates/statglass-session/src/source/recent.rs, crates/statglass-session/src/source/quiesce.rs, crates/statglass-session/src/source/route_watch.rs, crates/statglass-session/src/source/phone_tests.rs, crates/statglass-session/src/source/long_link_tests.rs, scripts/architecture/rust-size-ceilings.txt | contracts, crates/statglass-session/src/mirror_sink.rs | | opus | pending | | its cases pass, `cargo test -p statglass-session` passes |
+| b | M | crates/statglass-session/src/connect.rs, crates/statglass-session/src/connect/, crates/statglass-remote/src/transport.rs, crates/statglass-remote/src/transport/, crates/statglass-ssh/src/, crates/statglass-ssh/tests/, crates/statglass-session/src/source/status.rs, crates/statglass-session/src/source/status/, crates/statglass-session/src/source/transition_log.rs | contracts, crates/statglass-session/src/error.rs | | opus | pending | | its cases pass, the session, ssh and remote suites pass |
+| c | M | crates/statglass-session/src/mirror.rs, crates/statglass-session/src/mirror/, crates/statglass-session/src/mirror_policy.rs, crates/statglass-session/src/recent_rows.rs, crates/statglass-store/src/reader.rs, crates/statglass-store/src/reader/tiers.rs, crates/statglass-store/src/reader/sync_coverage.rs, crates/statglass-store/tests/sync_coverage.rs, crates/statglass-engine/src/history_store.rs | contracts, crates/statglass-engine/src/history_queries.rs | | opus | pending | | its cases pass, the store, engine and session suites pass |
+| d | S | crates/statglass-remote/src/agent_install/ | contracts | | sonnet | pending | | its cases pass, `cargo test -p statglass-remote agent_install` passes |
 
-Phase 2 scaffold: `MirrorSink::head(&self, epoch: Uuid, page: SyncPage) -> Result<(), MirrorError>` with a default that accepts and ignores; `TransitionLog::observe(&mut self, host, &ConnectionStatus)` called from `run_loop` at each published change; the new deadlines with `make bindings` (`REMOTE_DIAL_TIMEOUT_MS` is generated); the `flate2` feature; and `crates/statglass-remote/examples/link_probe.rs`, a real client over a shaped link.
+Lanes own the tests they write; each brief lists the cases. Lane b is `Review: lane`, because it changes what a host-key, sign-in or identity failure does.
 
-Lane b is `Review: lane`, because it changes what a host-key, sign-in or identity failure does.
+Phase 2 scaffold: `MirrorSink::head` with a default that accepts and ignores; `ConnectionStatus.sync_percent: Option<u8>`; stub `source/transition_log.rs`, called from `run_loop` and `run`; the new deadlines with `make bindings`; russh's `flate2` feature; `Reader::set_memory_from` and `HistoryStore::set_memory_from` stubs; `crates/statglass-remote/examples/link_probe.rs`, a real client over a shaped link.
+
+```rust
+// mirror_sink.rs
+/// Takes a page of the newest hour, ahead of the durable cursor. Held in memory only.
+/// Pages of one head arrive in order; `first` starts a new head and drops the old one.
+fn head(&self, page: SyncPage, first: bool) -> Result<(), MirrorError>;
+
+// store reader.rs / engine history_store.rs
+/// 10 s rows from this time on are held in memory beside the store, so an Auto read that
+/// starts there may use the 10 s tier while its durable rows are still arriving.
+pub fn set_memory_from(&mut self, from_ms: Option<i64>);   // Reader
+pub fn set_memory_from(&self, from_ms: Option<i64>);       // HistoryStore: applied to each pooled reader
+
+// source/transition_log.rs
+impl TransitionLog { pub(super) fn observe(&mut self, host: HostId, status: &ConnectionStatus); }
+```
+
+#### Lane 2a brief
+
+- Goal: over a 250 ms, 1 MB/s link the last hour arrives first, then the rest of history, without the session ending or the recent minutes going stale.
+- Interface: `source/sync.rs` owns what is asked for and in which order; `source/page_size.rs` is a pure `PageSize` (`new`, `bytes`, `observe(received_bytes, elapsed, min_rtt)`). `source.rs` keeps the message loop, below its present ceiling. `adapt_page_bytes` goes.
+- Behavior:
+  - Order after connecting, with a mirror: recent rows if wanted; the head hour (S10, `after: None`, `from_ms: now - 1 h`, then the page's own `last_seq` as cursor with the same `from_ms`) when the durable S10 cursor is missing or the S10 watermark is over an hour behind; then M15, M1, S10 from their durable cursors. Head pages go to `MirrorSink::head`, never `ingest`. A failed, truncated or rejected head sets `history_error` and the ordinary sync goes on without it.
+  - Recent rows stay due every 15 or 30 s during a sync, between two pages. One history request is outstanding at a time, always.
+  - Page size starts at 32 KiB, floor 16 KiB, cap 256 KiB, aiming for 1 s of transfer. Transfer time is request to receipt less the smallest heartbeat round trip seen this session, and never includes the mirror write. At most doubles or halves per page.
+  - A request times out after 60 s with no message at all, or 120 s in any case. The heartbeat is lost only when no message of any kind has arrived for 30 s while a Ping is outstanding, or when that Pong is 120 s late. Path probes (`route_watch`) keep their 5 s rule.
+  - `write` over a slow link: the 30 s in `codec` applies; no other change.
+  - After the head lands, and after a hole of more than 10 s beyond the frame interval in the live stream on one timeline, the live ring refills once from the next recent snapshot (`ring_filled = false`), on a new timeline as today.
+  - `sync_percent`: `None` unless this round began more than 10 minutes behind on some tier. Otherwise 0 to 100 over the round's rows, each tier weighted by the rows between where it starts and now, moved by the newest `bucket_ts` received; never goes down within a round; published at most once a second; `None` when the round ends or the session does.
+  - The phone (no mirror) is unchanged except for the page-independent parts: heartbeat and refill rules.
+- Entry points: every reader and writer of `next_tier`, `in_flight`, `recent_pending`, `history_failed`, `timed_out`, `ring_filled` and `page_bytes` in `source.rs`, `policy.rs`, `recent.rs`, `quiesce.rs`; `control_changed` restarts a sync when detail starts.
+- Cases: the order above against a scripted host; head skipped when under an hour behind; head pages use the ephemeral cursor and the durable cursor is untouched; a new head starts after a reconnect; recent rows asked between two pages of a long sync; a 0.17.0 host (same messages) syncs; page size table (fast LAN grows to the cap, 250 ms and 1 MB/s reaches at least 128 KiB, 50 KB/s settles between the floor and 64 KiB, a slow mirror write does not shrink it); a Pong held behind 40 s of other messages does not end the session, silence for 30 s does; a live hole refills the ring once; `sync_percent` rises, ends and is absent for a short catch-up.
+- Mutations: send head pages to `ingest`; measure page time after the mirror write; drop the RTT from the page-size sum; block recent rows until the last tier; count only Pongs as life.
+- Out of scope: wire changes, request ids, parallel requests, the UI.
+
+#### Lane 2b brief
+
+- Goal: a host connects if any of its routes works, whatever the others answer, and the log says what happened to every connection.
+- Behavior:
+  - `connect_routes`: a non-retryable failure joins `failures` like any other. A session wins by the same preference and grace rules as today. Two sessions with different identities still fail as `Identity`. With no session: any retryable failure gives `RemoteError::Routes` (retryable, as today); otherwise the first non-retryable failure in target order, unchanged. Single-target endpoints are unchanged.
+  - `record_failure` reads `identity_changed`, `incompatible`, `incompatible_side` and `remote_version` from the first route in a `Routes` error that carries them. `failure_kind` keeps its priority order.
+  - `preferred_error` (used by one-shot `connect`) returns the most telling cause as today; check it with mixed failures.
+  - `HANDSHAKE_TIMEOUT` 20 s and SSH connect 10 s on both dialers (scaffold sets the constants).
+  - `-oCompression=yes` on the monitoring session only (`OpenSshDialer::command`), not on install or upload commands. russh: prefer `zlib@openssh.com`, then `none`; never legacy `zlib`, which compresses before authentication.
+  - `TransitionLog::observe`: info for connected (host, route, version), session ended (seconds, reason) and a failed attempt (reason, attempt, seconds to the next); the same failure repeating logs once until it changes or a connection succeeds. No addresses or user names beyond what today's error text holds.
+- Entry points: `connect`, `connect_routes`, `next_session`, `promote` in `route_watch.rs` (calls `connect`); `record_failure`, `record_connected`, `record_panic`, `record_stopped`.
+- Cases: LAN host-key failure then a Tailscale success, and the reverse order; sign-in failure likewise; host-key failure on one route and timeout on the other retries and still reports both route failures; identity mismatch plus timeout still offers re-pairing; incompatible plus timeout still reports the side; two non-retryable failures do not retry; different identities still refuse. The ssh command carries compression for monitoring and not for install. russh negotiates compression with the Docker OpenSSH fixture when present, and a server without it still connects (config-level test where Docker is absent). Repeated failure logs once.
+- `connect/tests.rs::non_retryable_failure_ends_the_race_during_grace` asserts the old rule: replace it with the first case.
+- Mutations: return on the first non-retryable failure; treat `Routes` as non-retryable when any member is; take identity facts from the top-level error only; let the first success win over a preferred route within grace.
+- Out of scope: trusting or changing any host key, new failure kinds, the UI.
+
+#### Lane 2c brief
+
+- Goal: while history is still arriving, a chart shows the best data the mirror has instead of a blank stretch.
+- Behavior:
+  - `Mirror::head` validates like `ingest` (epoch, layouts, caps, grid, at most an hour before the newest row) and keeps S10 rows in memory. `first` drops the previous head. Rows a durable page has committed leave the head by the same rule as `recent`; the head clears on an epoch change and once the S10 watermark passes its newest row. Never more than 400 rows.
+  - `recent_rows` returns head and recent rows, recent winning for the same bucket and layout.
+  - The mirror tells its `HistoryStore` where in-memory rows begin (`set_memory_from`, the oldest head row, contiguous with the recent snapshot) and clears it with the head.
+  - `auto_tier` for a host with a row in `cursors`: S10 counts when its newest row is within 5 minutes of the newest M1 row (the recent snapshot's span), or when the range starts at or after `memory_from`; M1 counts when its newest row is within 15 minutes of the newest M15 row. A tier that does not count gives way to the next coarser. If the coarser tier holds no rows at all, keep the finer one. A host without cursors behaves exactly as today. `Fixed` and `Covered` choices are unchanged.
+  - `SyncWatermark` keeps its meaning: durable rows only.
+- Entry points: `cursor` (epoch change), `ingest`, `recent`, `prune`, `ring_history` in `mirror.rs`; every caller of `auto_tier` and `auto_tier_for`; pooled readers in `HistoryStore::read`, `reset` and `reopen`.
+- Cases: 24 h read midway through the S10 sync answers from M1, and from S10 once done; 7 day read midway through M1 answers from M15; first ever sync with only M15 present; last hour from the head while S10 is hours behind; the same read with no head (app restarted, host offline) answers from M1; head dropped on epoch change and as durable rows cover it; a head page with a wrong epoch or bad row is rejected and changes nothing; a local host never changes tier; the steady one-minute lag between tiers does not flip the tier.
+- Mutations: count the head in the watermark; ignore `memory_from`; apply the rule to a host without cursors; keep the head after an epoch change.
+- Out of scope: gap rows, the wire, the UI. `MirrorPolicy::auto_choice` stays as it is.
+
+#### Lane 2d brief
+
+- Goal: an agent installed for a user keeps running after that user logs out, without the person having to know about linger.
+- Behavior: for a user layout, `activate` and `restart` run `loginctl enable-linger` for the target user before starting the unit, tolerate failure (no polkit permission, no `loginctl`) without failing the install, and verify the result with `loginctl show-user --property=Linger`. When it is still off, the existing warning, with its sudo command, is returned with the result; when it is on, there is no warning. `probe.warnings` before an install says linger will be turned on only if it is off, in the same place as today. System layouts do nothing.
+- Entry points: `activate`, `restart`, `roll_back` (leaves linger alone), `probe.rs::warnings`, `flows.rs`, and the Docker lifecycle tests (`make remote-scripts-test`), whose `loginctl` stub must record the call.
+- Cases: on after install, on after update, already on, refused, missing `loginctl`, system layout.
+- Mutations: fail the install when linger is refused; skip the update path; report success without checking.
 
 ### Phase 3: both apps say what is happening
 
@@ -194,5 +262,9 @@ Rust publishes the facts, both apps word them from `@statglass/core`: sync progr
 - Rejected: writing the head hour into the mirror's tables. `SyncWatermark` is defined as the newest durable row, so rows ahead of the cursor would claim history that has not synced.
 
 - 2026-12-23: plan critique (opus): eight findings, all applied. Mixed route failures keep their re-pair and update facts; the history lane reports errors and is never aborted; lag recovery drains in order; the tier rule moved into the store; phase 2's shared pieces moved to its scaffold; the connection lane is marked for review; the checkpoint fix is inline.
+- 2026-12-23: lane 1/a merged (e9529ffb). Accepted: pages of several items trust the size estimate and only a page of one item is encoded to check the 256 KiB cap; a missing layout on the one row read past a page reports `Corrupt` a page earlier than before; `reader/page.rs` is 389 production lines, wire costs included.
+- 2026-12-23: lane 1/b merged (be040a25). check-lane's `xit(` hit is `fn exit(` in a tracing subscriber, not a skipped test. `sessions.rs` changed with the behavior: the frame now precedes process rows, and a viewer that stops reading is dropped after 30 s, not 10 s. Accepted: a history place frees when its read finishes, before the reply is written; the lag line is not rate limited; `Interest` still sends `latest_frame`, as before.
+- 2026-12-23: worktrees sharing one CARGO_TARGET_DIR overwrite each other's workspace crates, so from phase 2 each lane uses its own target directory.
+- 2026-12-23: mimalloc as Rust's allocator alone did not hold: SQLite's C allocations kept growing in Zig's `malloc` (one 10-round run looked level, three later runs reached about 400 MiB after 5). The `override` feature covers C too and stays level. D-166 has the numbers.
 
 ## Follow-ups

@@ -167,6 +167,13 @@
       "churnLateGrowthMiB": 4
     }
   },
+  "agent": {
+    "rss": {
+      "_doc": "Anonymous resident memory of the release musl agent (D-166), crates/statglass-agent/tests/rss_gate.rs: five rounds of four viewers each syncing 4,000 rows of 280 series at 16 KiB pages. Measured 2026-12-23: aarch64 peak 116 to 132, settled 98 to 107; x86_64 under emulation peak 150, settled 97. The limits leave room for runs and architectures to differ and stay well under what the build's own malloc reaches in the same run (333, still climbing). The unit's MemoryHigh is 256.",
+      "peakMiB": 200,
+      "settledMiB": 160
+    }
+  },
   "coalition": {
     "_doc": "Whole-app CPU (D-067), scripts/bench-coalition.sh: the packaged app plus every WebKit helper macOS holds it responsible for, proc_pid_rusage CPU time, percent of one core. target is the product budget from plan/architecture.md and is fixed: changing it is a user decision, not a ratchet. baseline is the last measurement on the dev M3 Max (D-073); a run more than regressionPct over it fails (twice in a row), and every run prints its distance to target. The target covers the backgrounded app only: menu bar items, no popover, no dashboard or onboarding window (D-088). Visible scenarios (popover, overview, processes) have no product target; visible.baseline holds the highest of five or more clean runs per scenario (empty until measured), and a run more than visible.regressionPct over it is reported, failing only once visible.blocking is true (promotion is its own decision). performanceMode is checked by scripts/bench-perf-mode.sh (make bench-perf-mode), never by this script: the median off-minus-on saving over `pairs` parallel pairs must reach minSavingPp per case, in percentage points of one core.",
     "target": {
