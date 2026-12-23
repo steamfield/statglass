@@ -275,6 +275,7 @@ Depends on: phase 2
 
 ### Phase 4: the map, the check and the docs
 
+Tag: deliver-test-quality-phase-4
 Demo: `make test-layout` passes, and a stray `foo-regressions.test.ts` makes it fail with the file name and the rule.
 Depends on: phase 3
 
