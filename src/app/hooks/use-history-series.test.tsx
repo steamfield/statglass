@@ -1,3 +1,4 @@
+import { formatClock } from "@core/format";
 import { createMockTransport } from "@core/mock-transport";
 import { historyKeys } from "@core/query-keys";
 import { act, waitFor } from "@testing-library/react";
@@ -6,6 +7,7 @@ import { ChartRangeProvider } from "~/stores/chart-range";
 import { HostStoreProvider } from "~/stores/host-store";
 import { renderWithProviders } from "../../../tests/test-utils";
 import { useChartWindow } from "./use-chart-window";
+import { useModuleChart } from "./use-module-chart";
 import { useModuleSeries } from "./use-module-series";
 import { useRangeScope } from "./use-range-scope";
 import type { WindowSeries } from "./use-window-series";
@@ -206,6 +208,32 @@ it("keeps fixed chart samples and summary bounds fixed when new live frames arri
   );
   await waitFor(() => expect(latest.intervalMs).toBe(1000));
   expect(scope.range?.toMs).toBe(NOW + 120_000);
+});
+
+it("labels a fixed range with its own times while its answer is on its way", async () => {
+  const end = NOW - 24 * HOUR;
+  const transport = createMockTransport({
+    now: () => NOW,
+    chartWindow: { absolute: { from_ms: end - 6 * HOUR, to_ms: end } },
+  });
+  onTestFinished(() => transport.dispose());
+  transport.queryHistory = () => new Promise(() => {});
+  let ticks: string[] = [];
+  function Axis() {
+    ticks = useModuleChart(["cpu.total"], 6 * HOUR, "cpu", { ticks: 3 }).xTicks;
+    return null;
+  }
+  renderWithProviders(
+    <ChartRangeProvider>
+      <Axis />
+    </ChartRangeProvider>,
+    { transport }
+  );
+  await waitFor(() =>
+    expect(ticks).toEqual(
+      [end - 6 * HOUR, end - 3 * HOUR, end].map((ms) => formatClock(ms))
+    )
+  );
 });
 
 it("draws history copied into a fixed range within seconds", async () => {

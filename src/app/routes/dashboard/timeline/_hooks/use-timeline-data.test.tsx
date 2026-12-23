@@ -539,7 +539,7 @@ describe("useTimelineData when the call itself fails", () => {
   });
 });
 
-it("reads a page again each minute until its missing span is copied", async () => {
+it("reads a page again every few seconds until its missing span is copied", async () => {
   vi.useFakeTimers({ now: NOW });
   const transport = createMockTransport({
     scenarios: ["remote-syncing"],
@@ -565,6 +565,9 @@ it("reads a page again each minute until its missing span is copied", async () =
   expect(latest?.unsynced).toHaveLength(1);
   const before = cpuBuckets().length;
   expect(read).toHaveBeenCalledTimes(1);
+  await act(() => vi.advanceTimersByTimeAsync(3_000));
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(latest).toMatchObject({ copying: true });
   act(() =>
     transport.pushRemoteStatus("remote-syncing", {
       sync: "current",
@@ -574,9 +577,9 @@ it("reads a page again each minute until its missing span is copied", async () =
   await act(() => vi.advanceTimersByTimeAsync(MIN));
   expect(latest?.unsynced).toEqual([]);
   expect(cpuBuckets().length).toBeGreaterThan(before);
-  expect(read).toHaveBeenCalledTimes(2);
+  expect(read).toHaveBeenCalledTimes(3);
   await act(() => vi.advanceTimersByTimeAsync(5 * MIN));
-  expect(read).toHaveBeenCalledTimes(2);
+  expect(read).toHaveBeenCalledTimes(3);
 });
 
 it("draws copied history while following Live, whose tail reads never reach it", async () => {

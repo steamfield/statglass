@@ -53,7 +53,10 @@ describe("MirrorBars", () => {
   });
 
   it("draws the part still on its way as loading, beside the bars it has", () => {
-    const { container } = render(<MirrorBars {...props} pendingFrac={0.5} />);
+    const { container, getByRole } = render(
+      <MirrorBars {...props} pendingFrac={0.5} />
+    );
+    expect(getByRole("img")).toHaveAttribute("aria-busy", "true");
     const mark = container.querySelector<HTMLElement>("[data-chart-loading]");
     expect(mark?.style.width).toBe("50.00%");
     const heights = [...container.querySelectorAll<HTMLElement>(".flex-1")].map(

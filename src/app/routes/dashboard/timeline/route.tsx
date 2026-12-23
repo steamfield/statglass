@@ -218,6 +218,7 @@ export default function TimelineRoute() {
           gaps={data.gaps}
           unsynced={data.unsynced}
           agent={agent}
+          copying={data.copying}
           events={events}
           fromMs={data.fromMs}
           toMs={data.toMs}

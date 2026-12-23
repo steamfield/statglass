@@ -33,6 +33,8 @@ export interface RemoteBandFacts {
   unsynced?: readonly UnsyncedSpan[] | undefined;
   /** The host records with the headless agent (Linux). */
   agent?: boolean | undefined;
+  /** The host is sending those spans now. */
+  copying?: boolean | undefined;
 }
 
 /** The Timeline's bands: clock times fit on 1h, durations on 24h. */
@@ -41,11 +43,12 @@ export function timelineBands(
   fromMs: number,
   toMs: number,
   span: Span,
-  { unsynced = [], agent = false }: RemoteBandFacts = {}
+  { unsynced = [], agent = false, copying = false }: RemoteBandFacts = {}
 ): Band[] {
   return gapBands(gaps, fromMs, toMs, {
     style: span === "1h" ? "clock" : "duration",
     agent,
+    copying,
     unsynced: mergeUnsynced(unsynced),
   });
 }

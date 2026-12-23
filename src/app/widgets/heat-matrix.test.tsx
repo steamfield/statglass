@@ -68,14 +68,17 @@ describe("HeatMatrix", () => {
       expect(getByText(label)).toBeInTheDocument();
     const grids = [...container.querySelectorAll(".grid.gap-px")];
     expect(grids).toHaveLength(3);
-    for (const cover of container.querySelectorAll("[data-wipe-cover]"))
-      expect(cover).not.toHaveClass("invisible");
+    const covers = [...container.querySelectorAll("[data-wipe-cover]")];
+    expect(covers).toHaveLength(3);
+    for (const cover of covers) expect(cover).not.toHaveClass("invisible");
     expect(animate).not.toHaveBeenCalled();
     rerender(<HeatMatrix {...data} loading={false} />);
     expect(container.querySelector("[data-chart-loading]")).toBeNull();
     expect([...container.querySelectorAll(".grid.gap-px")]).toEqual(grids);
-    for (const cover of container.querySelectorAll("[data-wipe-cover]"))
-      expect(cover).toHaveClass("invisible");
+    expect([...container.querySelectorAll("[data-wipe-cover]")]).toEqual(
+      covers
+    );
+    for (const cover of covers) expect(cover).toHaveClass("invisible");
     expect(root).not.toHaveAttribute("aria-busy");
     expect(animate.mock.contexts).toEqual(expect.arrayContaining(grids));
     const moved = animate.mock.calls.length;
@@ -117,6 +120,32 @@ describe("HeatMatrix", () => {
     expect(
       container.querySelector<HTMLElement>("[data-chart-loading]")?.style.width
     ).toBe("50.00%");
+  });
+
+  it("leaves the columns of every part on its way empty", () => {
+    const part = { label: "Loading", pending: true };
+    const { container, getByRole } = render(
+      <HeatMatrix
+        {...props}
+        rows={[
+          {
+            id: "a",
+            label: "Zone 01",
+            now: 65,
+            buckets: [null, null, null, 65],
+          },
+        ]}
+        endMs={30_000}
+        gaps={[
+          { ...part, fromMs: 0, toMs: 10_000 },
+          { ...part, fromMs: 20_000, toMs: 30_000 },
+        ]}
+      />
+    );
+    expect(
+      cellsOf(container).map((cell) => cell.hasAttribute("data-gap"))
+    ).toEqual([false, true, false, false]);
+    expect(getByRole("img")).toHaveAttribute("aria-busy", "true");
   });
 
   it("does not draw a loading mark without rows", () => {

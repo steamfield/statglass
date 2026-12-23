@@ -136,11 +136,12 @@ describe("StreamArea with older history on its way", () => {
   });
 
   it("draws that part as loading instead of as a gap, beside the data it has", () => {
-    const { container, queryByRole } = render(
+    const { container, getByRole, queryByRole } = render(
       <StreamArea {...arriving(lead.toMs)} />
     );
     const mark = container.querySelector<HTMLElement>("[data-chart-loading]");
     expect(mark?.style.width).toBe("50.00%");
+    expect(getByRole("img")).toHaveAttribute("aria-busy", "true");
     expect(queryByRole("note")).toBeNull();
     expect(container.querySelectorAll("path[data-line]")).toHaveLength(1);
   });

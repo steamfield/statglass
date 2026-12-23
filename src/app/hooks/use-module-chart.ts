@@ -66,8 +66,8 @@ export function useModuleChart(
       : bands;
   // Before the first answer the axis already spans the range the chart will show.
   const { fromMs, toMs } =
-    series.tEndMs === 0 && live
-      ? { fromMs: -windowMs, toMs: 0 }
+    series.tEndMs === 0
+      ? { fromMs: (endMs ?? 0) - windowMs, toMs: endMs ?? 0 }
       : seriesRange(series);
   return {
     series,

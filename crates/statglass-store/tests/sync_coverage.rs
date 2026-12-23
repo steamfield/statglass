@@ -173,6 +173,13 @@ fn a_range_inside_the_rows_held_in_memory_reads_the_ten_second_tier() {
         );
     }
 
+    // Ends where the held rows start, so none of them can answer it.
+    let before_held_rows = HistoryQuery {
+        to_ms: NOW - HOUR,
+        ..query(m.host, NOW - HOUR - 5 * MIN)
+    };
+    assert_eq!(reader.history(&before_held_rows).unwrap().tier, Tier::M1);
+
     reader.set_memory_from(None);
     assert_eq!(auto_tier(&mut reader, m.host, NOW - HOUR), Tier::M1);
 }

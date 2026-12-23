@@ -237,6 +237,26 @@ it("flushes a pending missing reading at the next bucket without further ticks",
   expect(vi.getTimerCount()).toBe(0);
 });
 
+it("stops the loading light when the first read fails", async () => {
+  const transport = createMockTransport({
+    autoTick: false,
+    historyRows: 1,
+    scenarios: ["hosts-dashboard"],
+  });
+  onTestFinished(() => transport.dispose());
+  vi.spyOn(transport, "queryHistory").mockResolvedValue({
+    status: "error",
+    error: { kind: "internal", message: "unreadable" },
+  });
+  renderWithProviders(<RemoteHostCard id="remote-build" origin="tl" />, {
+    transport,
+  });
+  const card = await screen.findByRole("region", { name: "build" });
+  expect(card.querySelector("[data-chart-loading]")).toBeInTheDocument();
+  await screen.findByText(/Couldn't load recent history for build|unreadable/);
+  expect(card.querySelector("[data-chart-loading]")).toBeNull();
+});
+
 it("draws the part of a host's day still being copied as loading, not as a gap", async () => {
   const transport = createMockTransport({
     autoTick: false,
@@ -249,11 +269,11 @@ it("draws the part of a host's day still being copied as loading, not as a gap",
     transport,
   });
   const card = await screen.findByRole("region", { name: "syncing" });
+  const plot = () => within(card).getByRole("img", { name: /^CPU/ });
   await waitFor(() =>
-    expect(within(card).getByRole("img", { name: /^CPU/ })).not.toHaveAttribute(
-      "aria-busy"
-    )
+    expect(plot().querySelector("[data-line]")).not.toHaveAttribute("d", "")
   );
+  expect(plot()).toHaveAttribute("aria-busy", "true");
   expect(card.querySelector("[data-chart-loading]")).toBeInTheDocument();
   expect(
     within(card).queryByRole("note", { name: /synced|Loading/ })

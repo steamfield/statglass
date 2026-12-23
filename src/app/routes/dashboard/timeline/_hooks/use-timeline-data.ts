@@ -21,9 +21,11 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useIsLocalHost } from "~/hooks/use-is-local-host";
 import { useOpenEdge } from "~/hooks/use-range-scope";
+import { useCopyingHistory } from "~/hooks/use-remote-hosts";
 import { useHostClock } from "~/lib/host-clock";
+import { copyPollMs, copyStaleMs } from "~/lib/queries/copying";
 import { holdWhile } from "~/lib/queries/hold";
-import { MINUTE_POLL_MS } from "~/lib/queries/timing";
+import { HISTORY_STALE_MS } from "~/lib/queries/timing";
 import { useTransport } from "~/lib/transport-context";
 import { useHostId } from "~/stores/host-store";
 import { type Bucket, combineSeries } from "../_lib/buckets";
@@ -57,6 +59,8 @@ export interface TimelineData {
   gaps: Gap[];
   /** Spans of a remote host's history this Mac has not copied yet, from every lane's page. */
   unsynced: UnsyncedSpan[];
+  /** The host is sending those spans now. */
+  copying: boolean;
   loading: boolean;
   /** A typed `CommandFailure` or a rejected call; both show as a failure. */
   error: Error | null;
@@ -94,6 +98,7 @@ export function useTimelineData(
   const clock = useHostClock();
   const transport = useTransport();
   const hostId = useHostId();
+  const copying = useCopyingHistory(hostId);
   const queryClient = useQueryClient();
   const live = view.endMs === null;
   const spanMs = view.windowMs;
@@ -148,7 +153,9 @@ export function useTimelineData(
       // tail merge restarts this timer, so while following Live the
       // bucket-close effect below does it.
       refetchInterval: ({ state }: Query<HistoryPage>) =>
-        state.data?.unsynced.length ? MINUTE_POLL_MS : false,
+        copyPollMs(state.data, copying),
+      staleTime: ({ state }: Query<HistoryPage>) =>
+        copyStaleMs(state.data, HISTORY_STALE_MS),
     })),
   });
 
@@ -193,9 +200,9 @@ export function useTimelineData(
       // Not read yet, or being read: that read is through now.
       if (!state?.data || state.fetchStatus === "fetching") return;
       const wholeAt = wholeReadAt.current.get(queryKey) ?? 0;
+      const poll = copyPollMs(state.data, copying);
       const copied =
-        state.data.unsynced.length > 0 &&
-        requestedAt - wholeAt >= MINUTE_POLL_MS - FRAME_JITTER_MS;
+        poll !== false && requestedAt - wholeAt >= poll - FRAME_JITTER_MS;
       const tail = copied
         ? null
         : tailRange(
@@ -239,6 +246,7 @@ export function useTimelineData(
     });
   }, [
     clock,
+    copying,
     live,
     liveEdge,
     bucketMs,
@@ -294,6 +302,7 @@ export function useTimelineData(
     lanes: data.laneData,
     gaps: data.gaps,
     unsynced: data.unsynced,
+    copying,
     loading: queries.some((q) => q.isPending || (q.isError && q.isFetching)),
     retry: () => {
       for (const query of queries) if (query.isError) void query.refetch();

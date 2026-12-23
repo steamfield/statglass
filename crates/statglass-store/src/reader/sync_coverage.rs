@@ -59,19 +59,19 @@ fn keeps_up(finer: Option<i64>, coarser: Option<i64>, lag_ms: i64) -> bool {
 
 impl Reader {
     /// 10 s rows from this time on are held in memory beside the store, so an Auto read
-    /// that starts there, or a few minutes before, may use the 10 s tier while its durable rows are still arriving.
-    /// `None` when nothing is held. Applies to reads that merge in-memory rows; a CSV
+    /// that starts there, or a few minutes before, may use the 10 s tier while its durable
+    /// rows are still arriving. `None` when nothing is held. Applies to reads that merge in-memory rows; a CSV
     /// export reads stored rows alone and ignores it.
     pub fn set_memory_from(&mut self, from_ms: Option<i64>) {
         self.memory_from = from_ms;
     }
 
-    /// `retained`, the tier retention allows for a range starting at `from_ms`, or a
+    /// `retained`, the tier retention allows for the range `from_ms..to_ms`, or a
     /// coarser one when `host_ref` is a mirror whose `retained` tier is still arriving.
     pub(super) fn synced_tier(
         &self,
         host_ref: i64,
-        from_ms: i64,
+        (from_ms, to_ms): (i64, i64),
         retained: Tier,
         memory_from: Option<i64>,
     ) -> Result<Tier> {
@@ -79,7 +79,8 @@ impl Reader {
             return Ok(retained);
         }
         if retained == Tier::S10
-            && memory_from.is_some_and(|held| from_ms >= held.saturating_sub(MEMORY_LEAD_MS))
+            && memory_from
+                .is_some_and(|held| from_ms >= held.saturating_sub(MEMORY_LEAD_MS) && to_ms > held)
         {
             return Ok(Tier::S10);
         }

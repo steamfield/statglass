@@ -90,6 +90,7 @@ export function LanesCard({
   gaps,
   unsynced,
   agent,
+  copying,
   events,
   fromMs,
   toMs,
@@ -158,8 +159,8 @@ export function LanesCard({
   }, [width, onPlotWidth]);
 
   const bands = useMemo(
-    () => timelineBands(gaps, fromMs, toMs, span, { unsynced, agent }),
-    [gaps, unsynced, agent, fromMs, toMs, span]
+    () => timelineBands(gaps, fromMs, toMs, span, { unsynced, agent, copying }),
+    [gaps, unsynced, agent, copying, fromMs, toMs, span]
   );
   // A gap under EDGE_DOT_MIN_PX wide gets no hollow edge dots, in whole
   // buckets so resizing re-models only when the cut moves by one.

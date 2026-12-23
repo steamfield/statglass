@@ -221,11 +221,13 @@ test("a process checkbox at the viewport edge stays under the pointer during foc
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.clock.setFixedTime(new Date("2026-10-13T17:30:05Z"));
   await page.goto("/?window=dashboard&route=/dashboard/disk&ticks=0");
-  await chartsReady(page);
   const checkbox = page.getByRole("checkbox", {
     name: "Select Xcode",
     exact: true,
   });
+  // The charts above settle into their final height with their first answer.
+  await expect(checkbox).toBeVisible();
+  await chartsReady(page);
   await checkbox.evaluate((element) => {
     const main = element.closest("main");
     if (!main) throw new Error("Process table must be inside the scrollport");

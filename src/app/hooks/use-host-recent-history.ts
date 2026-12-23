@@ -14,7 +14,8 @@ import {
 } from "~/hooks/use-chart-window";
 import { useCopyingHistory } from "~/hooks/use-remote-hosts";
 import { useHostSelection } from "~/lib/host-selection";
-import { COPY_POLL_MS, MINUTE_POLL_MS } from "~/lib/queries/timing";
+import { copyPollMs, copyStaleMs } from "~/lib/queries/copying";
+import { HISTORY_STALE_MS } from "~/lib/queries/timing";
 import { useTransport } from "~/lib/transport-context";
 
 const KEYS = ["cpu.total", "mem.used"];
@@ -141,13 +142,15 @@ export function useHostRecentHistory(
       return { page, fromMs, toMs };
     },
     refetchInterval: ({ state }) => {
-      const unsynced = Boolean(state.data?.page.unsynced.length);
-      if (unsynced && copying) return COPY_POLL_MS;
-      if (endMs === null)
-        return bucketMs - (Math.floor(clock.current()) % bucketMs);
-      return unsynced ? MINUTE_POLL_MS : false;
+      const poll = copyPollMs(state.data?.page, copying);
+      if (endMs !== null || (poll !== false && copying)) return poll;
+      return bucketMs - (Math.floor(clock.current()) % bucketMs);
     },
-    ...(endMs === null ? {} : { staleTime: "static" }),
+    staleTime: ({ state }) =>
+      copyStaleMs(
+        state.data?.page,
+        endMs === null ? HISTORY_STALE_MS : "static"
+      ),
   });
   const history = useMemo(
     () => (query.data ? cardHistory(query.data, agent, copying) : null),

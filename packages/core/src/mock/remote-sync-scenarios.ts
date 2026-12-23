@@ -90,11 +90,13 @@ export function staysReconnecting(
   );
 }
 
-/** One page of the newest history arrives this often, on a link far away. */
+/** Rows the host sends as soon as it connects, before any page. */
+const RECENT_MS = 5 * MINUTE_MS;
+/** One page of the newest hour arrives this often, on a link far away. */
 const HEAD_PAGE_MS = 1_500;
 const HEAD_PAGE_SPAN_MS = 8 * MINUTE_MS;
 
-/** How much of the newest history has arrived, `sinceMs` after the first request. */
+/** How much of the newest hour has arrived, oldest page first, `sinceMs` after the first request. */
 export function arrivedHead(
   status: RemoteHostStatus | undefined,
   sinceMs: number
@@ -132,12 +134,11 @@ export function agentGaps(nowMs: number): Gap[] {
  * What this Mac's copy of a remote host's page holds, and which parts of the
  * range it is missing (`unsynced`). A host that is still syncing has everything
  * up to `synced_through_ms` (nothing, when that is null) and, copied first, the
- * newest hour. A host that
- * isn't connected has nothing after it was last seen.
+ * newest hour. A host that isn't connected has nothing after it was last seen.
  *
  * @param seenBy - Whose clock `last_seen_ms` is on. Rust stamps the desktop's
  *   records with this Mac's time and the phone's with the host's.
- * @param headMs - How much of the newest history has arrived.
+ * @param headMs - How much of the newest hour has arrived, counted from its start.
  */
 export function mirroredPage(
   status: RemoteHostStatus | undefined,
@@ -147,44 +148,55 @@ export function mirroredPage(
   seenBy: "viewer" | "host",
   headMs = HOUR_MS
 ): HistoryPage {
-  const missing = status && missingSpan(status, nowMs, seenBy, headMs);
-  if (!missing) return page;
-  const [from, to] = missing;
-  const clipped = {
-    from_ms: Math.max(from, request.from_ms),
-    to_ms: Math.min(to, request.to_ms),
-  };
+  const missing = status
+    ? missingSpans(status, nowMs, seenBy, headMs).filter(
+        ([from, to]) => to > from
+      )
+    : [];
+  if (missing.length === 0) return page;
   return {
     ...page,
     series: page.series.map((series) => ({
       ...series,
-      points: series.points.filter((point) => point.t < from || point.t >= to),
+      points: series.points.filter((point) =>
+        missing.every(([from, to]) => point.t < from || point.t >= to)
+      ),
     })),
-    unsynced:
-      to - from > ORDINARY_LAG_MS && clipped.to_ms > clipped.from_ms
-        ? [clipped]
-        : [],
+    unsynced: missing
+      .filter(([from, to]) => to - from > ORDINARY_LAG_MS)
+      .map(([from, to]) => ({
+        from_ms: Math.max(from, request.from_ms),
+        to_ms: Math.min(to, request.to_ms),
+      }))
+      .filter((span) => span.to_ms > span.from_ms),
   };
 }
 
 /** Rust marks nothing for a shorter wait (`mirror/unsynced.rs`). */
 const ORDINARY_LAG_MS = 12 * MINUTE_MS;
 
-function missingSpan(
+type Missing = [from: number, to: number];
+
+function missingSpans(
   status: RemoteHostStatus,
   nowMs: number,
   seenBy: "viewer" | "host",
   headMs: number
-): [from: number, to: number] | null {
+): Missing[] {
   const offset = status.clock_offset_ms ?? 0;
   const hostNow = nowMs + offset;
   if (status.state !== "connected") {
     const seen = status.last_seen_ms ?? Number.NEGATIVE_INFINITY;
-    return [seenBy === "viewer" ? seen + offset : seen, hostNow];
+    return [[seenBy === "viewer" ? seen + offset : seen, hostNow]];
   }
-  if (status.sync !== "catching_up") return null;
+  if (status.sync !== "catching_up") return [];
   if (status.synced_through_ms === null)
-    return [Number.NEGATIVE_INFINITY, hostNow - headMs];
-  if (status.sync_percent === null) return null;
-  return [status.synced_through_ms, hostNow - HOUR_MS];
+    return headMs === 0
+      ? [[Number.NEGATIVE_INFINITY, hostNow - RECENT_MS]]
+      : [
+          [Number.NEGATIVE_INFINITY, hostNow - HOUR_MS],
+          [hostNow - HOUR_MS + headMs, hostNow - RECENT_MS],
+        ];
+  if (status.sync_percent === null) return [];
+  return [[status.synced_through_ms, hostNow - HOUR_MS]];
 }

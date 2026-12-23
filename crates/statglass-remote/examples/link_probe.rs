@@ -197,7 +197,10 @@ fn cpu_minutes(mirror: &Mirror, host: HostId) -> usize {
         .history_through_now(&query, || mirror.recent_rows(query.from_ms, to_ms))
         .unwrap();
     let points = read.series.first().map_or(&[][..], |series| &series.points);
-    let minutes: std::collections::BTreeSet<_> = points.iter().map(|p| p.t / 60_000).collect();
+    let minutes: std::collections::BTreeSet<_> = points
+        .iter()
+        .map(|p| (p.t - query.from_ms) / 60_000)
+        .collect();
     minutes.len()
 }
 

@@ -90,7 +90,7 @@ it("remote-gaps records the reasons a Linux host has", async () => {
   expect(page.unsynced).toEqual([]);
 });
 
-it("remote-first-sync sends a new host's last hour newest first, page by page", async () => {
+it("remote-first-sync holds a new host's last minutes, then fills its last hour from the start", async () => {
   let now = NOW;
   const transport = createMockTransport({
     scenarios: ["remote-first-sync"],
@@ -98,6 +98,7 @@ it("remote-first-sync sends a new host's last hour newest first, page by page", 
     now: () => now,
   });
   onTestFinished(() => transport.dispose());
+  /** Each part still missing, in minutes before now. */
   const missingMinutes = async () => {
     const to = now + 120_000;
     const page = await transport.queryHistory({
@@ -109,14 +110,16 @@ it("remote-first-sync sends a new host's last hour newest first, page by page", 
       max_points: 2000,
     });
     if (page.status === "error") throw new Error("history failed");
-    const [span] = page.data.unsynced;
     const points = page.data.series[0]?.points ?? [];
-    expect(points.every((p) => !span || p.t >= span.to_ms)).toBe(true);
-    return span ? (span.to_ms - span.from_ms) / 60_000 : 0;
+    expect(points.length).toBeGreaterThan(0);
+    return page.data.unsynced.map(({ from_ms, to_ms }) => {
+      expect(points.some((p) => p.t >= from_ms && p.t < to_ms)).toBe(false);
+      return [(to - from_ms) / 60_000, (to - to_ms) / 60_000];
+    });
   };
-  expect(await missingMinutes()).toBe(60);
+  expect(await missingMinutes()).toEqual([[60, 5]]);
   now += 3_000;
-  expect(await missingMinutes()).toBe(44);
+  expect(await missingMinutes()).toEqual([[44, 5]]);
   now += 12_000;
-  expect(await missingMinutes()).toBe(0);
+  expect(await missingMinutes()).toEqual([]);
 });

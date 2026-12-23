@@ -5158,9 +5158,11 @@ popped in at once with a small settle.
 3. History a connected host is still sending is loading, not a gap (`copying` in
    `gapBands`). Hatching keeps one meaning: nothing was recorded, or nobody is sending it.
 4. While a host is sending, charts re-read every 3 s, and for 6 s after it ends so the last
-   part is never marked missing. Otherwise the minute poll stays.
-5. The order matches the sync: a viewer fetches a host's newest hour first, newest page
-   first, in pages that start at 64 KiB. On a link that queues, process rows (the largest
+   part is never marked missing. A page with no rows at all is re-read the same way. Otherwise the minute poll stays.
+5. The sync serves the default range first: a viewer has a host's last five minutes on
+   connecting, then fetches its newest hour before anything older, in pages that start at
+   64 KiB. Pages inside that hour come oldest first, so a chart longer than an hour can
+   show two loading parts for a moment. An hour's chart takes the whole hour in one go. On a link that queues, process rows (the largest
    live messages) slow down, from every 8 s until the link is known up to 16 times their
    normal period, so they don't hold up history.
 

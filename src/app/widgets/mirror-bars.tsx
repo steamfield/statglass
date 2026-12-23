@@ -35,7 +35,11 @@ export function MirrorBars(data: MirrorBarsProps) {
   const pending = loading ? 1 : pendingFrac;
   const axis = `${upHeight + 1}px`;
   const { slots: n, up, down, ariaLabel } = mirrorBarsModel(data);
-  const plotRef = useWipe<HTMLDivElement>(pending);
+  const plotRef = useWipe<HTMLDivElement>(pending, {
+    endMs: tEndMs ?? 0,
+    spanMs: n * intervalMs,
+    stepMs: intervalMs,
+  });
   const shift = cssPercent(1 / n);
   const upRef = useTickScroll<HTMLDivElement>(tEndMs, intervalMs, shift);
   const downRef = useTickScroll<HTMLDivElement>(tEndMs, intervalMs, shift);
@@ -46,7 +50,7 @@ export function MirrorBars(data: MirrorBarsProps) {
     <div
       ref={plotRef}
       role="img"
-      aria-busy={loading || undefined}
+      aria-busy={pending > 0 || undefined}
       aria-label={ariaLabel}
       className="relative overflow-hidden"
       style={accentVars(accent)}

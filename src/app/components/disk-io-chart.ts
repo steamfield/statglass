@@ -10,9 +10,12 @@ import type { MirrorChartProps } from "./charts/mirror-chart";
 
 const PENDING_BUCKETS = 60;
 
-/** Stands in for a live range until the host's first row says when "now" is. */
-export function provisionalRange(windowMs: number): TimeRange {
-  const toMs = Date.now();
+/** Stands in for the range until it is known: a live one waits for the host's first row to say when "now" is. */
+export function provisionalRange(
+  windowMs: number,
+  fixedEndMs: number | null
+): TimeRange {
+  const toMs = fixedEndMs ?? Date.now();
   return { fromMs: toMs - windowMs, toMs };
 }
 

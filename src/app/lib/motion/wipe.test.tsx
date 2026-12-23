@@ -2,9 +2,12 @@ import { render } from "@testing-library/react";
 import { mockElementAnimate } from "@tests/test-utils";
 import { useWipe } from "./wipe";
 
-function Plot({ pending }: { pending: number }) {
+const SPAN_MS = 100_000;
+
+function Plot({ pending, endMs }: { pending: number; endMs: number }) {
+  const axis = { endMs, spanMs: SPAN_MS, stepMs: 1000 };
   return (
-    <div ref={useWipe<HTMLDivElement>(pending)}>
+    <div ref={useWipe<HTMLDivElement>(pending, axis)}>
       <div data-wipe>
         <div data-testid="data" />
       </div>
@@ -35,7 +38,7 @@ afterEach(() => {
 /** What moved: the element's marker, its keyframes and when. */
 function setup(pending: number) {
   const animate = mockElementAnimate();
-  const view = render(<Plot pending={pending} />);
+  const view = render(<Plot pending={pending} endMs={SPAN_MS} />);
   const moves = () =>
     animate.mock.calls.map(([frames, timing], i) => {
       const el = animate.mock.contexts[i] as unknown as HTMLElement;
@@ -45,7 +48,8 @@ function setup(pending: number) {
       );
       return [Object.keys(el.dataset)[0], id, delay, ...travel];
     });
-  const show = (next: number) => view.rerender(<Plot pending={next} />);
+  const show = (next: number, endMs = SPAN_MS) =>
+    view.rerender(<Plot pending={next} endMs={endMs} />);
   return { moves, show };
 }
 
@@ -96,6 +100,15 @@ it("does not move a chart mounted with data, or replay an arrival", () => {
   expect(once).toBeGreaterThan(0);
   show(0);
   expect(moves()).toHaveLength(once);
+});
+
+it("stays still while the loading part scrolls out, then uncovers what arrives", () => {
+  const { moves, show } = setup(0.5);
+  for (let tick = 1; tick <= 10; tick++)
+    show(0.5 - tick / 100, SPAN_MS + tick * 1000);
+  expect(moves()).toEqual([]);
+  show(0.2, SPAN_MS + 10_000);
+  expect(moves()[0]).toEqual(["wipe", "wipe", 0, at(40), at(20)]);
 });
 
 it("just shows the data when motion is off, and does not catch up later", () => {

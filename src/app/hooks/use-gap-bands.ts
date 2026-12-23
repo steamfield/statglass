@@ -10,8 +10,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useHostRecord } from "~/hooks/use-host-record";
 import { useCopyingHistory } from "~/hooks/use-remote-hosts";
+import { copyPollMs, copyStaleMs } from "~/lib/queries/copying";
 import { holdWhile } from "~/lib/queries/hold";
-import { COPY_POLL_MS, MINUTE_POLL_MS } from "~/lib/queries/timing";
+import { MINUTE_POLL_MS } from "~/lib/queries/timing";
 import { useTransport } from "~/lib/transport-context";
 import { useModuleRange } from "~/stores/chart-range";
 import { useHost, useHostId, useHostStore } from "~/stores/host-store";
@@ -22,6 +23,10 @@ const REFRESH_MS = MINUTE_POLL_MS;
 /** The parts of a ring's range with no samples: recorded gaps, and history still to be copied. */
 type MissingSpans = Pick<HistoryPage, "gaps" | "unsynced">;
 const NOTHING_MISSING: MissingSpans = { gaps: [], unsynced: [] };
+const missingSpans = ({ gaps, unsynced }: HistoryPage): MissingSpans => ({
+  gaps,
+  unsynced,
+});
 
 /**
  * Gaps over the last hour, one `query_history` shared by every live chart
@@ -46,10 +51,10 @@ function useRingGaps(
   const queryKey = historyKeys.ringGaps(hostId, paused, windowMs, endMs);
   const { data } = useQuery({
     queryKey,
-    queryFn: async (): Promise<MissingSpans> => {
+    queryFn: () => {
       // The ring's clock: gaps and chart axes are both host time.
       const now = endMs ?? store.getState().lastTsMs ?? 0;
-      const { gaps, unsynced } = await probeHistory(transport, {
+      return probeHistory(transport, {
         host: hostId,
         metric: "cpu.total",
         // Exactly the chart's range: an earlier start could be answered from a
@@ -58,16 +63,13 @@ function useRingGaps(
         toMs: now,
         maxPoints: 1,
       });
-      return { gaps, unsynced };
     },
+    select: missingSpans,
     // Charts have no axis before the first row, and the query needs its time.
     enabled: started || endMs !== null,
-    staleTime: REFRESH_MS,
-    refetchInterval: ({ state }) => {
-      const unsynced = Boolean(state.data?.unsynced.length);
-      if (unsynced && copying) return COPY_POLL_MS;
-      return endMs === null || unsynced ? REFRESH_MS : false;
-    },
+    staleTime: ({ state }) => copyStaleMs(state.data, REFRESH_MS),
+    refetchInterval: ({ state }) =>
+      copyPollMs(state.data, copying) || (endMs === null ? REFRESH_MS : false),
     placeholderData: holdWhile(queryKey, sameRingGaps),
   });
   return data ?? NOTHING_MISSING;

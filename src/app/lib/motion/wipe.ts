@@ -68,6 +68,13 @@ function arrive(plot: HTMLElement, from: number, to: number, waitedMs: number) {
   if (from === 1) fadeIn(plot, "[data-wipe-late]", duration / 2);
 }
 
+/** A plot's time axis: its end, its length and the time between two values. */
+export interface WipeAxis {
+  endMs: number;
+  spanMs: number;
+  stepMs: number;
+}
+
 /**
  * Ref for a chart's plot box. When the part of the plot still loading shrinks, the new
  * data is uncovered from its right edge toward the past, behind a soft light:
@@ -85,23 +92,39 @@ function arrive(plot: HTMLElement, from: number, to: number, waitedMs: number) {
  *
  * Marks outside the element count when a `data-wipe-root` ancestor holds them.
  *
+ * In a chart that scrolls, the part still loading also shrinks as it moves out on the
+ * left. No data came with that, so nothing is uncovered.
+ *
  * @param pending - Share of the plot still loading, from its left edge.
+ * @param axis - The plot's time axis, to tell data that came from data that scrolled.
  */
 export function useWipe<T extends HTMLElement>(
-  pending: number
+  pending: number,
+  { endMs, spanMs, stepMs }: WipeAxis
 ): RefObject<T | null> {
   const ref = useRef<T>(null);
-  const previous = useRef<{ pending: number; sinceMs: number } | null>(null);
+  const previous = useRef<{
+    pending: number;
+    edgeMs: number;
+    sinceMs: number;
+  } | null>(null);
+  // When the data drawn now starts.
+  const edgeMs = endMs - (1 - pending) * spanMs;
   useLayoutEffect(() => {
     const last = previous.current;
-    if (last?.pending === pending) return;
+    if (last?.pending === pending) {
+      last.edgeMs = edgeMs;
+      return;
+    }
     const now = performance.now();
     const sinceMs = last && last.pending > 0 ? last.sinceMs : now;
-    previous.current = { pending, sinceMs };
+    previous.current = { pending, edgeMs, sinceMs };
     const plot =
       ref.current?.closest<HTMLElement>("[data-wipe-root]") ?? ref.current;
-    if (plot && last && pending < last.pending)
+    if (!plot || !last || pending >= last.pending) return;
+    // A chart that showed nothing had no edge to compare with.
+    if (last.pending === 1 || last.edgeMs - edgeMs > stepMs / 2)
       arrive(plot, last.pending, pending, now - sinceMs);
-  }, [pending]);
+  }, [pending, edgeMs, stepMs]);
   return ref;
 }

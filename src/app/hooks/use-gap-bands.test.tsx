@@ -1,5 +1,5 @@
 import { formatClock } from "@core/format";
-import type { Gap } from "@core/generated/types";
+import type { Gap, HistoryPage } from "@core/generated/types";
 import { MOCK_HOST_ID, type ScenarioName } from "@core/mock/fixtures";
 import { createMockTransport } from "@core/mock-transport";
 import { DAY_MS, HOUR_MS } from "@core/time-grid";
@@ -117,11 +117,20 @@ describe("bands over a day of a remote host's history", () => {
   const bands = () =>
     screen.queryAllByRole("listitem").map((item) => item.textContent);
 
+  /** Each band's ends in hours ago. */
+  const hours = () =>
+    bands().map((band) =>
+      [...(band ?? "").matchAll(/([\d.]+) h/g)]
+        .map(([, ago]) => Number(ago).toFixed(2))
+        .join(" to ")
+    );
+
   /** Bands for `host`; `stored` replaces the gaps the mock records. */
   async function showDay(
     scenarios: ScenarioName[],
     host: string,
-    stored?: Gap[]
+    stored?: Gap[],
+    answer = (page: HistoryPage) => page
   ) {
     vi.useFakeTimers({ now: NOW });
     const transport = createMockTransport({
@@ -136,7 +145,7 @@ describe("bands over a day of a remote host's history", () => {
         const page = await read(request);
         if (page.status === "error") return page;
         const gaps = stored ?? page.data.gaps;
-        return { ...page, data: { ...page.data, gaps } };
+        return { ...page, data: answer({ ...page.data, gaps }) };
       });
     const view = renderWithProviders(
       <HostStoreProvider hostId={host}>
@@ -183,13 +192,14 @@ describe("bands over a day of a remote host's history", () => {
     ]);
   });
 
-  it("shrinks from the newest end as a new host's last hour arrives", async () => {
+  it("shows both missing parts while a new host's last hour arrives", async () => {
     await showDay(["remote-first-sync"], "remote-first-sync", []);
-    expect(bands()).toEqual(["Loading history: 24 h to 0 h ago"]);
-    await act(() => vi.advanceTimersByTimeAsync(15_000));
-    expect(bands()).toEqual([
-      expect.stringMatching(/^Loading history: 24 h to (1|0\.99\d*) h ago$/),
-    ]);
+    // The last five minutes came with the connection.
+    expect(hours()).toEqual(["24.00 to 0.08"]);
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    expect(hours()).toEqual(["24.00 to 1.00", "0.73 to 0.08"]);
+    await act(() => vi.advanceTimersByTimeAsync(12_000));
+    expect(hours()).toEqual(["24.00 to 1.00"]);
   });
 
   it("names the agent in a Linux host's gaps", async () => {
@@ -206,6 +216,21 @@ describe("bands over a day of a remote host's history", () => {
     const { requests } = await showDay(["remote-syncing"], MOCK_HOST_ID, []);
     expect(requests).toHaveBeenCalled();
     expect(bands()).toEqual([]);
+  });
+
+  it("looks again within seconds when the first read came before any rows", async () => {
+    let landed = false;
+    const { requests } = await showDay(
+      ["remote-syncing"],
+      "remote-syncing",
+      [],
+      (page) => (landed ? page : { ...page, series: [], unsynced: [] })
+    );
+    expect(bands()).toEqual([]);
+    landed = true;
+    await act(() => vi.advanceTimersByTimeAsync(3_100));
+    expect(requests).toHaveBeenCalledTimes(2);
+    expect(hours()).toEqual(["10.00 to 1.00"]);
   });
 
   it("asks every few seconds while the span is copied, then stops", async () => {
@@ -229,7 +254,10 @@ describe("bands over a day of a remote host's history", () => {
     await act(() => vi.advanceTimersByTimeAsync(2_500));
     expect(requests).toHaveBeenCalledTimes(3);
     expect(bands()).toEqual([]);
+    // Settled: whatever it read last, nothing more is on its way.
+    await act(() => vi.advanceTimersByTimeAsync(4_000));
+    const settled = requests.mock.calls.length;
     await act(() => vi.advanceTimersByTimeAsync(5 * MIN));
-    expect(requests).toHaveBeenCalledTimes(3);
+    expect(requests).toHaveBeenCalledTimes(settled);
   });
 });

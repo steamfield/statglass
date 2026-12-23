@@ -1,7 +1,7 @@
 /** A remote host's Timeline while part of its history is still to be copied. */
 import { createMockTransport } from "@core/mock-transport";
 import { DAY_MS } from "@core/time-grid";
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { renderWithProviders } from "@tests/test-utils";
 import { HostStoreProvider } from "~/stores/host-store";
 import TimelineRoute from "./route";
@@ -42,17 +42,22 @@ function openTimeline(scenario: "remote-syncing" | "remote-gaps") {
   );
 }
 
-it("draws one Not synced yet band across the lanes and lists it in the table", async () => {
+it("draws the part being copied as loading across the lanes and lists it in the table", async () => {
   const { user } = openTimeline("remote-syncing");
   const lanes = await screen.findByRole("region", { name: "Stacked lanes" });
+  await waitFor(() =>
+    expect(lanes.querySelectorAll("[data-chart-loading]")).toHaveLength(1)
+  );
   expect(
-    await within(lanes).findAllByRole("note", { name: "Not synced yet" })
-  ).toHaveLength(1);
+    within(lanes).queryByRole("note", { name: /synced|Loading/ })
+  ).toBeNull();
   const [table] = within(lanes).getAllByRole("button", { name: /table/i });
   if (!table) throw new Error("no table button");
   await user.click(table);
   expect(
-    await within(await screen.findByRole("dialog")).findByText(/Not synced yet/)
+    await within(await screen.findByRole("dialog")).findByText(
+      /Loading history/
+    )
   ).toBeInTheDocument();
 });
 

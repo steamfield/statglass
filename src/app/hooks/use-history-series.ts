@@ -10,8 +10,9 @@ import { useModuleEnd } from "~/hooks/use-module-end";
 import { useOpenEdge } from "~/hooks/use-range-scope";
 import { useCopyingHistory } from "~/hooks/use-remote-hosts";
 import { useHostClock } from "~/lib/host-clock";
+import { copyPollMs, copyStaleMs } from "~/lib/queries/copying";
 import { holdWhile } from "~/lib/queries/hold";
-import { COPY_POLL_MS, MINUTE_POLL_MS } from "~/lib/queries/timing";
+import { HISTORY_STALE_MS } from "~/lib/queries/timing";
 import { useTransport } from "~/lib/transport-context";
 import { useHost, useHostId } from "~/stores/host-store";
 import { currentLayout } from "~/stores/live-selectors";
@@ -28,7 +29,7 @@ export function useHistorySeries(
   const clock = useHostClock();
   const hostId = useHostId();
   const transport = useTransport();
-  const copyPollMs = useCopyingHistory(hostId) ? COPY_POLL_MS : MINUTE_POLL_MS;
+  const copying = useCopyingHistory(hostId);
   const width = Math.max(
     HISTORY_TIERS[0].bucket_ms,
     Math.min(MINUTE_MS, Math.ceil(windowMs / points))
@@ -73,8 +74,8 @@ export function useHistorySeries(
     },
     enabled: enabled && stableKeys.length > 0,
     // A remote host's copied history can land anywhere in the range.
-    refetchInterval: ({ state }) =>
-      state.data?.unsynced.length ? copyPollMs : false,
+    refetchInterval: ({ state }) => copyPollMs(state.data, copying),
+    staleTime: ({ state }) => copyStaleMs(state.data, HISTORY_STALE_MS),
     placeholderData: holdWhile(queryKey, sameModuleSeries),
   });
   const grid = useMemo(

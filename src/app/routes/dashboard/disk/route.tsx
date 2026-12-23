@@ -112,7 +112,7 @@ function DiskActivity({
     Math.min(120, Math.floor((chartWidth - 128) / 5))
   );
   const plotRange =
-    range ?? (windowMs === null ? null : provisionalRange(windowMs));
+    range ?? (windowMs === null ? null : provisionalRange(windowMs, fixedEnd));
   const chart = useDiskIo(
     device,
     range,

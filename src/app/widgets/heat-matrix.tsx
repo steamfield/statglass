@@ -86,22 +86,26 @@ interface ColumnSpan {
   to: number;
 }
 
-const within = (span: ColumnSpan, i: number) => i >= span.from && i < span.to;
+const within = (spans: readonly ColumnSpan[], i: number) =>
+  spans.some((span) => i >= span.from && i < span.to);
+
+const sameSpans = (a: readonly ColumnSpan[], b: readonly ColumnSpan[]) =>
+  a.length === b.length &&
+  a.every((span, i) => span.from === b[i]?.from && span.to === b[i]?.to);
 
 interface ClosedCellsProps {
   values: readonly (number | null)[];
   /** Key of the first cell; the rest count up from it. */
   firstKey: number;
-  /** Buckets from `from` up to `to` (positions) are still on their way. */
-  pending: ColumnSpan;
+  /** Buckets from each `from` up to its `to` (positions) are still on their way. */
+  pending: readonly ColumnSpan[];
   min: number;
   max: number;
 }
 
 const sameCells = (a: ClosedCellsProps, b: ClosedCellsProps) =>
   a.firstKey === b.firstKey &&
-  a.pending.from === b.pending.from &&
-  a.pending.to === b.pending.to &&
+  sameSpans(a.pending, b.pending) &&
   a.min === b.min &&
   a.max === b.max &&
   a.values.length === b.values.length &&
@@ -159,19 +163,19 @@ const ClosedCells = memo(function ClosedCells({
 /** A row's height with its gap, px. */
 const ROW_PX = 12;
 
-/** The columns under the first pending band. */
+/** The columns under each pending band. */
 function pendingColumns(
-  lead: number,
+  loading: boolean | undefined,
   bands: readonly PlacedGapBand[],
   cols: number
-): ColumnSpan {
-  if (lead > 0) return { from: 0, to: Math.ceil(lead * cols) };
-  const band = bands.find((b) => b.pending);
-  if (!band) return { from: 0, to: 0 };
-  return {
-    from: Math.floor(band.leftFrac * cols),
-    to: Math.ceil((band.leftFrac + band.widthFrac) * cols),
-  };
+): ColumnSpan[] {
+  if (loading) return [{ from: 0, to: cols }];
+  return bands
+    .filter((band) => band.pending)
+    .map(({ leftFrac, widthFrac }) => ({
+      from: Math.floor(leftFrac * cols),
+      to: Math.ceil((leftFrac + widthFrac) * cols),
+    }));
 }
 
 /** The plain track under the part of a row still to come. */
@@ -222,8 +226,12 @@ export function HeatMatrix({
   const bands =
     loading || endMs === null ? [] : gapBandsModel(gaps ?? [], left, right);
   const pending = pendingLead(loading, bands);
-  const plotRef = useWipe<HTMLDivElement>(pending);
-  const waiting = pendingColumns(pending, bands, cols);
+  const plotRef = useWipe<HTMLDivElement>(pending, {
+    endMs: right,
+    spanMs: right - left,
+    stepMs: bucketMs,
+  });
+  const waiting = pendingColumns(loading, bands, cols);
   const ticks = historyTicks(left, right, live, 3);
   // Rows are placed explicitly so the gap band can span the cell column of
   // every row without the auto-placement flowing around it.
@@ -232,7 +240,7 @@ export function HeatMatrix({
     <div
       ref={plotRef}
       role="img"
-      aria-busy={loading || undefined}
+      aria-busy={loading || waiting.length > 0 || undefined}
       aria-label={model.spoken}
       className="grid items-center gap-x-2.5 gap-y-0.5"
       style={{

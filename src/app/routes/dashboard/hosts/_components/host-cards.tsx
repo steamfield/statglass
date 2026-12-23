@@ -70,6 +70,7 @@ export const RemoteHostCard = memo(function RemoteHostCard({
           model={model}
           remote={remote}
           history={history}
+          loading={query.isPending}
           window={window}
           origin={origin}
           onShow={show}
@@ -149,6 +150,7 @@ function LocalCardData({
       <HostCard
         model={model}
         history={history}
+        loading={query.isPending}
         window={window}
         origin={origin}
         local

@@ -73,7 +73,11 @@ export function StreamArea(data: StreamAreaProps) {
     dashOffset,
   } = streamAreaModel(data, { widthPx });
   const pending = pendingLead(loading, gaps);
-  const plotRef = useWipe<HTMLDivElement>(pending);
+  const plotRef = useWipe<HTMLDivElement>(pending, {
+    endMs: tEndMs,
+    spanMs: (slots - 1) * intervalMs,
+    stepMs: intervalMs,
+  });
   const scrollRef = useTickScroll<HTMLDivElement>(
     tEndMs,
     intervalMs,
@@ -110,7 +114,9 @@ export function StreamArea(data: StreamAreaProps) {
               width="100%"
               height={height}
               role="img"
-              aria-busy={loading || undefined}
+              aria-busy={
+                loading || gaps.some((band) => band.pending) || undefined
+              }
               aria-label={ariaLabel}
               aria-labelledby={ariaLabelledBy}
               className="block overflow-hidden"

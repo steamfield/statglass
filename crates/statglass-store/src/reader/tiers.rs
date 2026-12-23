@@ -265,7 +265,7 @@ impl Reader {
         memory_from: Option<i64>,
     ) -> Result<Tier> {
         let retained = self.retained_tier(host_ref, from_ms, to_ms)?;
-        self.synced_tier(host_ref, from_ms, retained, memory_from)
+        self.synced_tier(host_ref, (from_ms, to_ms), retained, memory_from)
     }
 
     /// `S10` when the range fits in the 10 s tier's window, pruning has not removed

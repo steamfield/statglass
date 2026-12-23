@@ -17,6 +17,7 @@ const NEARBY: Duration = Duration::from_millis(100);
 /// Until the link is known. The buffers of a slow link fill within the first seconds,
 /// before any heartbeat can tell, and then take minutes to drain.
 const UNKNOWN_LINK: u32 = 8;
+const SAMPLE_PERIOD_MS: u32 = 1000;
 
 /// How many times slower than the viewer asked its process rows come.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,11 +45,13 @@ impl ProcessPace {
         self.0 != before
     }
 
-    /// `interest` with its process period slowed down.
+    /// `interest` with its process period slowed down. A period of 0 asks for every
+    /// sample, which come once a second.
     pub(super) fn applied(self, mut interest: RemoteInterest) -> RemoteInterest {
-        interest.process_period_ms = interest
-            .process_period_ms
-            .map(|period| period.saturating_mul(self.0));
+        interest.process_period_ms = interest.process_period_ms.map(|period| match self.0 {
+            1 => period,
+            slowdown => period.max(SAMPLE_PERIOD_MS).saturating_mul(slowdown),
+        });
         interest
     }
 }
@@ -57,7 +60,7 @@ impl ProcessPace {
 mod tests {
     use super::*;
 
-    fn period_after(round_trips_ms: &[u64]) -> Option<u32> {
+    fn period_after(asked_ms: u32, round_trips_ms: &[u64]) -> Option<u32> {
         let mut pace = ProcessPace::new();
         let mut fastest: Option<Duration> = None;
         for ms in round_trips_ms {
@@ -66,7 +69,7 @@ mod tests {
             fastest = Some(fastest.map_or(round_trip, |rtt| rtt.min(round_trip)));
         }
         let asked = RemoteInterest {
-            process_period_ms: Some(1000),
+            process_period_ms: Some(asked_ms),
             ..RemoteInterest::default()
         };
         pace.applied(asked).process_period_ms
@@ -84,7 +87,20 @@ mod tests {
             ("draining", &[250, 9000, 1200], 16_000),
             ("clear again", &[250, 9000, 300, 300, 300, 300], 1000),
         ] {
-            assert_eq!(period_after(round_trips), Some(period), "{case}");
+            assert_eq!(period_after(1000, round_trips), Some(period), "{case}");
+        }
+    }
+
+    /// The Processes page asks for every sample with a period of 0.
+    #[test]
+    fn a_viewer_that_asks_for_every_sample_is_slowed_down_too() {
+        for (case, round_trips, period) in [
+            ("nothing heard yet", &[][..], 8000),
+            ("backed up for minutes", &[250, 9000, 9000, 9000], 16_000),
+            ("a far host on a clear link", &[250, 260, 400, 700], 0),
+            ("a host on the local network", &[4], 0),
+        ] {
+            assert_eq!(period_after(0, round_trips), Some(period), "{case}");
         }
     }
 

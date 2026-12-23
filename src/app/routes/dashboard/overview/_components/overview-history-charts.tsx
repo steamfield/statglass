@@ -106,7 +106,7 @@ export function OverviewDiskChart({
   windowMs: number;
   fixedEnd: number | null;
 }) {
-  const range = answered ?? provisionalRange(windowMs);
+  const range = answered ?? provisionalRange(windowMs, fixedEnd);
   return (
     <div className="flex min-h-28 flex-col gap-1.5">
       {devicesFailed ? (

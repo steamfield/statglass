@@ -1,6 +1,8 @@
 import { cssPercent } from "@core/format";
 import type { Event } from "@core/generated/types";
+import { gapBandPosition } from "@core/widget-models/gap-band";
 import { cn } from "~/lib/utils";
+import { ChartPending } from "~/widgets/chart-pending";
 import { GapBand } from "~/widgets/gap-band";
 import type { LaneData } from "../_hooks/use-timeline-data";
 import type { Band } from "../_lib/gaps";
@@ -55,16 +57,20 @@ export function LaneOverlays({
                   }
             }
           >
-            <GapBand
-              fromMs={b.fromMs}
-              toMs={b.toMs}
-              label={b.label}
-              reason={b.reason}
-              rangeFromMs={fromMs}
-              rangeToMs={toMs}
-              labelPosition="center"
-              showCaption={wide && b.showCaption}
-            />
+            {b.pending ? (
+              <ChartPending {...gapBandPosition(b, fromMs, toMs)} />
+            ) : (
+              <GapBand
+                fromMs={b.fromMs}
+                toMs={b.toMs}
+                label={b.label}
+                reason={b.reason}
+                rangeFromMs={fromMs}
+                rangeToMs={toMs}
+                labelPosition="center"
+                showCaption={wide && b.showCaption}
+              />
+            )}
           </div>
         );
       })}
