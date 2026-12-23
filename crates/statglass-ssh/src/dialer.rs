@@ -6,7 +6,7 @@ use crate::{
     stream::{SessionStream, SocketGuard},
 };
 use russh::{
-    AlgorithmKind, Preferred, client,
+    AlgorithmKind, Preferred, client, compression,
     keys::{Algorithm, HashAlg, PublicKeyOrCertificate},
 };
 use statglass_session::{
@@ -20,6 +20,10 @@ use tokio::{
 };
 
 mod resolve;
+
+/// OpenSSH's delayed compression, or none where the server refuses it. Never plain `zlib`,
+/// which runs the decompressor on a peer's data before authentication.
+const COMPRESSION: &[compression::Name] = &[compression::ZLIB_LEGACY, compression::NONE];
 
 // std has no ErrorKind for EHOSTDOWN on these platforms.
 #[cfg(target_vendor = "apple")]
@@ -107,6 +111,7 @@ impl RusshDialer {
             keepalive_max: self.config.keepalive_max,
             preferred: Preferred {
                 key: handler.preferred_algorithms().into(),
+                compression: COMPRESSION.into(),
                 ..Preferred::default()
             },
             ..Default::default()
@@ -368,9 +373,14 @@ impl client::Handler for HostKeyCheck {
     async fn kex_done(
         &mut self,
         _: Option<&[u8]>,
-        _: &russh::Names,
+        names: &russh::Names,
         session: &mut client::Session,
     ) -> std::result::Result<(), Self::Error> {
+        tracing::debug!(
+            host = %self.host,
+            compression = ?names.server_compression,
+            "SSH algorithms agreed"
+        );
         if is_tailscale_ssh(session.remote_sshid()) {
             return Err(SessionError::TailscaleSsh);
         }

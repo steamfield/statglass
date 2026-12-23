@@ -128,6 +128,47 @@ async fn reader_reaches_eof_on_remote_eof_or_close_and_captures_stderr() {
 }
 
 #[tokio::test]
+async fn compresses_the_stream_only_with_a_server_that_delays_it_past_sign_in() {
+    use russh::compression::{NONE, ZLIB, ZLIB_LEGACY};
+
+    const REPETITIVE_BYTES: usize = 96 * 1024;
+    let key = Arc::new(SoftwareSigner::generate());
+    for (accepted, compressed) in [
+        (&[NONE, ZLIB, ZLIB_LEGACY][..], true),
+        (&[NONE], false),
+        // Plain zlib compresses before authentication, so it is declined.
+        (&[ZLIB, NONE], false),
+    ] {
+        let script = Script {
+            stdout: vec![b'r'; REPETITIVE_BYTES],
+            end: Some(End::Eof),
+            compression: Some(accepted),
+            ..Default::default()
+        };
+        let server = Server::start(&key, script).await;
+        let mut stream = dial(&RusshDialer::new(key.clone()), &server.endpoint)
+            .await
+            .unwrap();
+        let mut stdout = Vec::new();
+        timeout(
+            Duration::from_secs(5),
+            stream.reader.read_to_end(&mut stdout),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(stdout, vec![b'r'; REPETITIVE_BYTES]);
+        let sent = server.sent_bytes();
+        assert_eq!(
+            sent < REPETITIVE_BYTES as u64 / 4,
+            compressed,
+            "{accepted:?} sent {sent} bytes"
+        );
+        stream.close.close().await;
+    }
+}
+
+#[tokio::test]
 async fn stdout_and_stderr_arriving_before_exec_confirmation_are_kept() {
     let key = Arc::new(SoftwareSigner::generate());
     let expected = vec![b'o'; 96 * 1024];

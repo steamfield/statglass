@@ -297,18 +297,99 @@ async fn preferred_retryable_failure_ends_the_wait_for_a_fallback() {
     assert_eq!(session.target, endpoint.targets[1]);
 }
 
+/// Failures that need the user, whatever another route answers.
+const BLOCKING: [fn() -> RemoteError; 3] = [
+    || RemoteError::HostKey("changed".into()),
+    || RemoteError::Authentication("key refused".into()),
+    || RemoteError::IdentityMismatch {
+        alias: "studio.local".into(),
+        expected: HOST,
+        actual: OTHER,
+    },
+];
+
+fn blocked(ms: u64) -> Step {
+    Step::fails(ms, || RemoteError::HostKey("changed".into()))
+}
+
+fn timed_out(ms: u64) -> Step {
+    Step::fails(ms, || RemoteError::Timeout("timed out".into()))
+}
+
 #[tokio::test(start_paused = true)]
-async fn non_retryable_failure_ends_the_race_during_grace() {
-    let bad_key = Step::fails(200, || RemoteError::HostKey("changed".into()));
-    let (dialer, endpoint, _) = fixture(vec![Step::default(), Step::answers(0, HOST), bad_key]);
+async fn a_blocked_route_does_not_stop_the_other_from_connecting() {
+    for failure in BLOCKING {
+        for (failed_ms, answered_ms) in [(0, 200), (200, 0)] {
+            for blocked in [0, 1] {
+                let mut steps = vec![Step::answers(answered_ms, HOST)];
+                steps.insert(blocked, Step::fails(failed_ms, failure));
+                let (dialer, endpoint, _) = fixture(steps);
+                let session = connect(&dialer, &endpoint, LOCAL, Some(HOST))
+                    .await
+                    .unwrap_or_else(|error| panic!("{:?} blocked the host: {error}", failure()));
+                assert_eq!(session.target, endpoint.targets[1 - blocked]);
+            }
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_blocked_route_does_not_cut_short_the_grace_for_a_preferred_one() {
+    let (dialer, endpoint, _) = fixture(vec![
+        Step::answers(300, HOST),
+        Step::answers(0, HOST),
+        blocked(100),
+    ]);
     let start = Instant::now();
+    let session = connect(&dialer, &endpoint, LOCAL, None).await.unwrap();
+    assert_eq!(start.elapsed(), Duration::from_millis(300));
+    assert_eq!(session.target, endpoint.targets[0]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_blocked_route_beside_a_timeout_retries_and_reports_both() {
+    for (steps, expected) in [
+        (
+            vec![blocked(0), timed_out(100)],
+            "LAN: SSH host-key verification requires attention: changed; Tailscale: timed out",
+        ),
+        (
+            vec![timed_out(100), blocked(0)],
+            "LAN: timed out; Tailscale: SSH host-key verification requires attention: changed",
+        ),
+    ] {
+        let (dialer, endpoint, _) = fixture(steps);
+        let error = failed(connect_routes(&dialer, &endpoint, LOCAL, None).await);
+        assert!(matches!(&error, RemoteError::Routes(routes) if routes.len() == 2));
+        assert!(error.retryable());
+        assert_eq!(error.to_string(), expected);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn routes_that_are_all_blocked_report_the_first_target_and_do_not_retry() {
+    let sign_in = Step::fails(200, || RemoteError::Authentication("key refused".into()));
+    let (dialer, endpoint, _) = fixture(vec![sign_in, blocked(0)]);
+    let error = failed(connect_routes(&dialer, &endpoint, LOCAL, None).await);
+    assert!(!error.retryable());
+    assert!(matches!(error, RemoteError::Authentication(text) if text == "key refused"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_one_shot_connect_keeps_the_type_of_the_failure_the_user_must_fix() {
+    let (dialer, endpoint, _) = fixture(vec![timed_out(0), blocked(100)]);
     assert!(matches!(
         failed(connect(&dialer, &endpoint, LOCAL, None).await),
         RemoteError::HostKey(text) if text == "changed"
     ));
-    assert_eq!(start.elapsed(), Duration::from_millis(200));
-    assert_eq!(dialer.steps[0].dropped.load(SeqCst), 1);
-    assert_eq!(dialer.steps[1].dropped.load(SeqCst), 1);
+
+    // A route that reached the host's own StatGlass says more than a blocked one.
+    let off = Step::fails(0, || RemoteError::MonitoringOff("studio".into()));
+    let (dialer, endpoint, _) = fixture(vec![blocked(0), off]);
+    assert!(matches!(
+        failed(connect(&dialer, &endpoint, LOCAL, None).await),
+        RemoteError::MonitoringOff(host) if host == "studio"
+    ));
 }
 
 #[tokio::test(start_paused = true)]

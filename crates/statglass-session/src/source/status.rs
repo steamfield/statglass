@@ -185,6 +185,15 @@ fn route_failures_of(e: &RemoteError, single_route: Option<Route>) -> Vec<RouteF
         .collect()
 }
 
+/// `e` followed by the error of each target it combines, in target order.
+fn causes(e: &RemoteError) -> impl Iterator<Item = &RemoteError> {
+    let routes = match e {
+        RemoteError::Routes(routes) => routes.as_slice(),
+        _ => &[],
+    };
+    std::iter::once(e).chain(routes.iter().map(|failure| &failure.error))
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ConnectionStatus {
     pub connected: bool,
@@ -202,8 +211,9 @@ pub struct ConnectionStatus {
     /// The connected peer's `Hello.app_version`, kept after it disconnects so the
     /// shell can offer an agent update while the host is offline.
     pub remote_version: Option<String>,
-    /// The last attempt failed because the peer's protocol is incompatible
-    /// ([`RemoteError::Incompatible`]); only a coordinated upgrade reconnects it.
+    /// The last attempt found an incompatible peer ([`RemoteError::Incompatible`]) on some
+    /// route; only a coordinated upgrade reconnects that route. The source still retries
+    /// when another route failed for a reason that may pass.
     pub incompatible: bool,
     pub incompatible_side: Option<IncompatibleSide>,
     /// The id a host answered with when it is not the paired one
@@ -313,27 +323,32 @@ impl ConnectionStatus {
         self.incompatible_side = None;
     }
 
-    /// Records a failed connection attempt. `single_route` is set for a single-target endpoint.
+    /// Records a failed connection attempt. The identity and compatibility facts come from
+    /// the first route that carries them, so a mixed failure still offers re-pairing or an
+    /// update while it retries. `single_route` is set for a single-target endpoint.
     pub(super) fn record_failure(&mut self, e: &RemoteError, single_route: Option<Route>) {
         self.connected = false;
         self.route_failures = route_failures_of(e, single_route);
         self.error = Some(e.to_string());
         self.failure_kind = Some(ConnectionFailureKind::from_error(e));
-        self.identity_changed = match e {
+        self.identity_changed = causes(e).find_map(|cause| match cause {
             RemoteError::IdentityMismatch { actual, .. } => Some(*actual),
             _ => None,
-        };
-        self.incompatible = matches!(
-            e,
-            RemoteError::Incompatible(_) | RemoteError::IncompatiblePeer { .. }
-        );
-        self.incompatible_side = match e {
-            RemoteError::IncompatiblePeer { version, side, .. } => {
-                self.remote_version = Some(version.clone());
-                *side
-            }
+        });
+        self.incompatible = causes(e).any(|cause| {
+            matches!(
+                cause,
+                RemoteError::Incompatible(_) | RemoteError::IncompatiblePeer { .. }
+            )
+        });
+        let peer = causes(e).find_map(|cause| match cause {
+            RemoteError::IncompatiblePeer { version, side, .. } => Some((version, *side)),
             _ => None,
-        };
+        });
+        self.incompatible_side = peer.and_then(|(_, side)| side);
+        if let Some((version, _)) = peer {
+            self.remote_version = Some(version.clone());
+        }
         self.catching_up = false;
         self.sync_percent = None;
         self.retrying = e.retryable();
