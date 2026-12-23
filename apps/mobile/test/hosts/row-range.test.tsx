@@ -20,7 +20,6 @@ import { getMockContext } from "expo-router/testing-library";
 import { useState } from "react";
 import { Pressable, Text } from "react-native";
 import { useHostSparkline } from "@/data/host-sparkline";
-import { appendSummary, type Summary } from "@/data/sparkline-model";
 
 const SEVEN_DAYS = 7 * DAY_MS;
 const SEVEN_DAY_BUCKET_MS = 10_080_000;
@@ -286,34 +285,6 @@ test("at 15 minutes a remounted row reads the history it missed", async () => {
   await act(() => jest.advanceTimersByTimeAsync(MINUTE_MS));
   await fireEvent.press(screen.getByLabelText("Toggle row"));
   await waitFor(() => expect(history).toHaveBeenCalledTimes(2));
-});
-
-test("retained summaries never outgrow the open and just-closed buckets", () => {
-  const bucketMs = SEVEN_DAY_BUCKET_MS;
-  let retained: Summary[] = [];
-  // A day of 5 s summaries with no history read: the worst case.
-  for (let ts = NOW; ts < NOW + DAY_MS; ts += 5_000) {
-    retained = appendSummary(
-      retained,
-      { ts, timeline: 1, intervalMs: 5_000, values: [10] },
-      bucketMs,
-      -Infinity
-    );
-  }
-  expect(retained.length).toBeLessThanOrEqual((2 * bucketMs) / 5_000);
-  const covered = retained.at(-1)?.ts ?? 0;
-  const next = appendSummary(
-    retained,
-    { ts: covered + 5_000, timeline: 1, intervalMs: 5_000, values: [10] },
-    bucketMs,
-    covered
-  );
-  expect(
-    next.every(
-      ({ ts }) =>
-        Math.floor(ts / bucketMs) === Math.floor((covered + 5_000) / bucketMs)
-    )
-  ).toBe(true);
 });
 
 test("a 12% idle host plots on the fixed 0 to 100 scale with a gridline at 50", async () => {

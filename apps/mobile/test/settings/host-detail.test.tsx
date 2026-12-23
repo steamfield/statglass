@@ -1,6 +1,7 @@
 import { hostRecord, scenarioFlags } from "@core/mock/fixtures";
 import { createMockTransport } from "@core/mock-transport";
 import { expect, jest, test } from "@jest/globals";
+import { installTestClock } from "@test/helpers/test-clock";
 import { renderWithProviders } from "@test/render";
 import { FakeNative, ok } from "@test/transport/fake-native";
 import { act, fireEvent, screen } from "@testing-library/react-native";
@@ -12,8 +13,11 @@ import { useHosts } from "@/data/hosts-list";
 import { createNativeTransport } from "@/transport";
 import { Text } from "@/ui/text";
 
+const { track } = installTestClock();
+
 const hostUrl = "/settings/host/remote-studio";
-const transport = () => createMockTransport({ scenarios: ["hosts-dashboard"] });
+const transport = () =>
+  track(createMockTransport({ scenarios: ["hosts-dashboard"] }));
 
 function UpdatedRoster() {
   const hosts = useHosts();
@@ -142,7 +146,7 @@ test("stays on the detail after a failed native removal and returns on success",
   await renderWithProviders(
     <ExpoRoot context={routes} location="/settings/hosts" />,
     {
-      transport: createNativeTransport(native),
+      transport: track(createNativeTransport(native)),
     }
   );
   await act(() =>

@@ -1,4 +1,5 @@
 /** Navigation after applying host updates through the app's real routes. */
+
 import type {
   BundleReconcile,
   HostRecord,
@@ -6,8 +7,20 @@ import type {
 } from "@core/generated/types";
 import { createMockTransport } from "@core/mock-transport";
 import { expect, test } from "@jest/globals";
+import { installTestClock } from "@test/helpers/test-clock";
 import { FakeNative, installNative, ok } from "@test/transport/fake-native";
 import { fireEvent, renderRouter, screen } from "expo-router/testing-library";
+
+// Load the routes before the test clock starts.
+import "@/app/_layout";
+import "@/app/(hosts)/_layout";
+import "@/app/(hosts)/index";
+import "@/app/index";
+import "@/app/settings/hosts";
+import "@/app/settings/index";
+import "@/app/update-from-mac";
+
+const { track } = installTestClock();
 
 const UPDATE_CODE = "SGB1:update";
 const UPDATED_HOST: OfferedHost = {
@@ -33,7 +46,9 @@ const UPDATE: BundleReconcile = {
  * @throws If the shared transport provides no host fixture.
  */
 async function installUpdateCore(startInDemo: boolean) {
-  const [fixture] = await createMockTransport({ historyRows: 2 }).listHosts();
+  const [fixture] = await track(
+    createMockTransport({ historyRows: 2 })
+  ).listHosts();
   if (!fixture) throw new Error("Expected a host fixture");
   const existing = {
     ...fixture,

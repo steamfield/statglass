@@ -524,9 +524,11 @@ test("a paused sampler stays paused when no summaries arrive", async () => {
   });
   await renderHosts(transport);
   await act(() => jest.advanceTimersByTimeAsync(30_000));
-  expect(
-    screen.getByRole("button", { name: /^MacBook Pro, macOS, Paused,/ })
-  ).not.toHaveStyle({ opacity: 0.5 });
+  const row = screen.getByRole("button", {
+    name: /^MacBook Pro, macOS, Paused,/,
+  });
+  expect(row).toBeOnTheScreen();
+  expect(screen.getByTestId("host-readings")).toHaveStyle({ opacity: 1 });
 });
 
 test.each([

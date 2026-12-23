@@ -1,9 +1,11 @@
 /**
  * The first-launch screen through the real root layout, providers and router.
  */
+
 import type { HostRecord, PairingPreview } from "@core/generated/types";
 import { createMockTransport } from "@core/mock-transport";
 import { expect, jest, test } from "@jest/globals";
+import { installTestClock } from "@test/helpers/test-clock";
 import { FakeNative, installNative, ok } from "@test/transport/fake-native";
 import {
   act,
@@ -13,6 +15,20 @@ import {
   testRouter,
   waitFor,
 } from "expo-router/testing-library";
+
+// Load the routes before the test clock starts.
+import "@/app/_layout";
+import "@/app/(hosts)/_layout";
+import "@/app/(hosts)/index";
+import "@/app/(hosts)/[host]/index";
+import "@/app/demo";
+import "@/app/index";
+import "@/app/pair";
+import "@/app/pair-hosts";
+import "@/app/settings/index";
+import "@/app/settings/hosts";
+
+const { track } = installTestClock();
 
 const APP_DIR = "./src/app";
 
@@ -60,7 +76,7 @@ test("waits for the restored roster and opens the native hosts", async () => {
   expect(
     screen.queryByRole("button", { name: "Connect a machine" })
   ).toBeNull();
-  const hosts = await createMockTransport().listHosts();
+  const hosts = await track(createMockTransport()).listHosts();
   await act(() => roster.resolve(ok(hosts)));
   expect(
     await screen.findByRole("button", { name: /^MacBook Pro,/ })
@@ -121,12 +137,13 @@ test("Done on a failed pairing returns to the screen that opened it", async () =
 
 test("approval takes a fresh install to the paired host on the native transport", async () => {
   const native = new FakeNative();
-  const hosts = await createMockTransport().listHosts();
+  const defaultCall = native.call.getMockImplementation();
+  const hosts = await track(createMockTransport()).listHosts();
   const first = hosts[0];
   if (!first) throw new Error("Expected a host fixture");
   const host: HostRecord = { ...first, display_name: "Paired host" };
   let paired = false;
-  native.call.mockImplementation(async (method) => {
+  native.call.mockImplementation(async (method, args) => {
     switch (method) {
       case "list_hosts":
         return ok(paired ? [host] : []);
@@ -151,7 +168,7 @@ test("approval takes a fresh install to the paired host on the native transport"
       case "list_remote_hosts":
         return ok([]);
       default:
-        return ok(null);
+        return defaultCall?.(method, args) ?? ok(null);
     }
   });
   installNative(native);
@@ -192,7 +209,6 @@ test("Try demo hosts replaces the entry route with the demo hosts list", async (
 });
 
 test("View hosts opens the demo roster after a successful demo pairing", async () => {
-  jest.useFakeTimers();
   const router = await renderRouter(APP_DIR, { initialUrl: "/pair" });
   try {
     await fireEvent.press(screen.getByRole("button", { name: "Paste code" }));
@@ -213,7 +229,6 @@ test("View hosts opens the demo roster after a successful demo pairing", async (
     ).toBeOnTheScreen();
   } finally {
     await router.unmount();
-    jest.useRealTimers();
   }
 });
 
@@ -246,7 +261,7 @@ test("back from pairing returns to the demo hosts", async () => {
 
 test("a restored iPhone shows Pair again above its saved hosts", async () => {
   const native = new FakeNative();
-  const hosts = await createMockTransport().listHosts();
+  const hosts = await track(createMockTransport()).listHosts();
   native.call.mockImplementation(async (method) => {
     if (method === "list_hosts") return ok(hosts);
     if (method === "list_remote_hosts") return ok([]);
@@ -273,7 +288,7 @@ test("a restored iPhone shows Pair again above its saved hosts", async () => {
 
 test("logs a typed restore-state failure and keeps the saved roster available", async () => {
   const native = new FakeNative();
-  const hosts = await createMockTransport().listHosts();
+  const hosts = await track(createMockTransport()).listHosts();
   const failure = { kind: "phone_key_unavailable" } as const;
   native.call.mockImplementation(async (method) => {
     if (method === "list_hosts") return ok(hosts);

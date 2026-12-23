@@ -18,6 +18,7 @@ import {
   Dimensions,
   FlatList,
   Pressable,
+  ScrollView,
   Text,
   View,
 } from "react-native";
@@ -25,7 +26,6 @@ import { useHostLiveSubscription } from "@/data/live";
 import { PHONE_LIVE_SERIES } from "@/data/live-series";
 import { useCompactStream } from "@/data/live-stream";
 import { HostScreen } from "@/host";
-import * as scrollScreen from "@/ui/screen-scroll";
 
 const context = getMockContext({
   _layout: function Layout() {
@@ -70,20 +70,8 @@ test("paging updates the native title and switches the focused subscription and 
   const linux = hosts.find((host) => host.info.os === "linux");
   if (!linux) throw new Error("The demo needs a Linux host");
 
-  const scrollTo = jest.fn();
-  const ScreenScroll = scrollScreen.ScreenScroll;
-  const scrollSpy = jest
-    .spyOn(scrollScreen, "ScreenScroll")
-    .mockImplementation((props) => (
-      <ScreenScroll
-        {...props}
-        ref={(node) => {
-          if (node) jest.spyOn(node, "scrollTo").mockImplementation(scrollTo);
-          if (props.ref && typeof props.ref !== "function")
-            props.ref.current = node;
-        }}
-      />
-    ));
+  const scrollTo = jest.spyOn(ScrollView.prototype, "scrollTo");
+  scrollTo.mockClear();
   const subscribe = jest.spyOn(transport, "subscribeLive");
   const view = await renderWithProviders(
     <ExpoRoot
@@ -168,7 +156,6 @@ test("paging updates the native title and switches the focused subscription and 
     });
   }
   expect(scrollTo).toHaveBeenLastCalledWith({ y: -97, animated: false });
-  scrollSpy.mockRestore();
   expect(transport.subscriberCount()).toBe(1);
 });
 

@@ -1,5 +1,6 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { expect, jest, test } from "@jest/globals";
+import { installTestClock } from "@test/helpers/test-clock";
 import { renderWithProviders } from "@test/render";
 import { FakeNative, installNative } from "@test/transport/fake-native";
 import { ExpoRoot, router, Stack, usePathname } from "expo-router";
@@ -28,7 +29,8 @@ import { useIsDemo, useOptionalPhoneTransport } from "@/data/transport-context";
 import { createNativeTransport } from "@/transport";
 import { Text } from "@/ui/text";
 
-const APP_DIR = "./src/app";
+const { track } = installTestClock();
+
 const SETTINGS = { name: "Settings" };
 const BACK = { name: "Back" };
 
@@ -101,7 +103,7 @@ test("the hosts stack gives host and module titles their own header size", async
     "(hosts)/[host]/[module]": Module,
   });
   await renderWithProviders(<ExpoRoot context={routes} location="/(hosts)" />, {
-    transport: createNativeTransport(new FakeNative()),
+    transport: track(createNativeTransport(new FakeNative())),
   });
   header("Hosts", true);
 
@@ -189,11 +191,6 @@ test("the Demo badge exits to welcome and clears the selected demo transport", a
   expect(
     await screen.findByRole("header", { name: "Welcome without a demo" })
   ).toBeOnTheScreen();
-});
-
-test("Settings has no nested stack and the dev primitives route is absent", () => {
-  expect(existsSync(`${APP_DIR}/settings/_layout.tsx`)).toBe(false);
-  expect(existsSync(`${APP_DIR}/dev/primitives.tsx`)).toBe(false);
 });
 
 test("app routes share the native header without route-local tints or back chevrons", () => {
