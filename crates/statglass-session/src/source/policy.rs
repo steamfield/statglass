@@ -1,8 +1,6 @@
-//! Source runtime options, network probing and mirror sync.
-use super::{MirrorWork, RemoteSource, Session, adapt_page_bytes, quiesce::WriteResult};
-use crate::network::LocalNetwork;
-use crate::{Result, network};
-use statglass_proto::{Message, SyncRequest};
+//! A source's platform choices, and when a reply counts as lost.
+use super::RemoteSource;
+use crate::network::{self, LocalNetwork};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::Instant;
@@ -29,131 +27,44 @@ impl RemoteSource {
     }
 }
 
-impl Session<'_> {
-    pub(super) async fn request_sync(&mut self) -> Result<bool> {
-        if self.mirror_write.running() {
-            return Ok(false);
-        }
-        // No wire request IDs: never overlap requests for a tier awaiting a late reply.
-        while self.next_tier < self.tiers.len()
-            && self.timed_out.contains_key(&self.tiers[self.next_tier])
-        {
-            self.next_tier += 1;
-        }
-        if self.clock_ready
-            && self.source.clock.now_ms().is_some()
-            && self.history_available
-            && !self.history_failed
-            && !self.recent_pending
-            && self.in_flight.is_none()
-            && self.next_tier < self.tiers.len()
-            && let Some(mirror) = self.source.mirror.clone()
-        {
-            let tier = self.tiers[self.next_tier];
-            let now = self
-                .source
-                .clock
-                .now_ms()
-                .unwrap_or_else(statglass_engine::wall_ms);
-            let restart = self.restart_cursor.contains(&tier);
-            let (epoch, kinds) = (self.epoch, self.kinds);
-            let request = self
-                .mirror_write
-                .read(move || {
-                    let after = if restart {
-                        None
-                    } else {
-                        mirror.cursor(tier, epoch, kinds)?
-                    };
-                    Ok((after, mirror.history_floor(tier, now)))
-                })
-                .await?;
-            let (after, floor) = match request {
-                Ok(request) => request,
-                Err(error) => {
-                    self.history_failed = true;
-                    self.watermark_failed = false;
-                    self.status.history_error = Some(error.to_string());
-                    self.status.catching_up = false;
-                    (self.source.on_status)(self.status.clone());
-                    return Ok(true);
-                }
-            };
-            if self.control.has_changed().unwrap_or(false) {
-                return Ok(true);
-            }
-            let floor = floor.max(self.floors.get(&tier).copied().unwrap_or(i64::MIN));
-            self.write(&Message::SyncRequest(SyncRequest {
-                tier,
-                after,
-                max_rows: 2000,
-                from_ms: Some(floor),
-                max_bytes: Some(self.page_bytes),
-            }))
-            .await?;
-            self.restart_cursor.remove(&tier);
-            self.in_flight = Some((tier, after, Instant::now()));
-            self.status.catching_up = true;
-            (self.source.on_status)(self.status.clone());
-            if self.next_tier == 0 {
-                self.last_sync = Instant::now();
-            }
-        }
+/// How long nothing at all may arrive while a Ping is unanswered.
+const HEARTBEAT_SILENCE: Duration = Duration::from_secs(30);
+/// How long nothing at all may arrive while a history request is unanswered.
+const REQUEST_SILENCE: Duration = Duration::from_secs(60);
+/// How late a Pong or a history reply may be while other messages still arrive.
+pub(super) const REPLY_LIMIT: Duration = Duration::from_secs(120);
 
-        Ok(false)
-    }
+/// Whether the host stopped answering. Any message counts as life, since a Pong can queue
+/// behind a page on a slow link, but the Pong itself must still come within two minutes.
+pub(super) fn heartbeat_lost(now: Instant, sent: Instant, last_message: Instant) -> bool {
+    unanswered(now, sent, last_message, HEARTBEAT_SILENCE)
+}
 
-    pub(super) async fn mirror_write_finished(
-        &mut self,
-        work: MirrorWork,
-        result: WriteResult,
-    ) -> Result<()> {
-        match work {
-            MirrorWork::Page { more, requested } => {
-                self.watermark_failed = false;
-                if let Err(error) = result {
-                    self.history_failed = true;
-                    self.next_tier = self.tiers.len();
-                    self.last_sync = Instant::now();
-                    self.status.history_error = Some(error.to_string());
-                    self.status.catching_up = false;
-                    (self.source.on_status)(self.status.clone());
-                } else {
-                    self.status.history_error = None;
-                    if !more {
-                        self.next_tier += 1;
-                    }
-                }
-                self.page_bytes = adapt_page_bytes(self.page_bytes, requested.elapsed());
-            }
-            MirrorWork::Prune => {
-                if let Err(error) = result {
-                    self.watermark_failed = false;
-                    self.status.history_error = Some(error.to_string());
-                }
-                self.status.catching_up = false;
-                (self.source.on_status)(self.status.clone());
-            }
-            MirrorWork::Recent => {
-                if let Err(error) = result {
-                    self.watermark_failed = false;
-                    self.status.history_error = Some(error.to_string());
-                } else if !self.ring_filled
-                    && self.control.borrow().interest.detail
-                    && let Some(mirror) = self.source.mirror.clone()
-                {
-                    self.refill_ring(mirror).await?;
-                }
-            }
-            MirrorWork::Truncated => {
-                if let Err(error) = result {
-                    self.history_failed = true;
-                    self.watermark_failed = false;
-                    self.status.history_error = Some(error.to_string());
-                }
-            }
-            MirrorWork::Read => {}
+/// Whether to stop waiting for a history reply and drop it if it still comes.
+pub(super) fn request_lost(now: Instant, sent: Instant, last_message: Instant) -> bool {
+    unanswered(now, sent, last_message, REQUEST_SILENCE)
+}
+
+fn unanswered(now: Instant, sent: Instant, last_message: Instant, silence: Duration) -> bool {
+    now.duration_since(sent) > REPLY_LIMIT || now.duration_since(sent.max(last_message)) > silence
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reply_is_lost_after_silence_or_two_minutes_whatever_else_arrives() {
+        let sent = Instant::now();
+        let after = |seconds| sent + Duration::from_secs(seconds);
+        for (lost, silence) in [
+            (heartbeat_lost as fn(Instant, Instant, Instant) -> bool, 30),
+            (request_lost, 60),
+        ] {
+            assert!(!lost(after(silence), sent, sent - Duration::from_secs(15)));
+            assert!(lost(after(silence + 1), sent, sent));
+            assert!(!lost(after(120), sent, after(119)), "still arriving");
+            assert!(lost(after(121), sent, after(121)), "over the limit");
         }
-        Ok(())
     }
 }

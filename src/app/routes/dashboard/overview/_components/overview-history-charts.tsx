@@ -6,7 +6,11 @@ import { ChartHistoryStatus } from "~/components/chart-history-status";
 import { COMPACT_PLOT_INSET } from "~/components/charts/layout";
 import { MirrorChart } from "~/components/charts/mirror-chart";
 import { ModuleHistoryChart } from "~/components/charts/module-history-chart";
-import { useDiskIoReadWriteChart } from "~/components/disk-io-chart";
+import {
+  pendingDiskIoPage,
+  provisionalRange,
+  useDiskIoReadWriteChart,
+} from "~/components/disk-io-chart";
 import { InlineMessage } from "~/components/inline-message";
 import { LiveMirrorChart } from "~/components/live-mirror-chart";
 import { type HeroChartSpec, NETWORK_HERO } from "~/components/module-hero";
@@ -92,23 +96,35 @@ export function OverviewNetworkChart({ windowMs }: { windowMs: number }) {
 export function OverviewDiskChart({
   devicesFailed,
   query,
-  range,
+  range: answered,
+  windowMs,
   fixedEnd,
 }: {
   devicesFailed: boolean;
   query: ReturnType<typeof useDiskIo>;
   range: TimeRange | null;
+  windowMs: number;
   fixedEnd: number | null;
 }) {
+  const range = answered ?? provisionalRange(windowMs, fixedEnd);
   return (
     <div className="flex min-h-28 flex-col gap-1.5">
       {devicesFailed ? (
         <InlineMessage tone="status">Couldn't load disk devices.</InlineMessage>
       ) : (
-        <ChartHistoryStatus loading={query.isPending} error={query.isError} />
+        <ChartHistoryStatus
+          quiet
+          loading={query.isPending}
+          error={query.isError}
+        />
       )}
-      {!devicesFailed && query.data && range && (
-        <DiskPlot page={query.data} range={range} fixedEnd={fixedEnd} />
+      {!devicesFailed && !query.isError && (
+        <DiskPlot
+          page={query.data ?? pendingDiskIoPage(range)}
+          loading={query.isPending}
+          range={range}
+          fixedEnd={fixedEnd}
+        />
       )}
     </div>
   );
@@ -116,10 +132,12 @@ export function OverviewDiskChart({
 
 function DiskPlot({
   page,
+  loading,
   range,
   fixedEnd,
 }: {
   page: DiskIoPage;
+  loading: boolean;
   range: TimeRange;
   fixedEnd: number | null;
 }) {
@@ -129,6 +147,7 @@ function DiskPlot({
   return (
     <MirrorChart
       {...chart}
+      loading={loading}
       gaps={gaps}
       format={(v) => formatRate(v, { units: rate })}
       hover={false}

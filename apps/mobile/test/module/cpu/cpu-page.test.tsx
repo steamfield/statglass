@@ -367,7 +367,9 @@ test("CPU explains a silent live stream while retaining historical data", async 
   await current();
   await layoutChart();
   await act(() => jest.advanceTimersByTimeAsync(3500));
-  expect(await screen.findByText("Reconnecting")).toBeOnTheScreen();
+  expect(
+    await screen.findByText(/^Reconnecting · last reading /)
+  ).toBeOnTheScreen();
   expectStat("Total", "—");
   expect(
     screen.getByRole("adjustable", { name: "CPU history" })

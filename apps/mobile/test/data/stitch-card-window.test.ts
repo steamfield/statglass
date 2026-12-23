@@ -5,7 +5,6 @@ import { stitchCardWindow } from "@/data/card-window";
 const metric = "cpu.total";
 const history = historyGrid(
   {
-    tier: "live1s",
     bucket_ms: 20,
     gaps: [],
     series: [

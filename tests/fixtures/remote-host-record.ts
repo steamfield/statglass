@@ -30,6 +30,7 @@ export function remoteHostRecord(
       dialing: false,
       waiting_for_network: false,
       sync: "idle",
+      sync_percent: null,
       clock_offset_ms: 0,
       agent_version: "0.12.0",
       agent_update: { kind: "up_to_date", installed: "0.12.0" },

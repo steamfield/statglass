@@ -374,6 +374,12 @@ jobs:
       - name: Linux agent pipe test (musl)
         run: cargo-zigbuild test --locked -p statglass-agent --test pipe --target x86_64-unknown-linux-musl
 
+      # Four viewers sync a full history from the release build, with the allocator the
+      # shipped agent uses: fails if its resident memory passes perf-budget.json's
+      # `agent.rss` (D-166).
+      - name: Linux agent memory gate (musl)
+        run: cargo-zigbuild test --release --locked -p statglass-agent --test rss_gate --target x86_64-unknown-linux-musl -- --nocapture
+
   # ---------------------------------------------------------------------------
   # 30 days of synthetic history through the real store writer, pruned, then
   # measured: fails if 150 series exceed 150 MB, and logs the 250-series size.

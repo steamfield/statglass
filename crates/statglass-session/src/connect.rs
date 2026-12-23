@@ -18,7 +18,7 @@ use tokio::{
 
 /// How long one target gets for its dial and StatGlass handshake, counted from the
 /// dial start. Failed streams are closed before their error is classified.
-pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);
 /// The dial and handshake budget in milliseconds, exposed to connection status.
 pub const DIAL_TIMEOUT_MS: i64 = HANDSHAKE_TIMEOUT.as_millis() as i64;
 /// How long a less-preferred success waits for a more-preferred target still pending.
@@ -41,6 +41,8 @@ pub async fn connect(
 }
 
 /// Runs the race while keeping all route failures available for connection status.
+/// A failure of any kind only rules out its own target: a stranger's machine can answer on
+/// a shared LAN range while another route reaches the paired host.
 pub(crate) async fn connect_routes(
     dialer: &dyn Dialer,
     endpoint: &Endpoint,
@@ -93,7 +95,6 @@ pub(crate) async fn connect_routes(
         let mut completed = completed.into_iter().peekable();
         while let Some((index, target, result)) = completed.next() {
             match result {
-                Err(error) if !error.retryable() => return Err(error),
                 Err(error) => failures.push((
                     index,
                     RouteError {
@@ -127,10 +128,30 @@ pub(crate) async fn connect_routes(
             }
         }
     }
-    preferred.map(|(_, session)| session).ok_or_else(|| {
-        failures.sort_unstable_by_key(|(index, _)| *index);
-        RemoteError::Routes(failures.into_iter().map(|(_, failure)| failure).collect())
-    })
+    let Some((_, session)) = preferred else {
+        return Err(race_error(failures));
+    };
+    for (_, RouteError { route, host, error }) in &failures {
+        // Nothing else shows a route that needs the user, such as one whose host key
+        // changed, once another route has connected.
+        if error.retryable() {
+            tracing::debug!(%route, %host, %error, "another route connected after this one failed");
+        } else {
+            tracing::warn!(%route, %host, %error, "another route connected; this one needs attention");
+        }
+    }
+    Ok(session)
+}
+
+/// What a race without a session reports: every route's failure when any may pass on a
+/// retry, otherwise the first target's failure, which waits for the user.
+fn race_error(mut failures: Vec<(usize, RouteError)>) -> RemoteError {
+    failures.sort_unstable_by_key(|(index, _)| *index);
+    let mut routes: Vec<_> = failures.into_iter().map(|(_, failure)| failure).collect();
+    if routes.is_empty() || routes.iter().any(|failure| failure.error.retryable()) {
+        return RemoteError::Routes(routes);
+    }
+    routes.swap_remove(0).error
 }
 
 async fn wait_for_grace(deadline: Option<Instant>) {
@@ -152,7 +173,9 @@ fn conflicting_identity(first: &Target, second: &Target) -> RemoteError {
     RemoteError::Identity(detail)
 }
 
-fn preferred_error(error: RemoteError) -> RemoteError {
+/// The one cause a one-shot connect reports. Nothing retries it, so a failure the user has
+/// to act on keeps its type instead of being joined with another route's timeout.
+fn preferred_error(mut error: RemoteError) -> RemoteError {
     let RemoteError::Routes(_) = &error else {
         return error;
     };
@@ -176,6 +199,11 @@ fn preferred_error(error: RemoteError) -> RemoteError {
             return routes.swap_remove(index).error;
         }
         return RemoteError::Routes(routes);
+    }
+    if let RemoteError::Routes(routes) = &mut error
+        && let Some(index) = routes.iter().position(|failure| !failure.error.retryable())
+    {
+        return routes.swap_remove(index).error;
     }
     error
 }

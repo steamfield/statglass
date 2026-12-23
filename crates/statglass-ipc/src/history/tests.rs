@@ -86,6 +86,7 @@ fn seeded_history_pages_keep_tiers_recent_rows_and_holds() {
                     points
                 }],
                 gaps: vec![],
+                unsynced: vec![],
             },
         );
     }
@@ -123,6 +124,7 @@ fn history_honors_tier_policy_and_validates_before_reading() {
             bucket_ms: 900_000,
             series: vec![],
             gaps: vec![],
+            unsynced: vec![],
         },
     );
     request.max_points = 0;
@@ -178,4 +180,38 @@ fn events_are_ordered_and_distinguish_empty_missing_and_unavailable_history() {
         query_events(&HistoryStore::unavailable(), host.id, START, START + 3000),
         Err(CommandError::HistoryUnavailable { .. })
     ));
+}
+
+#[test]
+fn unsynced_spans_are_cut_to_the_requested_range() {
+    let request = HistoryRequest {
+        host: record().id,
+        selectors: vec![],
+        from_ms: START,
+        to_ms: START + 60_000,
+        tier: TierRequest::M1,
+        max_points: 10,
+    };
+    let mut page = query_history(
+        &HistoryStore::unavailable(),
+        &request,
+        TierChoice::Auto,
+        Vec::new,
+        |_, ms| ms,
+    )
+    .unwrap();
+    page.mark_unsynced(
+        vec![
+            (START - 90_000, START - 30_000),
+            (START - 10_000, START + 5_000),
+            (START + 20_000, START + 90_000),
+            (START + 60_000, START + 120_000),
+        ],
+        &request,
+    );
+    let spans: Vec<_> = page.unsynced.iter().map(|s| (s.from_ms, s.to_ms)).collect();
+    assert_eq!(
+        spans,
+        [(START, START + 5_000), (START + 20_000, START + 60_000)]
+    );
 }

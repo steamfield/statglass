@@ -1,9 +1,23 @@
-use crate::{RemoteError, Result, SessionScope, codec, read_preface, socket};
-use statglass_engine::{BusMsg, LiveHub, ProcessSample};
-use statglass_proto::{Hello, Message, RemoteInterest, SourceStatus, SyncRequest, WireProcess};
-use statglass_schema::{OsKind, SyncKinds};
+//! Serves this host to remote viewers: accepts their connections, does the handshake, and
+//! runs one select loop per session.
+
+mod connection;
+mod history_lane;
+mod live;
+mod session_log;
+
+use crate::{RemoteError, Result, SessionScope, answering::Answering, codec, read_preface, socket};
+use connection::Connection;
+use history_lane::{HistoryLane, next_reply};
+use live::ProcessPacing;
+pub use live::{headline_metrics, headline_series};
+use session_log::SessionLog;
+use statglass_engine::{LiveHub, Recv, Subscriber};
+use statglass_proto::{Hello, HelloAck, Message, RemoteInterest, SourceStatus, SyncRequest};
+use statglass_schema::{Capabilities, SyncKinds};
 use statglass_session::wire::status_to_wire;
 use std::{
+    convert::Infallible,
     path::PathBuf,
     sync::{
         Arc,
@@ -12,13 +26,18 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    io::{AsyncRead, AsyncReadExt, AsyncWrite},
-    sync::watch,
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, WriteHalf},
+    sync::{mpsc, watch},
 };
+
+const HANDSHAKE_DEADLINE: Duration = Duration::from_secs(5);
+const SUMMARY_PERIOD: Duration = Duration::from_secs(5);
 
 pub trait ServerProvider: Send + Sync + 'static {
     fn hello(&self) -> Hello;
     fn live(&self) -> LiveHub;
+    /// The host's capabilities now. Called on the session loop, so it must not block.
+    fn capabilities(&self) -> Capabilities;
     /// Replace this session's interest. Default interest releases all collection demand.
     fn set_interest(&self, session: u64, interest: RemoteInterest);
     fn sync(&self, request: &SyncRequest, kinds: SyncKinds)
@@ -95,20 +114,54 @@ async fn accept_metrics(
     }
     let provider = provider.clone();
     sessions.spawn(async move {
-        if let Err(error) = serve_connection(stream, provider).await {
-            tracing::debug!(%error, "remote session closed");
-        }
+        // `serve_connection` logs why it ended.
+        let _ = serve_connection(stream, provider).await;
     });
     Ok(())
 }
+/// Serves one viewer until it leaves or fails, and logs the session's start and end.
+///
+/// # Errors
+///
+/// Always returns why the session ended; a viewer that hangs up is an end of file.
 pub async fn serve_connection<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     stream: S,
     provider: Arc<dyn ServerProvider>,
 ) -> Result<()> {
-    let (mut reader, mut writer) = tokio::io::split(stream);
     let hello = provider.hello();
+    let viewer = handshake(stream, &hello, &provider)
+        .await
+        .inspect_err(|error| {
+            tracing::debug!(
+                error = error as &dyn std::error::Error,
+                "remote handshake failed"
+            );
+        })?;
+    let session = NEXT_SESSION.fetch_add(1, Ordering::Relaxed);
+    let log = SessionLog::start(session, viewer.scope, viewer.ack.features.len());
+    let headline = headline_metrics(hello.host.info.os);
+    let Err(error) = serve_viewer(viewer, provider, session, headline).await;
+    log.ended(&error);
+    Err(error)
+}
+
+/// A peer past the handshake.
+struct Viewer<S> {
+    input: mpsc::Receiver<Result<Message>>,
+    reader: codec::AbortOnDrop,
+    writer: WriteHalf<S>,
+    scope: SessionScope,
+    ack: HelloAck,
+}
+
+async fn handshake<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
+    stream: S,
+    hello: &Hello,
+    provider: &Arc<dyn ServerProvider>,
+) -> Result<Viewer<S>> {
+    let (mut reader, mut writer) = tokio::io::split(stream);
     codec::write(&mut writer, &Message::Hello(Box::new(hello.clone()))).await?;
-    let (scope, ack) = tokio::time::timeout(Duration::from_secs(5), read_ack(&mut reader))
+    let (scope, ack) = tokio::time::timeout(HANDSHAKE_DEADLINE, read_ack(&mut reader))
         .await
         .map_err(|_| RemoteError::Transport("handshake deadline".into()))??;
     let Message::HelloAck(ack) = ack else {
@@ -123,64 +176,35 @@ pub async fn serve_connection<S: AsyncRead + AsyncWrite + Unpin + Send + 'static
             "unsupported acknowledgement/features".into(),
         ));
     }
-    if let SessionScope::Restricted { device } = scope
-        && provider.device_seen().is_some()
-    {
-        let provider = provider.clone();
-        let now_ms = statglass_engine::wall_ms();
-        if let Err(error) = tokio::task::spawn_blocking(move || {
-            if let Some(log) = provider.device_seen() {
-                log.record(device, now_ms);
-            }
-        })
-        .await
-        {
-            tracing::warn!(%device, error = &error as &dyn std::error::Error, "recording device connection");
-        }
-    }
-    let kinds = SyncKinds::from_features(ack.features.iter().map(String::as_str));
-    let session = NEXT_SESSION.fetch_add(1, Ordering::Relaxed);
-    // Also held by each query being answered, so the session's end comes after them.
-    let release: Arc<dyn Send + Sync> = Arc::new(Release {
-        provider: provider.clone(),
-        session,
-    });
-    let hub = provider.live();
-    let mut bus = hub.subscribe();
-    let (mut input, task) = codec::reader_task(reader);
-    let _reader = codec::AbortOnDrop(task);
-    let interest = RemoteInterest::default();
-    let mut summary = tokio::time::interval(Duration::from_secs(5));
-    summary.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    let last_layout = None;
-    let last_process = tokio::time::Instant::now() - Duration::from_secs(3600);
-    codec::write(&mut writer, &Message::SourceStatus(provider.status())).await?;
-    let headline = headline_metrics(hello.host.info.os);
-    let (answering, mut replies) =
-        crate::answering::Answering::new(provider.clone(), session, release);
-    let mut connection = Connection {
-        answering,
-        provider,
-        hub,
-        headline,
+    record_device(scope, provider).await;
+    let (input, task) = codec::reader_task(reader);
+    Ok(Viewer {
+        input,
+        reader: codec::AbortOnDrop(task),
         writer,
-        session,
-        kinds,
         scope,
-        interest,
-        last_layout,
-        last_process,
+        ack,
+    })
+}
+
+/// Notes when a restricted device was last here. A failure costs only that note.
+async fn record_device(scope: SessionScope, provider: &Arc<dyn ServerProvider>) {
+    let SessionScope::Restricted { device } = scope else {
+        return;
     };
-    loop {
-        tokio::select! {
-            incoming = input.recv() => connection.incoming(incoming).await?,
-            event = bus.recv_event() => connection.event(event).await?,
-            Some(reply) = replies.recv() => {
-                connection.answering.finished();
-                codec::write_frame(&mut connection.writer, &reply).await?;
-            }
-            _ = summary.tick(), if !connection.interest.detail => connection.summary().await?,
+    if provider.device_seen().is_none() {
+        return;
+    }
+    let provider = provider.clone();
+    let now_ms = statglass_engine::wall_ms();
+    let recorded = tokio::task::spawn_blocking(move || {
+        if let Some(log) = provider.device_seen() {
+            log.record(device, now_ms);
         }
+    })
+    .await;
+    if let Err(error) = recorded {
+        tracing::warn!(%device, error = &error as &dyn std::error::Error, "recording device connection");
     }
 }
 
@@ -194,305 +218,103 @@ async fn read_ack(reader: &mut (impl AsyncRead + Unpin)) -> Result<(SessionScope
     Ok((scope, ack))
 }
 
-struct Connection<W> {
-    answering: crate::answering::Answering,
+/// Runs the session's select loop. It never waits for a provider's read: queries and
+/// history run beside it and hand back encoded replies.
+async fn serve_viewer<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
+    viewer: Viewer<S>,
     provider: Arc<dyn ServerProvider>,
-    hub: LiveHub,
-    headline: &'static [&'static str],
-    writer: W,
     session: u64,
-    kinds: SyncKinds,
-    scope: SessionScope,
-    interest: RemoteInterest,
-    last_layout: Option<u32>,
-    last_process: tokio::time::Instant,
-}
-impl<W: AsyncWrite + Unpin> Connection<W> {
-    async fn incoming(&mut self, incoming: Option<Result<Message>>) -> Result<()> {
-        let message = incoming.ok_or_else(|| RemoteError::Transport("peer closed".into()))??;
-        match message {
-            Message::Interest(next) => {
-                self.interest = next;
-                self.provider
-                    .set_interest(self.session, self.interest.clone());
-                codec::write(
-                    &mut self.writer,
-                    &Message::SourceStatus(self.provider.status()),
-                )
-                .await?;
-                if self.interest.detail
-                    && let Some(frame) = self.hub.latest_frame()
-                {
-                    send_frame(&mut self.writer, &frame, &mut self.last_layout).await?;
-                }
-            }
-            Message::Subscribe { tiers } => {
-                self.interest.detail = tiers.contains(&statglass_proto::LiveTier::Live1s);
-                self.provider
-                    .set_interest(self.session, self.interest.clone());
-            }
-            Message::Unsubscribe => {
-                self.interest = RemoteInterest::default();
-                self.provider
-                    .set_interest(self.session, self.interest.clone());
-            }
-            Message::Ping { nonce, t0_ms } => {
-                codec::write(
-                    &mut self.writer,
-                    &Message::Pong {
-                        nonce,
-                        t0_ms,
-                        t_remote_ms: statglass_engine::wall_ms(),
-                    },
-                )
-                .await?
-            }
-            Message::SyncRequest(mut request) => {
-                request.max_rows = request.max_rows.clamp(1, 2000);
-                request.max_bytes = Some(
-                    request
-                        .max_bytes
-                        .unwrap_or(16 * 1024)
-                        .clamp(1024, 256 * 1024),
-                );
-                let p = self.provider.clone();
-                let kinds = self.kinds;
-                let result = tokio::task::spawn_blocking(move || p.sync(&request, kinds))
-                    .await
-                    .map_err(|e| RemoteError::Transport(e.to_string()))?;
-                let reply = result.unwrap_or_else(|message| Message::Error {
-                    code: statglass_proto::ErrorCode::Internal,
-                    message,
-                });
-                if statglass_proto::encode_message(&reply)?.len() > 256 * 1024 {
-                    return Err(RemoteError::Protocol(
-                        "history provider exceeded page limit".into(),
-                    ));
-                }
-                codec::write(&mut self.writer, &reply).await?;
-            }
-            Message::RecentRequest { from_ms, to_ms } => {
-                let p = self.provider.clone();
-                let reply = tokio::task::spawn_blocking(move || {
-                    p.recent(from_ms.max(to_ms.saturating_sub(300_000)), to_ms)
-                })
-                .await
-                .map_err(|e| RemoteError::Transport(e.to_string()))?
-                .unwrap_or_else(|message| Message::Error {
-                    code: statglass_proto::ErrorCode::Internal,
-                    message,
-                });
-                let reply =
-                    if statglass_proto::encode_message(&reply)?.len() > codec::MAX_WIRE_BYTES {
-                        Message::Error {
-                            code: statglass_proto::ErrorCode::Internal,
-                            message: "recent history snapshot exceeds transport limit".into(),
-                        }
-                    } else {
-                        reply
-                    };
-                codec::write(&mut self.writer, &reply).await?;
-            }
-            Message::Request { id, query } => self.request(id, query).await?,
-            Message::Unknown => {}
-            _ => {
-                return Err(RemoteError::Protocol(
-                    "unexpected controller message".into(),
-                ));
-            }
-        }
-        Ok(())
-    }
-    /// Answers off the session loop, so a slow query never holds back live frames.
-    async fn request(&mut self, id: u32, query: statglass_proto::Query) -> Result<()> {
-        if !self.scope.allows(&query) {
-            return codec::write(
-                &mut self.writer,
-                &Message::Reply {
-                    id,
-                    answer: statglass_proto::Answer::Error {
-                        code: statglass_proto::ErrorCode::Unsupported,
-                        message: "query unavailable in a restricted session".into(),
-                    },
-                },
-            )
-            .await;
-        }
-        match self.answering.start(id, query) {
-            Some(busy) => codec::write(&mut self.writer, &busy).await,
-            None => Ok(()),
-        }
-    }
-    async fn event(&mut self, event: statglass_engine::Recv) -> Result<()> {
-        match event {
-            statglass_engine::Recv::Msg(BusMsg::Frame(frame)) if self.interest.detail => {
-                send_frame(&mut self.writer, &frame, &mut self.last_layout).await?
-            }
-            statglass_engine::Recv::Msg(BusMsg::Caps(caps)) => {
-                codec::write(
-                    &mut self.writer,
-                    &Message::CapabilitiesChanged((*caps).clone()),
-                )
-                .await?
-            }
-            statglass_engine::Recv::Msg(BusMsg::Status(_)) => {
-                codec::write(
-                    &mut self.writer,
-                    &Message::SourceStatus(self.provider.status()),
-                )
-                .await?
-            }
-            statglass_engine::Recv::Msg(BusMsg::Processes(batch))
-                if self.interest.process_period_ms.is_some() =>
-            {
-                let period = self.interest.process_period_ms.unwrap_or(1000);
-                if self.last_process.elapsed() >= Duration::from_millis(u64::from(period)) {
-                    if batch.rows.len() > 32768 {
-                        return Err(RemoteError::Protocol("too many process rows".into()));
-                    }
-                    codec::write(
-                        &mut self.writer,
-                        &Message::LiveProcesses(statglass_proto::LiveProcesses {
-                            ts_ms: batch.ts_ms,
-                            rows: batch.rows.iter().map(process_to_wire).collect(),
-                            gpu_span_ms: batch.gpu_span_ms,
-                        }),
-                    )
-                    .await?;
-                    self.last_process = tokio::time::Instant::now();
-                }
-            }
-            statglass_engine::Recv::Lagged(_) => {
-                return Err(RemoteError::Transport(
-                    "viewer fell behind live stream".into(),
-                ));
-            }
-            statglass_engine::Recv::Closed => {
-                return Err(RemoteError::Transport("engine stopped".into()));
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-    async fn summary(&mut self) -> Result<()> {
-        if let Some(frame) = self.hub.latest_frame() {
-            codec::write(
-                &mut self.writer,
-                &Message::HostSummary(statglass_proto::HostSummary {
-                    ts_ms: frame.ts_ms,
-                    online: true,
-                    headline: frame
-                        .layout
-                        .series
-                        .iter()
-                        .cloned()
-                        .zip(frame.held.iter().copied())
-                        .filter(|(key, _)| headline_series(self.headline, key))
-                        .collect(),
-                }),
-            )
-            .await?;
-        }
-        Ok(())
-    }
-}
-
-/// The metrics a `HostSummary` carries for a host on `os`, so a controller's host list
-/// stays current while no window shows that host in detail.
-pub fn headline_metrics(os: OsKind) -> &'static [&'static str] {
-    const MAC: &[&str] = &[
-        "cpu.total",
-        "cpu.loadavg",
-        "mem.pressure_level",
-        "mem.psi",
-        "disk.used",
-        "disk.free",
-        "disk.total",
-        "net.rx_total",
-        "net.tx_total",
-        "mem.used",
-        "mem.pressure",
-        "gpu.util",
-        "thermal.hottest",
-        "net.rx",
-        "net.tx",
-        "disk.read",
-        "disk.write",
-    ];
-    match os {
-        OsKind::MacOs | OsKind::Linux | OsKind::Unknown => MAC,
-    }
-}
-
-pub fn headline_series(metrics: &[&str], key: &statglass_schema::SeriesKey) -> bool {
-    metrics.contains(&key.metric.as_str())
-        && match key.metric.as_str() {
-            "cpu.loadavg" => key.labels.get("window") == Some("1"),
-            "mem.psi" => key.labels.get("stall") == Some("some"),
-            "disk.used" | "disk.free" | "disk.total" => key.labels.get("vol") == Some("/"),
-            _ => true,
-        }
-}
-
-async fn send_frame<W: AsyncWrite + Unpin>(
-    writer: &mut W,
-    frame: &statglass_engine::LiveFrame,
-    last: &mut Option<u32>,
-) -> Result<()> {
-    if *last != Some(frame.layout.layout_no) {
-        codec::write(
-            writer,
-            &Message::LayoutDef(statglass_proto::WireLayout {
-                layout_no: frame.layout.layout_no,
-                series: frame.layout.series.to_vec(),
-            }),
-        )
-        .await?;
-        *last = Some(frame.layout.layout_no);
-    }
-    codec::write(
+    headline: &'static [&'static str],
+) -> Result<Infallible> {
+    // Also held by each query and history read, so the session's end comes after them.
+    let release: Arc<dyn Send + Sync> = Arc::new(Release {
+        provider: provider.clone(),
+        session,
+    });
+    let hub = provider.live();
+    let bus = hub.subscribe();
+    let _reader = viewer.reader;
+    let mut writer = viewer.writer;
+    codec::write(&mut writer, &Message::SourceStatus(provider.status())).await?;
+    let kinds = SyncKinds::from_features(viewer.ack.features.iter().map(String::as_str));
+    let (history, history_replies) = HistoryLane::new(provider.clone(), kinds, release.clone());
+    let (answering, answers) = Answering::new(provider.clone(), session, release);
+    let mut summary = tokio::time::interval(SUMMARY_PERIOD);
+    summary.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut sources = Sources {
+        input: viewer.input,
+        bus,
+        answers,
+        history: history_replies,
+        summary,
+    };
+    let mut connection = Connection {
+        answering,
+        history,
+        provider,
+        hub,
+        headline,
         writer,
-        &Message::Live(statglass_proto::LiveFrame {
-            ts_ms: frame.ts_ms,
-            layout_no: frame.layout.layout_no,
-            values: frame.values.to_vec(),
-            held: frame.held.to_vec(),
-            holds: frame.holds.to_vec(),
-            interval_ms: frame.interval_ms,
-            timeline: frame.timeline,
-        }),
-    )
-    .await
+        session,
+        scope: viewer.scope,
+        interest: RemoteInterest::default(),
+        last_layout: None,
+        processes: ProcessPacing::default(),
+    };
+    loop {
+        let turn = tokio::select! {
+            biased;
+            turn = sources.next(!connection.interest.detail) => turn,
+            // Process rows are most of the stream, so they only use a link nothing else
+            // wants. Once this task has spent its tokio budget the sources look idle while
+            // they still have messages; `consume_budget` is pending then too.
+            () = tokio::task::consume_budget(), if connection.processes.is_holding() => {
+                Turn::Processes
+            }
+        };
+        connection.take(turn).await?;
+    }
 }
-fn process_to_wire(p: &ProcessSample) -> WireProcess {
-    WireProcess {
-        pid: p.pid,
-        start_time_us: p.start_time_us,
-        name: p.name.to_string(),
-        cpu_pct: p.cpu_pct,
-        mem_bytes: p.mem_bytes,
-        compressed_bytes: p.compressed_bytes,
-        threads: p.threads,
-        idle_wakeups_per_s: p.idle_wakeups_per_s,
-        energy: p.energy,
-        disk_read_bps: p.disk_read_bps,
-        disk_write_bps: p.disk_write_bps,
-        user: p.user.to_string(),
-        net_rx_bps: p.net_rx_bps,
-        net_tx_bps: p.net_tx_bps,
-        gpu_pct: p.gpu_pct,
-        ports: p.ports.as_ref().map(|p| p.to_vec()),
-        interval_s: p.interval_s,
-        energy_j: p.energy_j,
-        app: p.app.as_ref().map(ToString::to_string),
-        app_main: p.app_main,
+
+/// What the session does next.
+enum Turn {
+    Incoming(Option<Result<Message>>),
+    Event(Recv),
+    Answer(Vec<u8>),
+    History(Result<Vec<u8>>),
+    Summary,
+    Processes,
+}
+
+/// Everything a session waits on besides its own held process batch.
+struct Sources {
+    input: mpsc::Receiver<Result<Message>>,
+    bus: Subscriber,
+    answers: mpsc::Receiver<Vec<u8>>,
+    history: mpsc::Receiver<Result<Vec<u8>>>,
+    summary: tokio::time::Interval,
+}
+
+impl Sources {
+    /// The next turn. Unbiased, so none of several ready sources starves another. Safe to
+    /// cancel, since every source is.
+    async fn next(&mut self, summaries: bool) -> Turn {
+        tokio::select! {
+            incoming = self.input.recv() => Turn::Incoming(incoming),
+            event = self.bus.recv_event() => Turn::Event(event),
+            // Never closes: the session's `Answering` holds a sender.
+            Some(answer) = self.answers.recv() => Turn::Answer(answer),
+            reply = next_reply(&mut self.history) => Turn::History(reply),
+            _ = self.summary.tick(), if summaries => Turn::Summary,
+        }
     }
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use statglass_schema::{Capabilities, MetricId, OsKind, SeriesKey, lock::LockExt};
+    use statglass_engine::BusMsg;
+    use statglass_schema::{MetricId, OsKind, SeriesKey, lock::LockExt};
     use std::sync::Mutex;
     pub(crate) struct Provider {
         hub: LiveHub,
@@ -501,6 +323,9 @@ pub(crate) mod tests {
         log: Mutex<Vec<String>>,
     }
     impl ServerProvider for Provider {
+        fn capabilities(&self) -> statglass_schema::Capabilities {
+            self.hello().capabilities
+        }
         fn hello(&self) -> Hello {
             Hello {
                 proto_version: statglass_proto::PROTO_VERSION,
@@ -562,7 +387,7 @@ pub(crate) mod tests {
             log: Mutex::new(vec![]),
         })
     }
-    async fn ack(client: &mut tokio::io::DuplexStream) {
+    pub(crate) async fn ack(client: &mut tokio::io::DuplexStream) {
         let Message::Hello(hello) = codec::read(client).await.unwrap() else {
             panic!("expected hello")
         };
@@ -643,6 +468,79 @@ pub(crate) mod tests {
             p.interests.lock_ok().last(),
             Some(&RemoteInterest::default())
         );
+    }
+    /// The frame is larger than the link's buffer, so the session is stuck writing it with
+    /// the batch held when the viewer changes its mind.
+    #[tokio::test(start_paused = true)]
+    async fn losing_interest_in_processes_drops_the_held_batch() {
+        for change in [
+            Message::Interest(RemoteInterest::default()),
+            Message::Unsubscribe,
+        ] {
+            let p = provider();
+            let (mut client, server) = tokio::io::duplex(16 * 1024);
+            let _task = tokio::spawn(serve_connection(server, p.clone()));
+            ack(&mut client).await;
+            let interest = RemoteInterest {
+                detail: true,
+                process_period_ms: Some(0),
+                ..Default::default()
+            };
+            codec::write(&mut client, &Message::Interest(interest))
+                .await
+                .unwrap();
+            assert!(matches!(
+                codec::read(&mut client).await.unwrap(),
+                Message::SourceStatus(_)
+            ));
+            p.hub.publish(BusMsg::Processes(Arc::new(
+                statglass_engine::ProcessBatch {
+                    ts_ms: 1,
+                    rows: vec![],
+                    gpu_span_ms: None,
+                },
+            )));
+            p.hub
+                .publish(BusMsg::Frame(Arc::new(statglass_engine::LiveFrame {
+                    ts_ms: 2,
+                    interval_ms: 1000,
+                    timeline: 0,
+                    layout: Arc::new(statglass_engine::FrameLayout {
+                        layout_no: 1,
+                        series: vec![].into(),
+                    }),
+                    values: vec![0.1; 32 * 1024].into(),
+                    held: vec![].into(),
+                    holds: vec![].into(),
+                })));
+            assert!(matches!(
+                codec::read(&mut client).await.unwrap(),
+                Message::LayoutDef(_)
+            ));
+            codec::write(&mut client, &change).await.unwrap();
+            codec::write(&mut client, &Message::Ping { nonce: 1, t0_ms: 0 })
+                .await
+                .unwrap();
+            assert!(matches!(
+                codec::read(&mut client).await.unwrap(),
+                Message::Live(_)
+            ));
+            loop {
+                match codec::read(&mut client).await.unwrap() {
+                    Message::SourceStatus(_) => {}
+                    Message::Pong { nonce: 1, .. } => break,
+                    other => panic!("unexpected {other:?}"),
+                }
+            }
+            // A second round trip: a batch still held is written before this pong.
+            codec::write(&mut client, &Message::Ping { nonce: 2, t0_ms: 0 })
+                .await
+                .unwrap();
+            assert!(matches!(
+                codec::read(&mut client).await.unwrap(),
+                Message::Pong { nonce: 2, .. }
+            ));
+        }
     }
     #[tokio::test(start_paused = true)]
     async fn a_host_summary_goes_out_every_five_seconds_until_a_viewer_wants_detail() {
@@ -854,40 +752,5 @@ pub(crate) mod tests {
             Err(RemoteError::Incompatible(_))
         ));
         assert!(p.interests.lock_ok().is_empty());
-    }
-}
-
-#[cfg(test)]
-mod headline_tests {
-    use super::*;
-    use statglass_schema::{Catalog, SeriesKey};
-    #[test]
-    fn headline_metrics_carry_host_vitals_and_only_the_boot_volume() {
-        for os in [OsKind::MacOs, OsKind::Linux] {
-            let metrics = headline_metrics(os);
-            for key in [
-                "cpu.loadavg{window=1}",
-                "mem.pressure_level",
-                "mem.psi{stall=some}",
-                "disk.used{vol=/}",
-                "disk.free{vol=/}",
-                "disk.total{vol=/}",
-                "net.rx_total",
-                "net.tx_total",
-            ] {
-                let key = SeriesKey::parse(key).unwrap();
-                Catalog::builtin().validate(&key).unwrap();
-                assert!(headline_series(metrics, &key), "{key:?}");
-            }
-            for key in [
-                "disk.used{vol=/data}",
-                "disk.free{vol=/data}",
-                "disk.total{vol=/data}",
-                "cpu.loadavg{window=5}",
-                "mem.psi{stall=full}",
-            ] {
-                assert!(!headline_series(metrics, &SeriesKey::parse(key).unwrap()));
-            }
-        }
     }
 }

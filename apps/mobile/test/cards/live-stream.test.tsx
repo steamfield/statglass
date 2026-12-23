@@ -194,6 +194,9 @@ test("a frame changing only the held CPU value leaves the GPU and Network window
   await waitFor(() => {
     expect(gpuCommits.at(-1)?.loading).toBe(false);
     expect(networkCommits.at(-1)?.loading).toBe(false);
+    // A partial plot is already drawable. Let both history heads settle before the CPU-only frame.
+    expect(gpuCommits.at(-1)?.gaps?.some((band) => band.pending)).toBeFalsy();
+    expect(networkCommits.at(-1)?.pendingFrac).toBeUndefined();
   });
   const frame = messages.find((message) => message.kind === "frame");
   const layout = messages.find(

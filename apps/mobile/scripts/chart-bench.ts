@@ -278,6 +278,7 @@ function historyPage(keys: readonly string[]): HistoryPage {
       }),
     })),
     gaps: [],
+    unsynced: [],
   };
 }
 

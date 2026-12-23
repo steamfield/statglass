@@ -189,7 +189,9 @@ test("GPU shows when live readings go stale while its history remains visible", 
   await current();
   await layoutChart();
   await act(() => jest.advanceTimersByTimeAsync(3500));
-  expect(await screen.findByText("Reconnecting")).toBeOnTheScreen();
+  expect(
+    await screen.findByText(/^Reconnecting · last reading /)
+  ).toBeOnTheScreen();
   expectStat("Utilization", MISSING);
   expect(
     screen.getByRole("adjustable", { name: "GPU history" })

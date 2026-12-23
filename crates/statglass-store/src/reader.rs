@@ -8,17 +8,17 @@ use std::sync::Arc;
 use rusqlite::{Connection, OptionalExtension, ToSql, params, params_from_iter};
 use statglass_schema::{
     Catalog, Cursor, Event, EventDetail, Gap, GapReason, HostId, HostInfo, HostRecord, Labels,
-    MetricId, Module, SeriesKey, SyncKinds, SyncRowKind, Tier,
+    MetricId, Module, SeriesKey, SyncKinds, Tier,
 };
 use uuid::Uuid;
 
 use crate::blob;
-use crate::db::{self, tier_table, tier_width};
+use crate::db::{self, tier_width};
 use crate::error::{Result, StoreError};
 use crate::slots::{Acc, Slots};
 use crate::types::{
-    BucketRow, CursorPage, CursorRead, HistoryQuery, HistoryResult, PageEvent, PageGap, PageLayout,
-    PageRow, Point, ProcResolution, ProcRow, ProcessesAt, SeriesPoints,
+    BucketRow, CursorRead, HistoryQuery, HistoryResult, PageEvent, PageLimit, Point,
+    ProcResolution, ProcRow, ProcessesAt, SeriesPoints,
 };
 
 mod export;
@@ -26,8 +26,10 @@ mod growth;
 mod heatmap;
 mod inventory;
 mod net;
+mod page;
 mod stats;
 mod summary;
+mod sync_coverage;
 mod tiers;
 use tiers::in_recent_range;
 mod usage;
@@ -54,8 +56,15 @@ pub struct Reader {
     hosts: HashMap<HostId, i64>,
     /// Layouts are immutable once minted, so this never goes stale.
     layouts: HashMap<u32, Arc<[SeriesKey]>>,
+    /// See [`Reader::set_memory_from`].
+    memory_from: Option<i64>,
     #[cfg(test)]
     history_rows_read: usize,
+    #[cfg(test)]
+    page_rows_stepped: usize,
+    /// Runs once, after a page's bucket rows are read and before its gaps and events.
+    #[cfg(test)]
+    after_page_buckets: Option<Box<dyn FnOnce() + Send>>,
 }
 
 impl Reader {
@@ -95,8 +104,13 @@ impl Reader {
             epoch,
             hosts: HashMap::new(),
             layouts: HashMap::new(),
+            memory_from: None,
             #[cfg(test)]
             history_rows_read: 0,
+            #[cfg(test)]
+            page_rows_stepped: 0,
+            #[cfg(test)]
+            after_page_buckets: None,
         }
     }
 
@@ -402,10 +416,6 @@ impl Reader {
 
     /// Cursor export bounded by a source-clock retention floor. Gaps overlapping the
     /// floor are included, including open gaps. Limits are clamped to 1..=2000.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "split when substantially changed; architecture refactor section 10"
-    )]
     pub fn read_after_since(
         &mut self,
         host: HostId,
@@ -415,143 +425,11 @@ impl Reader {
         kinds: SyncKinds,
         from_ms: Option<i64>,
     ) -> Result<CursorRead> {
-        let max_rows = max_rows.clamp(1, 2000);
-        let floor = from_ms.unwrap_or(i64::MIN);
-        let host_ref = self.host_ref(host)?;
-        let table = tier_table(tier)?;
-        let after_seq = match after {
-            Some(c) if c.epoch == self.epoch => {
-                let mut earliest = None;
-                if let Some((pruned_seq, cutoff)) = self.pruned(host_ref, tier)?
-                    && pruned_seq > c.seq
-                {
-                    earliest = Some(cutoff);
-                }
-                if tier == Tier::M1
-                    && !kinds.contains(SyncRowKind::M15)
-                    && let Some((rolled_seq, cutoff)) = self.pruned_key(host_ref, db::M1_ROLLED)?
-                    && rolled_seq > c.seq
-                {
-                    earliest = earliest.max(Some(cutoff));
-                }
-                if let Some(earliest_ts_ms) = earliest {
-                    return Ok(CursorRead::Truncated {
-                        tier,
-                        earliest_ts_ms,
-                        epoch: self.epoch,
-                    });
-                }
-                c.seq
-            }
-            _ => 0,
+        let limit = PageLimit {
+            max_rows,
+            max_bytes: usize::MAX,
         };
-        let limit = i64::from(max_rows) + 1;
-
-        enum Item {
-            Row(i64, u32, Vec<u8>),
-            Gap(i64, Gap),
-            Event(i64, i64, String, Vec<u8>),
-        }
-        let mut items: Vec<(i64, Item)> = Vec::new();
-        let bucket_kind = if tier == Tier::M15 {
-            SyncRowKind::M15
-        } else {
-            SyncRowKind::Buckets
-        };
-        if kinds.contains(bucket_kind) {
-            items = self
-                .conn
-                .prepare_cached(&format!(
-                    "SELECT seq, bucket_ts, layout_id, blob FROM {table}
-                     WHERE host_id = ?1 AND seq > ?2 AND bucket_ts >= ?4 ORDER BY seq LIMIT ?3"
-                ))?
-                .query_map(params![host_ref, after_seq, limit, floor], |r| {
-                    Ok((r.get(0)?, Item::Row(r.get(1)?, r.get(2)?, r.get(3)?)))
-                })?
-                .collect::<rusqlite::Result<_>>()?;
-        }
-        if tier == Tier::M1 && kinds.contains(SyncRowKind::Gaps) {
-            let gaps = self
-                .conn
-                .prepare_cached(
-                    "SELECT start_ts, end_ts, module, reason, seq, export_id FROM gaps
-                     WHERE host_id = ?1 AND seq > ?2 AND (end_ts IS NULL OR end_ts >= ?4) ORDER BY seq LIMIT ?3",
-                )?
-                .query_map(params![host_ref, after_seq, limit, floor], |r| {
-                    Ok((r.get(4)?, Item::Gap(r.get(5)?, gap_from_row(r)?)))
-                })?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            items.extend(gaps);
-        }
-        if tier == Tier::M1 && kinds.contains(SyncRowKind::Events) {
-            let events = self
-                .conn
-                .prepare_cached(
-                    "SELECT seq, export_id, ts, kind, payload FROM events
-                     WHERE host_id = ?1 AND seq > ?2 AND ts >= ?4 ORDER BY seq LIMIT ?3",
-                )?
-                .query_map(params![host_ref, after_seq, limit, floor], |r| {
-                    Ok((
-                        r.get(0)?,
-                        Item::Event(r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?),
-                    ))
-                })?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            items.extend(events);
-        }
-        items.sort_by_key(|(seq, _)| *seq);
-        let more = items.len() > max_rows as usize;
-        items.truncate(max_rows as usize);
-
-        let mut page = CursorPage {
-            tier,
-            epoch: self.epoch,
-            kinds,
-            layouts: Vec::new(),
-            rows: Vec::new(),
-            gaps: Vec::new(),
-            events: Vec::new(),
-            last_seq: items.last().map_or(after_seq, |(seq, _)| *seq),
-            more,
-        };
-        let mut layout_nos: HashMap<u32, u32> = HashMap::new();
-        for (seq, item) in items {
-            match item {
-                Item::Row(bucket_ts, layout_id, stats) => {
-                    let layout_no = match layout_nos.get(&layout_id) {
-                        Some(&n) => n,
-                        None => {
-                            let n = page.layouts.len() as u32;
-                            page.layouts.push(PageLayout {
-                                layout_no: n,
-                                series: self.layout(layout_id)?.to_vec(),
-                            });
-                            layout_nos.insert(layout_id, n);
-                            n
-                        }
-                    };
-                    page.rows.push(PageRow {
-                        seq,
-                        bucket_ts,
-                        layout_no,
-                        stats: blob::unpack_f32s(&stats)?,
-                    });
-                }
-                Item::Gap(source_id, gap) => page.gaps.push(PageGap {
-                    source_id: Some(source_id),
-                    seq,
-                    gap,
-                }),
-                Item::Event(source_id, ts_ms, kind, payload) => page.events.push(PageEvent {
-                    source_id: Some(source_id),
-                    seq,
-                    ts_ms,
-                    kind,
-                    payload,
-                }),
-            }
-        }
-        Ok(CursorRead::Page(page))
+        self.read_page(host, tier, after, limit, kinds, from_ms)
     }
 
     /// Controller side: the stored sync position for `(host, tier)` and the row kinds it

@@ -206,8 +206,11 @@ impl State {
 
     /// Copies the WAL into the database and truncates it to zero bytes, which also lets
     /// the file shrink by what `incremental_vacuum` released. A reader mid-transaction
-    /// can keep it from finishing; the WAL then stays until the next checkpoint.
+    /// can keep it from finishing; the WAL then stays until the next checkpoint. Commits
+    /// first: writes handled by [`Self::yield_to_queue`] leave their batch open, and
+    /// SQLite refuses a checkpoint inside a transaction ("database table is locked").
     pub(super) fn checkpoint_truncate(&mut self) -> Result<()> {
+        self.commit()?;
         let busy: i64 = self
             .conn
             .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;

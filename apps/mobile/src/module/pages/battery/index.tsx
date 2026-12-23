@@ -7,13 +7,10 @@ import { moduleState, unavailableText } from "@core/module-state";
 import { FULL_TABLE } from "@core/process-interest";
 import { DAY_MS } from "@core/time-grid";
 import type { ModuleRead } from "@/data/history";
-import {
-  remoteStatusLine,
-  useHostLive,
-  useHostLiveSubscription,
-} from "@/data/live";
+import { useHostLive, useHostLiveSubscription } from "@/data/live";
 import { useModuleSeries } from "@/data/module-series";
 import { useTemperatureUnits } from "@/data/temperature-unit";
+import { ConnectionNotice } from "@/module/connection-notice";
 import { useTemperatureEventLabel } from "@/module/event-labels";
 import { EventLabelContext } from "@/module/events-list";
 import { LiveProcessTable } from "@/module/live-process-table";
@@ -167,9 +164,7 @@ export function BatteryPage({ host, remote }: ModulePageProps) {
         showDate={windowMs >= DAY_MS}
       >
         {!connected ? (
-          <ModuleNotice
-            message={remoteStatusLine(remote)?.label ?? "Reconnecting"}
-          />
+          <ConnectionNotice connection={connection} />
         ) : caps !== null && !available ? (
           <ModuleNotice
             message={
@@ -178,7 +173,7 @@ export function BatteryPage({ host, remote }: ModulePageProps) {
           />
         ) : (
           <>
-            {!live && <ModuleNotice message={connection.label} />}
+            {!live && <ConnectionNotice connection={connection} />}
             {caps === null && (live || connection.label === "Connecting") && (
               <ModulePlaceholder module="battery" />
             )}

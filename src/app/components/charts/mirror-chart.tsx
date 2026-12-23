@@ -1,4 +1,10 @@
-import { useRef } from "react";
+import { DAY_MS } from "@core/time-grid";
+import {
+  gapBandsModel,
+  isPendingLead,
+  pendingLead,
+} from "@core/widget-models/gap-band";
+import { useMemo, useRef } from "react";
 import { useBrushOverlay } from "~/components/area-brush";
 import {
   CrosshairLine,
@@ -10,7 +16,7 @@ import { MirrorHover } from "~/components/mirror-hover";
 import { useChartLabel } from "~/hooks/use-chart-label";
 import { useNiceCeiling } from "~/hooks/use-nice-ceiling";
 import { ChartSelectionVeil } from "~/widgets/chart-frame";
-import { GapBands, type GapSpan } from "~/widgets/gap-band";
+import { type GapSpan, PlacedGapBands } from "~/widgets/gap-band";
 import type { Accent } from "~/widgets/lib/accent";
 import { historyTicks, windowTicks } from "~/widgets/lib/chart-labels";
 import { FIELD_LABEL } from "~/widgets/lib/classes";
@@ -168,10 +174,14 @@ export function MirrorChart({
     onHoverTime: hover ? onHoverTime : undefined,
   });
   const live = fixedEndMs === null;
+  const bands = useMemo(
+    () => gapBandsModel(gaps ?? [], firstMs, endMs),
+    [gaps, firstMs, endMs]
+  );
 
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="relative" style={{ paddingLeft: inset }}>
+      <div data-wipe-root className="relative" style={{ paddingLeft: inset }}>
         <div
           aria-hidden
           className="absolute top-0 left-0 flex flex-col justify-between"
@@ -193,6 +203,8 @@ export function MirrorChart({
         <div ref={plotRef} className="relative">
           <MirrorBars
             loading={loading}
+            pendingFrac={pendingLead(false, bands)}
+            busy={bands.some((band) => band.pending)}
             up={up}
             down={down}
             intervalMs={bucketMs}
@@ -207,18 +219,16 @@ export function MirrorChart({
           <ChartSelectionVeil highlight={selection.highlight} />
         </div>
         {selection.overlay}
-        {gaps && gaps.length > 0 && !pending && !loading && (
+        {bands.length > 0 && !pending && !loading && (
           <div
             className="pointer-events-none absolute top-0 right-0"
             style={{ left: inset, height }}
           >
             {/* Centred: a caption straddling the bottom edge would cover
                 the tick row just under the plot. */}
-            <GapBands
-              gaps={gaps}
-              rangeFromMs={firstMs}
-              rangeToMs={endMs}
-              labelPosition="center"
+            <PlacedGapBands
+              bands={bands.filter((band) => !isPendingLead(band))}
+              labelPosition={endMs - firstMs > DAY_MS ? "none" : "center"}
             />
           </div>
         )}

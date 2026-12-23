@@ -697,6 +697,7 @@ fn desktop_history_auto_reads_ten_second_rows_within_a_day() {
                 ],
             }],
             gaps: vec![],
+            unsynced: vec![],
         }),
     );
 }

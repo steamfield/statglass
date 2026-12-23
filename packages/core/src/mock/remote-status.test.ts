@@ -35,6 +35,7 @@ it("polls live facts but emits rendered changes and accumulated clock steps", as
     }
     const patches: Partial<RemoteHostStatus>[] = [
       { sync: "catching_up" },
+      { sync_percent: 40 },
       { agent_version: "different wording" },
       { route: "tailscale" },
       { error: "unavailable" },

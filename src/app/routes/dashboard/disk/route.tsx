@@ -7,6 +7,10 @@ import { TriangleAlert } from "lucide-react";
 import { useEffect, useMemo } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { brushScopeProps, useDismissOutside } from "~/components/brush-overlay";
+import {
+  pendingDiskIoPage,
+  provisionalRange,
+} from "~/components/disk-io-chart";
 import { InlineMessage } from "~/components/inline-message";
 import { PageHeader } from "~/components/page-header";
 import { SectionCard } from "~/components/section-card";
@@ -107,6 +111,8 @@ function DiskActivity({
     12,
     Math.min(120, Math.floor((chartWidth - 128) / 5))
   );
+  const plotRange =
+    range ?? (windowMs === null ? null : provisionalRange(windowMs, fixedEnd));
   const chart = useDiskIo(
     device,
     range,
@@ -263,12 +269,15 @@ function DiskActivity({
               <InlineMessage tone="status">
                 Couldn't load disk I/O history.
               </InlineMessage>
-            ) : chart.data && range ? (
+            ) : plotRange ? (
               <DiskIoCharts
-                page={chart.data}
-                range={range}
+                page={chart.data ?? pendingDiskIoPage(plotRange)}
+                loading={chart.data === undefined}
+                range={plotRange}
                 fixedEndMs={
-                  selection === null && fixedEnd === null ? null : range.toMs
+                  selection === null && fixedEnd === null
+                    ? null
+                    : plotRange.toMs
                 }
                 secondary={secondary}
                 onSecondary={(response) => patch({ response })}

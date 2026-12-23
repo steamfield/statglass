@@ -19,6 +19,7 @@ import type { LaneUnits } from "../_lib/format";
 import {
   type Band,
   type Marker,
+  type RemoteBandFacts,
   sleepMarkers,
   timelineBands,
 } from "../_lib/gaps";
@@ -39,7 +40,7 @@ import { LaneOverlays } from "./lane-overlays";
 import { LanePlot } from "./lane-plot";
 import { LaneTableDialog } from "./lane-table-dialog";
 
-export interface LanesCardProps {
+export interface LanesCardProps extends RemoteBandFacts {
   lanes: LaneData[];
   gaps: Parameters<typeof timelineBands>[0];
   /** Detector and alert events (D-083); those outside the range are skipped. */
@@ -87,6 +88,9 @@ const spanPercent = (a: number, b: number, from: number, to: number) =>
 export function LanesCard({
   lanes,
   gaps,
+  unsynced,
+  agent,
+  copying,
   events,
   fromMs,
   toMs,
@@ -148,15 +152,15 @@ export function LanesCard({
     onSelectRange: onSelectRange ? selectRange : undefined,
   });
   const [activeEvents, setActiveEvents] = useState<readonly Event[]>([]);
-  const [tableLane, setTableLane] = useState<LaneData | null>(null);
+  const [tableLane, setTableLane] = useState<LaneDef["id"] | null>(null);
 
   useEffect(() => {
     if (width > 0) onPlotWidth?.(width);
   }, [width, onPlotWidth]);
 
   const bands = useMemo(
-    () => timelineBands(gaps, fromMs, toMs, span),
-    [gaps, fromMs, toMs, span]
+    () => timelineBands(gaps, fromMs, toMs, span, { unsynced, agent, copying }),
+    [gaps, unsynced, agent, copying, fromMs, toMs, span]
   );
   // A gap under EDGE_DOT_MIN_PX wide gets no hollow edge dots, in whole
   // buckets so resizing re-models only when the cut moves by one.
@@ -249,7 +253,7 @@ export function LanesCard({
             rankBy={rankBy}
             onRank={onRank}
             units={units}
-            onShow={setTableLane}
+            onShow={(lane) => setTableLane(lane.def.id)}
           />
         </div>
 
@@ -323,7 +327,7 @@ export function LanesCard({
             tabIndex={0}
             aria-label="Timeline cursor"
             aria-description="Arrow keys inspect. Hold Shift and use arrows to select a range, then Enter to zoom. Escape cancels."
-            aria-busy={loading}
+            aria-busy={loading || bands.some((band) => band.pending)}
             style={{ pointerEvents: zoom.preview ? "none" : undefined }}
             aria-valuemin={slider.min}
             aria-valuemax={slider.max}
@@ -366,7 +370,7 @@ export function LanesCard({
         </InlineMessage>
       )}
       <LaneTableDialog
-        lane={tableLane}
+        lane={lanes.find((lane) => lane.def.id === tableLane) ?? null}
         bands={bands}
         range={{ fromMs, toMs, bucketMs }}
         units={units}

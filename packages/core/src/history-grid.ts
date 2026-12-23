@@ -4,7 +4,7 @@ import { seriesKeyString } from "@core/series-key";
 
 /** Lay server-averaged buckets on the chart grid without filling missing samples or gaps. */
 export function historyGrid(
-  page: HistoryPage,
+  page: Pick<HistoryPage, "bucket_ms" | "series" | "gaps">,
   keys: readonly string[],
   fromMs: number,
   toMs: number,

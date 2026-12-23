@@ -26,6 +26,11 @@ import {
   useHostStatus,
   useHostVitals,
 } from "@/data/hosts";
+import {
+  lastReadingAt,
+  reconnectingLabel,
+  useLabelWithAge,
+} from "@/data/last-reading";
 import { updateFigures } from "@/data/last-update";
 import { usePhoneSettings } from "@/data/phone-settings";
 import { emptyCpuSparkline, loadingCpuSparkline } from "@/data/sparkline-model";
@@ -36,7 +41,7 @@ import { useMotion } from "@/ui/motion";
 import { Text } from "@/ui/text";
 import { useThemeColors } from "@/ui/theme-colors";
 import { HostDrag } from "./host-drag";
-import { RowContext, rowReadings } from "./row-context";
+import { LARGE_TYPE_SCALE, RowContext, rowReadings } from "./row-context";
 import type { RowCharts } from "./row-model";
 
 const PLATFORMS: Record<OsKind, { label: string; icon: IconName }> = {
@@ -78,7 +83,8 @@ function useRow(host: HostRecord, needsPairing: boolean) {
     figures.holding,
     connected && charts.paused,
     status.isPending,
-    connected && charts.idle
+    connected && charts.idle,
+    lastReadingAt(charts.lastFrameTs, remote)
   );
   return {
     ...figures,
@@ -110,8 +116,14 @@ function useHeldPlot(
 ) {
   const failed = charts.monitoring && charts.error != null;
   const expired = useGraceExpired(failed, charts.graceMs);
-  const waiting = !connected || charts.cpu.loading || (failed && !expired);
-  return previous && !previous.loading && waiting ? previous : charts.cpu;
+  const waiting =
+    !connected || charts.pending || charts.cpu.loading || (failed && !expired);
+  return previous &&
+    !previous.loading &&
+    !previous.gaps?.some((band) => band.pending) &&
+    waiting
+    ? previous
+    : charts.cpu;
 }
 
 function useHeldReadings(
@@ -276,7 +288,8 @@ export function HostRow({
   const row = useRow(host, needsPairing);
   const opacity = useRowOpacity(row.stale);
   // Let native text size the first complete skeleton. Keep that slot until
-  // rotation or Dynamic Type changes the available space.
+  // rotation or Dynamic Type changes the available space. At large type the
+  // status can wrap, so the slot is only the least the row takes.
   const { width, fontScale } = useWindowDimensions();
   const [slot, setSlot] = useState<{
     width: number;
@@ -295,7 +308,14 @@ export function HostRow({
         if (!measured && nativeEvent.layout.height > 0)
           setSlot({ width, fontScale, height: nativeEvent.layout.height });
       }}
-      style={measured ? { height: slot.height } : undefined}
+      style={
+        measured
+          ? {
+              [fontScale >= LARGE_TYPE_SCALE ? "minHeight" : "height"]:
+                slot.height,
+            }
+          : undefined
+      }
       onPress={onOpen}
       className="gap-2"
     >
@@ -325,7 +345,8 @@ export function HostRow({
   );
 }
 
-type Connection = { label: string; tone: Tone };
+/** `lastReadingMs` is set while a reconnecting host's last reading ages on screen. */
+type Connection = { label: string; tone: Tone; lastReadingMs?: number | null };
 
 function rowConnection(
   local: boolean,
@@ -335,27 +356,30 @@ function rowConnection(
   holding: boolean,
   paused: boolean,
   pendingRemote: boolean,
-  idle: boolean
+  idle: boolean,
+  lastReadingMs: number | null
 ): Connection {
   if (needsPairing) return { label: "Needs pairing", tone: "warning" };
   if (paused) return { label: "Paused", tone: "muted" };
   if (idle) return { label: "Display asleep", tone: "muted" };
   const summary = hostStatusSummary(remote, { nowMs: Date.now() });
+  const reconnecting: Connection = {
+    label: reconnectingLabel(remote, lastReadingMs),
+    tone: "muted",
+    lastReadingMs,
+  };
   if ((holding && remote) || (stale && (local || (remote && !summary.kind))))
-    return { label: "Reconnecting", tone: "muted" };
+    return reconnecting;
   if (local) return { label: "Live", tone: "live" };
   if (pendingRemote) return { label: "Loading status…", tone: "muted" };
-  if (
+  const retrying =
     !stale &&
     remote?.state === "connecting" &&
     remote.attempt > 0 &&
-    !remote.waiting_for_network
-  )
-    return {
-      label: remote.last_seen_ms === null ? "Connecting" : "Reconnecting",
-      tone: "muted",
-    };
-  return summary;
+    !remote.waiting_for_network;
+  const dialing =
+    remote?.state === "connecting" && remote.dialing && !summary.kind;
+  return retrying || dialing ? reconnecting : summary;
 }
 
 function readError(error: unknown, what: string, visible: boolean) {
@@ -381,7 +405,7 @@ function HostRowHeader({
 }) {
   const colors = useThemeColors();
   const { fontScale } = useWindowDimensions();
-  const stacked = fontScale >= 1.5;
+  const stacked = fontScale >= LARGE_TYPE_SCALE;
   return (
     <View className="gap-1">
       <View
@@ -424,7 +448,9 @@ function HostRowHeader({
   );
 }
 
-function Status({ label, tone }: Connection) {
+function Status({ label, tone, lastReadingMs = null }: Connection) {
+  const { fontScale } = useWindowDimensions();
+  const text = useLabelWithAge(label, lastReadingMs);
   return (
     <View className="min-h-5 flex-row items-center gap-1.5">
       {label === "Paused" && <Icon name="pause.fill" size={12} />}
@@ -432,11 +458,12 @@ function Status({ label, tone }: Connection) {
       {tone === "warning" && <StatusIcon kind="warning" />}
       <Text
         variant="caption"
-        numberOfLines={1}
+        numberOfLines={fontScale >= LARGE_TYPE_SCALE ? undefined : 1}
         tone={tone === "warning" ? "warning" : undefined}
+        tabular
         className="shrink"
       >
-        {label}
+        {text}
       </Text>
     </View>
   );

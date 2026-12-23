@@ -4,6 +4,16 @@ This file tracks where StatGlass is against the plan. Task-level checkboxes live
 
 Agents update this file whenever a phase starts or finishes. Each update adds a log entry: what changed, how it was verified, and anything left open. They also tick the matching checkboxes in the version doc.
 
+## Far-away hosts and chart loading (2026-12-23)
+
+[Implementation and checks](../plans/deliver-remote-reliability.md). Hosts watched from another continent no longer
+stall: sessions survive long round trips, a slow viewer cannot hold up a host, and a host's last hour is copied
+first. The agent's memory growth came from the C allocator and is fixed with mimalloc (D-166). Charts on the Mac and
+the iPhone go from loading to data in one motion (D-167), and history still being sent no longer looks like a gap.
+Measured with a 250 ms round trip against a release agent on Linux: an hour of CPU history in 8 s at 1 MB/s and
+55 s at 60 KB/s, from about 110 s. Hosts benefit once a release is out and their agents are updated. The phone's
+animation has not been seen on a simulator or a device.
+
 **2026-12-14 · iPhone Hosts.** Rows reserve their full layout from launch and hold readings through two missed updates or reconnects. Checked with mobile-check, connection tests and iPhone 17e simulator captures in light, dark and larger text. A paired cellular session remains open.
 
 ## Test quality, reliability and speed (2026-12-23)

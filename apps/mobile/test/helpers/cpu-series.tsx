@@ -30,7 +30,7 @@ export const SECOND = 1000;
 /** The newest backfilled ring row, on the fake clock's minute. */
 export const EDGE = MODULE_TEST_NOW;
 /** What stored history holds for CPU total and system, distinct from any ring value. */
-const STORED = { "cpu.total": 77, "cpu.system": 7 };
+export const STORED = { "cpu.total": 77, "cpu.system": 7 };
 
 type Row = readonly [number | null, number | null];
 
@@ -217,7 +217,11 @@ function CpuSeriesPage() {
   );
 }
 
-export async function openCpu(transport: MockTransport, windowButton?: string) {
+/** Opens the chart without waiting for its history to settle. */
+export async function mountCpu(
+  transport: MockTransport,
+  windowButton?: string
+) {
   commits.length = 0;
   await renderWithProviders(
     <ExpoRoot context={routes(CpuSeriesPage)} location="/" />,
@@ -228,6 +232,10 @@ export async function openCpu(transport: MockTransport, windowButton?: string) {
       await screen.findByRole("button", { name: windowButton })
     );
   await layoutChart();
+}
+
+export async function openCpu(transport: MockTransport, windowButton?: string) {
+  await mountCpu(transport, windowButton);
   await screen.findByText("History settled");
 }
 

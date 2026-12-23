@@ -175,7 +175,7 @@ test("Memory keeps recorded peaks while the live stream reconnects", async () =>
     text: /GB$/,
   });
   await act(() => jest.advanceTimersByTimeAsync(3000));
-  expect(screen.getByText("Reconnecting")).toBeOnTheScreen();
+  expect(screen.getByText(/^Reconnecting · last reading /)).toBeOnTheScreen();
   expect(screen.getByLabelText("Used")).toHaveAccessibilityValue({
     text: MISSING,
   });

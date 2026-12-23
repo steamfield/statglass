@@ -1,11 +1,18 @@
-//! Transient history refresh, independent of wire detail demand.
+//! Transient history refresh, independent of wire detail demand: when recent rows are due,
+//! and the live ring they refill.
+use super::sync::Asked;
 use super::*;
 use statglass_proto::{WireBucket, WireLayout};
 
 /// How soon a session without a mirror asks again for the rows its ring is missing.
 const RING_RETRY: Duration = Duration::from_secs(5);
+/// How much longer than its interval a frame may take before the ring has a hole worth
+/// refilling.
+const LIVE_HOLE_MS: i64 = 10_000;
 
 impl Session<'_> {
+    /// Asks for recent rows when they are due. The caller has made sure no other history
+    /// request is outstanding.
     pub(super) async fn request_recent(&mut self) -> Result<()> {
         let (detail, recent) = {
             let control = self.control.borrow();
@@ -19,19 +26,8 @@ impl Session<'_> {
             // of live detail; a failed request is tried again after a short pause.
             detail && !self.ring_filled && self.last_recent.elapsed() >= RING_RETRY
         };
-        if self.history_available
-            && due
-            && self.in_flight.is_none()
-            && !self.mirror_write.running()
-            && !self.recent_pending
-            && self.recent_timed_out.is_none()
-            && self.next_tier >= self.tiers.len()
-        {
-            let now = self
-                .source
-                .clock
-                .now_ms()
-                .unwrap_or_else(statglass_engine::wall_ms);
+        if due {
+            let now = self.host_now();
             let from_ms = if !detail && recent {
                 if let Some(mirror) = self.source.mirror.clone() {
                     let watermark = tokio::task::spawn_blocking(move || mirror.recent_watermark())
@@ -76,7 +72,7 @@ impl Session<'_> {
             })
             .await?;
             self.last_recent = Instant::now();
-            self.recent_pending = true;
+            self.sync.sent(Asked::Recent);
         }
 
         Ok(())
@@ -91,14 +87,12 @@ impl Session<'_> {
         layouts: Vec<WireLayout>,
         rows: Vec<WireBucket>,
     ) -> Result<()> {
-        if self.recent_timed_out.take().is_some() {
-            tracing::debug!("dropping late recent snapshot");
+        if self
+            .answered("recent snapshot", |asked| asked == Asked::Recent)?
+            .is_none()
+        {
             return Ok(());
         }
-        if !self.recent_pending {
-            return Err(RemoteError::Transport("unsolicited recent snapshot".into()));
-        }
-        self.recent_pending = false;
         if epoch != self.epoch {
             return Err(RemoteError::Transport(
                 "source history was reset; reconnecting".into(),
@@ -114,9 +108,57 @@ impl Session<'_> {
         Ok(())
     }
 
+    /// Replaces the summary frames in the live ring with the mirror's history, once per
+    /// stretch of live detail, on a new timeline so open windows take the ring again. A
+    /// failed read is tried again with the next recent snapshot.
+    pub(super) async fn refill_ring_from_mirror(&mut self) -> Result<()> {
+        if self.ring_filled || !self.control.borrow().interest.detail {
+            return Ok(());
+        }
+        let Some(mirror) = self.source.mirror.clone() else {
+            return Ok(());
+        };
+        let now = self.host_now();
+        let history = tokio::task::spawn_blocking(move || mirror.ring_history(now))
+            .await
+            .map_err(|e| RemoteError::Transport(e.to_string()))?;
+        let Some(history) = history else {
+            return Ok(());
+        };
+        self.ring_filled = true;
+        let timeline = self.source.next_timeline.fetch_add(1, Ordering::Relaxed);
+        let added = self.sink.live.refill(&history, timeline);
+        if added > 0 {
+            self.timeline = timeline;
+            tracing::info!(host = %self.source.record.id, added, "live ring refilled from the mirror");
+        }
+        Ok(())
+    }
+
+    /// Has the next recent snapshot refill the live ring once more.
+    pub(super) fn want_ring_refill(&mut self) {
+        self.ring_filled = false;
+        self.sync_refill_pending();
+    }
+
+    /// Notes a live frame's time. A frame that comes long after the one before it on the
+    /// same timeline leaves a hole in the ring, which stored rows can fill.
+    pub(super) fn watch_for_live_hole(
+        &mut self,
+        ts_ms: i64,
+        interval_ms: u32,
+        same_timeline: bool,
+    ) {
+        let previous = self.last_live_ms.replace(ts_ms).filter(|_| same_timeline);
+        let allowed_ms = i64::from(interval_ms) + LIVE_HOLE_MS;
+        if previous.is_some_and(|previous| ts_ms.saturating_sub(previous) > allowed_ms) {
+            self.want_ring_refill();
+        }
+    }
+
     /// A session without a mirror fills its live ring from the host's recent snapshot,
     /// so a window opened on a fresh connection shows the minutes before it. Runs once
-    /// per stretch of live detail, like [`Self::refill_ring`]; a snapshot that fails
+    /// per stretch of live detail, like [`Self::refill_ring_from_mirror`]; a snapshot that fails
     /// validation is logged, not asked for again, and the ring keeps its live frames.
     fn refill_ring_from_recent(
         &mut self,
@@ -145,11 +187,7 @@ impl Session<'_> {
                 return;
             }
         };
-        let now = self
-            .source
-            .clock
-            .now_ms()
-            .unwrap_or_else(statglass_engine::wall_ms);
+        let now = self.host_now();
         let query = statglass_engine::ring_history_query(host, now);
         let history = match statglass_store::history_recent(&query, &recent.rows) {
             Ok(history) => history,
@@ -178,7 +216,7 @@ impl Session<'_> {
         let pending = self.source.mirror.is_none()
             && self.history_available
             && !self.ring_filled
-            && self.recent_timed_out.is_none();
+            && !self.sync.recent_abandoned();
         self.sink.live.set_refill_pending(pending);
     }
 }

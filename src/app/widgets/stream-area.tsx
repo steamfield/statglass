@@ -1,4 +1,5 @@
 import { cssPercent } from "@core/format";
+import { isPendingLead, pendingLead } from "@core/widget-models/gap-band";
 import {
   STREAM_VIEWBOX_W,
   type StreamAreaData,
@@ -13,11 +14,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { useReveal } from "~/lib/motion/reveal";
+import { useWipe } from "~/lib/motion/wipe";
 import { cn } from "~/lib/utils";
 import { PlacedChartAnnotations } from "./chart-annotation";
 import { ChartFrame, ChartGrid, ChartSelectionVeil } from "./chart-frame";
-import { ChartLoading } from "./chart-loading";
+import { CAPTION_MIN_HEIGHT, ChartPending, WipeEdge } from "./chart-pending";
 import { PlacedGapBands } from "./gap-band";
 import { GapEdgeDot } from "./gap-edge-dot";
 import { accentVars, rampColor } from "./lib/accent";
@@ -59,7 +60,6 @@ export function StreamArea(data: StreamAreaProps) {
     overlay,
     loading,
   } = data;
-  const reveal = useReveal<HTMLDivElement>(loading);
   const uid = useId();
   const [svgRef, widthPx] = useWidth<SVGSVGElement>();
   const {
@@ -72,6 +72,13 @@ export function StreamArea(data: StreamAreaProps) {
     windowLabel,
     dashOffset,
   } = streamAreaModel(data, { widthPx });
+  const pending = pendingLead(loading, gaps);
+  const plotRef = useWipe<HTMLDivElement>(pending, {
+    endMs: tEndMs,
+    spanMs: (slots - 1) * intervalMs,
+    stepMs: intervalMs,
+    loading,
+  });
   const scrollRef = useTickScroll<HTMLDivElement>(
     tEndMs,
     intervalMs,
@@ -85,9 +92,10 @@ export function StreamArea(data: StreamAreaProps) {
       yTicks={yTicks}
       xTicks={xTicks}
       gutter={gutter}
+      plotRef={plotRef}
       style={accentVars(accent)}
     >
-      <div ref={reveal} className="relative overflow-hidden">
+      <div className="relative overflow-hidden">
         <svg
           aria-hidden
           viewBox={`0 0 ${STREAM_VIEWBOX_W} ${height}`}
@@ -99,39 +107,50 @@ export function StreamArea(data: StreamAreaProps) {
           <ChartGrid values={gridlines} ceiling={yMax} height={height} />
         </svg>
         <div ref={scrollRef} className={cn("relative", styles.layer)}>
-          <svg
-            ref={svgRef}
-            viewBox={`0 0 ${STREAM_VIEWBOX_W} ${height}`}
-            preserveAspectRatio="none"
-            width="100%"
-            height={height}
-            role="img"
-            aria-busy={loading || undefined}
-            aria-label={ariaLabel}
-            aria-labelledby={ariaLabelledBy}
-            data-reveal
-            className="block origin-bottom overflow-hidden"
-          >
-            <StreamSeries uid={uid} series={series} dashOffset={dashOffset} />
-          </svg>
+          <div data-wipe className="overflow-hidden">
+            <svg
+              ref={svgRef}
+              viewBox={`0 0 ${STREAM_VIEWBOX_W} ${height}`}
+              preserveAspectRatio="none"
+              width="100%"
+              height={height}
+              role="img"
+              aria-busy={
+                loading || gaps.some((band) => band.pending) || undefined
+              }
+              aria-label={ariaLabel}
+              aria-labelledby={ariaLabelledBy}
+              className="block overflow-hidden"
+            >
+              <StreamSeries uid={uid} series={series} dashOffset={dashOffset} />
+            </svg>
+          </div>
         </div>
-        {loading && <ChartLoading className="inset-x-0 bottom-0" />}
-      </div>
-      <PlacedGapBands bands={gaps} />
-      <ChartSelectionVeil highlight={highlight} />
-      {series.flatMap(({ key, edges, stroke }) => {
-        if (edges.length === 0) return [];
-        const color = streamColor(stroke);
-        return edges.map(({ xFrac, y }) => (
-          <GapEdgeDot
-            key={`${key}-${xFrac}`}
-            left={`${xFrac * 100}%`}
-            top={y}
-            color={color}
+        <WipeEdge />
+        {pending > 0 && (
+          <ChartPending
+            widthFrac={pending}
+            caption={height >= CAPTION_MIN_HEIGHT}
           />
-        ));
-      })}
-      <PlacedChartAnnotations annotations={annotations} widthPx={widthPx} />
+        )}
+      </div>
+      <PlacedGapBands bands={gaps.filter((band) => !isPendingLead(band))} />
+      <ChartSelectionVeil highlight={highlight} />
+      <div data-wipe-late className="pointer-events-none absolute inset-0">
+        {series.flatMap(({ key, edges, stroke }) => {
+          if (edges.length === 0) return [];
+          const color = streamColor(stroke);
+          return edges.map(({ xFrac, y }) => (
+            <GapEdgeDot
+              key={`${key}-${xFrac}`}
+              left={`${xFrac * 100}%`}
+              top={y}
+              color={color}
+            />
+          ));
+        })}
+        <PlacedChartAnnotations annotations={annotations} widthPx={widthPx} />
+      </div>
       {ceilingLabel && (
         <span
           aria-hidden

@@ -1,6 +1,7 @@
 import type { ListenerRow } from "@core/generated/types";
 import type { Transport } from "@core/transport/contracts";
-import { MOCK_HOST_ID, PORTS, PROCESSES } from "./fixtures";
+import { MOCK_HOST_ID, PROCESSES } from "./fixtures";
+import { PORTS } from "./ports";
 import { invalid, ok } from "./protocol";
 
 type Methods = Pick<

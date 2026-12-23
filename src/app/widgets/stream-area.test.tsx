@@ -4,11 +4,9 @@ import { expectJsonRoundTrip } from "@tests/widget-json";
 import { StreamArea, type StreamAreaProps } from "./stream-area";
 
 beforeEach(() =>
-  document.documentElement.style.setProperty("--motion-enter", "280ms")
+  document.documentElement.style.setProperty("--motion-wipe", "560ms")
 );
-afterEach(() =>
-  document.documentElement.style.removeProperty("--motion-enter")
-);
+afterEach(() => document.documentElement.style.removeProperty("--motion-wipe"));
 
 const props: StreamAreaProps = {
   series: [
@@ -59,7 +57,7 @@ function moveCount(d: string | null | undefined): number {
 }
 
 describe("StreamArea loading", () => {
-  it("draws only the frame while loading, then reveals data without replacing the SVG", () => {
+  it("draws only the frame while loading, then uncovers the data in the same SVG", () => {
     const animate = mockElementAnimate();
     withWidth(560, () => {
       const data: StreamAreaProps = {
@@ -83,7 +81,6 @@ describe("StreamArea loading", () => {
       );
       const svg = getByRole("img");
       expect(svg).toHaveAttribute("aria-busy", "true");
-      expect(svg).toHaveAttribute("data-reveal");
       expect(animate).not.toHaveBeenCalled();
       expect(
         container.querySelectorAll(
@@ -93,7 +90,7 @@ describe("StreamArea loading", () => {
       const track = container.querySelector("[data-chart-loading]");
       expect(track).toBeInTheDocument();
       expect(
-        track?.parentElement?.querySelector("svg[aria-hidden] path")
+        container.querySelector("svg[aria-hidden] path")
       ).toBeInTheDocument();
       for (const label of ["20%", "now", "40%", "60s", "Brush"])
         expect(getByText(label)).toBeInTheDocument();
@@ -105,8 +102,7 @@ describe("StreamArea loading", () => {
       rerender(<StreamArea {...data} loading={false} />);
       expect(getByRole("img")).toBe(svg);
       expect(svg).not.toHaveAttribute("aria-busy");
-      expect(animate.mock.contexts).toEqual([svg]);
-      expect(svg.parentElement).not.toHaveAttribute("data-reveal");
+      expect(animate.mock.contexts).toContain(svg);
       expect(container.querySelector("[data-chart-loading]")).toBeNull();
       expect(
         container.querySelectorAll("path[data-line], path[data-area]")
@@ -121,9 +117,49 @@ describe("StreamArea loading", () => {
   it("keeps charts mounted without loading immediately ready", () => {
     const { container, getByRole } = render(<StreamArea {...props} />);
     expect(container.querySelector("[data-chart-loading]")).toBeNull();
-    expect(getByRole("img")).toHaveAttribute("data-reveal");
     expect(getByRole("img")).not.toHaveAttribute("aria-busy");
     expect(container.querySelectorAll("path[data-line]")).toHaveLength(2);
+  });
+});
+
+describe("StreamArea with older history on its way", () => {
+  const lead = {
+    fromMs: props.tEndMs - 4000,
+    toMs: props.tEndMs - 2000,
+    label: "Loading history",
+    pending: true,
+  };
+  const arriving = (toMs: number): StreamAreaProps => ({
+    ...props,
+    series: [{ key: "total", values: [null, null, 14, 13, 18], step: 1 }],
+    gaps: [{ ...lead, toMs }],
+  });
+
+  it("draws that part as loading instead of as a gap, beside the data it has", () => {
+    const { container, getByRole, queryByRole } = render(
+      <StreamArea {...arriving(lead.toMs)} />
+    );
+    const mark = container.querySelector<HTMLElement>("[data-chart-loading]");
+    expect(mark?.style.width).toBe("50.00%");
+    expect(getByRole("img")).toHaveAttribute("aria-busy", "true");
+    expect(queryByRole("note")).toBeNull();
+    expect(container.querySelectorAll("path[data-line]")).toHaveLength(1);
+  });
+
+  it("uncovers only what arrived, and nothing while no more has", () => {
+    const animate = mockElementAnimate();
+    const { container, rerender } = render(
+      <StreamArea {...arriving(lead.toMs)} />
+    );
+    rerender(<StreamArea {...arriving(lead.toMs)} />);
+    expect(animate).not.toHaveBeenCalled();
+    rerender(<StreamArea {...arriving(props.tEndMs - 3000)} />);
+    const clip = container.querySelector("[data-wipe]");
+    const call = animate.mock.contexts.indexOf(clip as Element);
+    expect(animate.mock.calls[call]?.[0]).toEqual([
+      { transform: "translateX(50%)" },
+      { transform: "translateX(25%)" },
+    ]);
   });
 });
 

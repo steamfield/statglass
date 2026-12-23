@@ -60,7 +60,7 @@ fn ssh_preserves_hardening_and_inserts_only_configured_overrides() {
         "-T",
         "-oBatchMode=yes",
         "-oStrictHostKeyChecking=yes",
-        "-oConnectTimeout=5",
+        "-oConnectTimeout=10",
         "-oConnectionAttempts=1",
         "-oServerAliveInterval=15",
         "-oServerAliveCountMax=3",
@@ -72,7 +72,9 @@ fn ssh_preserves_hardening_and_inserts_only_configured_overrides() {
         "-oPermitLocalCommand=no",
         "-oRequestTTY=no",
     ];
-    let prefix: Vec<_> = hardening.into_iter().map(OsString::from).collect();
+    let install: Vec<_> = hardening.into_iter().map(OsString::from).collect();
+    // Only the monitoring session asks for compression.
+    let prefix = [install.as_slice(), &["-oCompression=yes".into()]].concat();
     let remote = endpoint.command.serve_command().unwrap();
     let suffix = ["--", &target.host, &remote].map(OsString::from);
     let default = OpenSshDialer::default()
@@ -82,7 +84,7 @@ fn ssh_preserves_hardening_and_inserts_only_configured_overrides() {
     assert_eq!(args(&default), [prefix.as_slice(), &suffix].concat());
     assert_eq!(
         args(&ssh_command(&target.host).unwrap()),
-        [prefix.as_slice(), &suffix[..2]].concat()
+        [install.as_slice(), &suffix[..2]].concat()
     );
 
     endpoint.port = Some(2222);

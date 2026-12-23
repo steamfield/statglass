@@ -20,6 +20,7 @@ function page(
       { key: { metric: "cpu.total", labels: [] }, points, hold_ms: MIN },
     ],
     gaps: [],
+    unsynced: [],
     ...over,
   };
 }
@@ -79,6 +80,23 @@ describe("mergeTail", () => {
     expect(merged.gaps).toEqual([
       { start_ms: 0, end_ms: MIN, module: null, reason: "sleep" },
       { start_ms: 2 * MIN, end_ms: 3 * MIN, module: null, reason: "paused" },
+    ]);
+  });
+
+  it("keeps the unsynced spans before the tail and takes the tail's own", () => {
+    const old = page([pt(0, 1)], {
+      unsynced: [
+        { from_ms: -5 * MIN, to_ms: -MIN },
+        { from_ms: 0, to_ms: 3 * MIN },
+      ],
+    });
+    const synced = mergeTail(old, page([]), 2 * MIN, 0);
+    expect(synced.unsynced).toEqual([{ from_ms: 0, to_ms: 2 * MIN }]);
+    const missing = page([], {
+      unsynced: [{ from_ms: 2 * MIN, to_ms: 4 * MIN }],
+    });
+    expect(mergeTail(old, missing, 2 * MIN, 0).unsynced).toEqual([
+      { from_ms: 0, to_ms: 4 * MIN },
     ]);
   });
 

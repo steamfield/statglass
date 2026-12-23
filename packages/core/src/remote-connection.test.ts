@@ -5,6 +5,7 @@ import type {
 } from "@core/generated/types";
 import { remoteHostRecord as makeRemote } from "@tests/fixtures/remote-host-record";
 import {
+  lastReadingText,
   type RemoteConnectionView,
   remoteConnectionView,
 } from "./remote-connection";
@@ -455,5 +456,20 @@ describe("remoteConnectionView retry fields", () => {
       NOW
     );
     expect(view.meta).toBe("Last seen 1 min ago");
+  });
+});
+
+describe("lastReadingText", () => {
+  it.each([
+    [0, "last reading 0 s ago"],
+    [12_900, "last reading 12 s ago"],
+    [59_999, "last reading 59 s ago"],
+    [60_000, "last reading 1 min ago"],
+    [3 * 3_600_000, "last reading 3 h ago"],
+    [50 * 3_600_000, "last reading 2 d ago"],
+    // A clock that stepped back never shows a negative age.
+    [-5_000, "last reading 0 s ago"],
+  ])("after %d ms reads %s", (age, text) => {
+    expect(lastReadingText(1_000_000_000, 1_000_000_000 + age)).toBe(text);
   });
 });

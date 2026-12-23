@@ -6,7 +6,7 @@
  * Pure functions; the row's hook owns the reads and the clock.
  */
 import { bucketCount } from "@core/chart-buckets";
-import type { Gap, HistoryPage } from "@core/generated/types";
+import type { Gap, HostHistoryPage } from "@core/generated/types";
 import { HISTORY_TIERS } from "@core/generated/types";
 import { gapBands } from "@core/history-state";
 import { spanWords } from "@core/live-window";
@@ -14,6 +14,7 @@ import { bucketIndex } from "@core/series-stats";
 import type { GapSpan } from "@core/widget-models/gap-band";
 import type { StreamAreaData } from "@core/widget-models/stream-area";
 import { ROW_CPU_HEIGHT } from "@/hosts/row-model";
+import { chartBands, firstValueMs } from "./pending-head";
 
 /** The shortest summary period the row asks the host for. */
 export const SUMMARY_MS = 5_000;
@@ -172,7 +173,7 @@ function addSpan(
  * `toMs` (the end of the read) counts.
  */
 export function historyBuckets(
-  page: HistoryPage,
+  page: HostHistoryPage,
   firstIndex: number,
   count: number,
   bucketMs: number,
@@ -227,7 +228,7 @@ export function foldSummaries(
 
 /** A history reply and the end of the window it was read for. */
 export interface RowHistory {
-  page: HistoryPage;
+  page: HostHistoryPage;
   toMs: number;
 }
 
@@ -272,17 +273,21 @@ export function rowCpuWindow(
   };
 }
 
-/** The reply's CPU and whole-host gaps over the plotted buckets, without captions (the row is too short). */
+/**
+ * The reply's CPU and whole-host gaps over the plotted buckets, without captions (the row is too short).
+ * @param agent - The headless agent records the host (Linux).
+ */
 export function rowGapBands(
-  page: HistoryPage,
-  { tEndMs, bucketMs, windowMs }: RowTiming
+  page: HostHistoryPage,
+  { tEndMs, bucketMs, windowMs }: RowTiming,
+  agent: boolean
 ): GapSpan[] {
   const count = rowBucketCount(windowMs, bucketMs);
   return gapBands(
     page.gaps,
     tEndMs - (count - 1) * bucketMs,
     tEndMs + bucketMs,
-    { module: "cpu" }
+    { module: "cpu", agent }
   ).map((band) => ({ ...band, showCaption: false }));
 }
 
@@ -297,14 +302,18 @@ const CPU_SCALE_MAX = 100;
 export function cpuSparkline(
   values: (number | null)[],
   { tEndMs, bucketMs, windowMs }: RowTiming,
-  gaps: readonly GapSpan[]
+  gaps: readonly GapSpan[],
+  pending = false
 ): StreamAreaData {
   const measured = values.some((value) => value !== null);
-  const note = !measured
-    ? ", no readings"
-    : values.includes(null)
-      ? ", gaps in history"
-      : "";
+  if (pending && !measured) return loadingCpuSparkline(windowMs);
+  const note = pending
+    ? ", loading"
+    : !measured
+      ? ", no readings"
+      : values.includes(null)
+        ? ", gaps in history"
+        : "";
   return {
     accent: "cpu",
     height: ROW_CPU_HEIGHT,
@@ -312,7 +321,13 @@ export function cpuSparkline(
     intervalMs: bucketMs,
     yMax: CPU_SCALE_MAX,
     gridlines: [CPU_SCALE_MAX / 2],
-    gaps,
+    gaps: pending
+      ? chartBands(
+          tEndMs - (values.length - 1) * bucketMs,
+          tEndMs,
+          firstValueMs([values], tEndMs, bucketMs)
+        )
+      : gaps,
     series: [{ key: CPU_METRIC, values, step: 1 }],
     ariaLabel: `${cpuHistoryLabel(windowMs)}${note}`,
   };

@@ -7,10 +7,9 @@ use statglass_engine::{
     SourceSink,
 };
 use statglass_proto::{Message, RemoteInterest};
-use statglass_schema::{Capabilities, Cursor, HostId, HostRecord, SyncKinds, Tier, lock::LockExt};
+use statglass_schema::{Capabilities, HostId, HostRecord, SyncKinds, Tier, lock::LockExt};
 use std::{
     any::Any,
-    collections::{HashMap, HashSet},
     future::{Future, poll_fn},
     panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
     sync::{
@@ -26,19 +25,28 @@ mod control;
 #[cfg(test)]
 mod dial_tests;
 #[cfg(test)]
+mod long_link_tests;
+mod page_size;
+#[cfg(test)]
 mod phone_tests;
 mod policy;
+mod process_pace;
 mod queries;
 mod quiesce;
 mod recent;
 mod route_watch;
 mod status;
+mod sync;
+mod transition_log;
 use backoff::Backoff;
 use control::Control;
 pub use policy::{NETWORK_CHANGE_PROBE, SourceOptions};
+use process_pace::ProcessPace;
 use quiesce::{ActiveRun, MirrorWork, MirrorWrite, RunStatus};
 use route_watch::RouteWatch;
 pub use status::{ConnectionFailureKind, ConnectionStatus, IncompatibleSide, RouteFailure};
+use sync::HistorySync;
+use transition_log::TransitionLog;
 
 pub type StatusCallback = Arc<dyn Fn(ConnectionStatus) + Send + Sync>;
 #[derive(Clone, Default)]
@@ -105,6 +113,7 @@ impl RemoteSource {
     ) -> Arc<Self> {
         let (control, _) = watch::channel(ControlState::default());
         let (parked, _) = watch::channel(None);
+        let on_status = logged(record.id, on_status);
         Arc::new(Self {
             record,
             local,
@@ -202,6 +211,14 @@ impl Source for RemoteSource {
         })))
     }
 }
+/// `on_status`, with every status it gets also seen by the connection log.
+fn logged(host: HostId, on_status: StatusCallback) -> StatusCallback {
+    let log = Mutex::new(TransitionLog::default());
+    Arc::new(move |status| {
+        log.lock_ok().observe(host, &status);
+        on_status(status);
+    })
+}
 async fn run(source: Arc<RemoteSource>, sink: SourceSink, active: Arc<ActiveRun>) {
     let mut control = source.control.subscribe();
     let mut last = ConnectionStatus::default();
@@ -293,6 +310,12 @@ async fn run_loop(
         }
         if before.asleep || before.backgrounded {
             replacement = None;
+            // Sleep ended the session. Backgrounding has already said so above. An attempt
+            // cut short keeps its last status, so no old failure shows up as a new one.
+            if status.connected {
+                status.record_stopped();
+                (source.on_status)(status.clone());
+            }
             let _ = control.changed().await;
             continue;
         }
@@ -430,31 +453,20 @@ async fn session_loop(
         retry: initial.retry,
         network: before.network,
         route_watch: RouteWatch::default(),
-        last_sync: Instant::now() - Duration::from_secs(600),
         last_ping: Instant::now(),
         ping_nonce: 0,
         outstanding_ping: None,
-        page_bytes: 16 * 1024,
-        unpruned_bytes: 0,
-        unpruned_pages: 0,
-        tiers: source
-            .mirror
-            .as_deref()
-            // Without a sink there is nowhere to sync into; recent rows refill the ring.
-            .map_or(&[], MirrorSink::sync_tiers),
-        next_tier: 0,
-        in_flight: None,
-        timed_out: HashMap::new(),
+        last_message: Instant::now(),
+        fastest_pong: None,
+        process_pace: ProcessPace::new(),
+        last_live_ms: None,
+        // Without a sink there is nowhere to sync into; recent rows refill the ring.
+        sync: HistorySync::new(source.mirror.as_deref().map_or(&[], MirrorSink::sync_tiers)),
         history_available: false,
-        history_failed: false,
         watermark_failed: false,
-        floors: HashMap::new(),
-        restart_cursor: HashSet::new(),
         last_recent: Instant::now() - Duration::from_secs(60),
         pending: crate::calls::Pending::default(),
-        recent_pending: false,
         pending_interest: None,
-        recent_timed_out: None,
         ring_filled: false,
         detail,
         clock_ready: false,
@@ -527,31 +539,26 @@ struct Session<'a> {
     retry: u64,
     network: u64,
     route_watch: RouteWatch,
-    last_sync: Instant,
     last_ping: Instant,
     ping_nonce: u64,
     outstanding_ping: Option<(u64, Instant)>,
-    page_bytes: u32,
-    unpruned_bytes: usize,
-    unpruned_pages: usize,
-    tiers: &'a [Tier],
-    next_tier: usize,
-    in_flight: Option<(Tier, Option<Cursor>, Instant)>,
-    /// Tiers whose request timed out, and when: a late reply is dropped, not misread.
-    timed_out: HashMap<Tier, Instant>,
+    /// When the host last sent anything at all.
+    last_message: Instant,
+    /// The smallest heartbeat round trip seen this session.
+    fastest_pong: Option<Duration>,
+    process_pace: ProcessPace,
+    /// The time of the last live frame of this stretch of detail, on the host's clock.
+    last_live_ms: Option<i64>,
+    sync: HistorySync<'a>,
     history_available: bool,
-    history_failed: bool,
     watermark_failed: bool,
-    floors: HashMap<Tier, i64>,
-    restart_cursor: HashSet<Tier>,
     last_recent: Instant,
     /// Calls sent to the host awaiting their reply.
     pending: crate::calls::Pending,
-    recent_pending: bool,
     pending_interest: Option<RemoteInterest>,
-    recent_timed_out: Option<Instant>,
-    /// The live ring was refilled from the mirror since live detail began: while no
-    /// window watches, the ring holds summary frames, which measure nothing.
+    /// The live ring was refilled since live detail began, or since stored rows last had
+    /// something to add. While no window watches, the ring holds summary frames, which
+    /// measure nothing.
     ring_filled: bool,
     /// Live detail as last sent, to tell when it starts.
     detail: bool,
@@ -583,39 +590,15 @@ impl Session<'_> {
         self.detail = next.interest.detail;
         if !next.interest.detail {
             self.ring_filled = false;
-        } else if detail_starts && self.in_flight.is_none() && self.next_tier >= self.tiers.len() {
-            self.next_tier = 0;
-            self.history_failed = false;
+            self.last_live_ms = None;
+        } else if detail_starts {
+            self.sync.start_round();
         }
         self.sync_refill_pending();
         self.pending_interest = Some(next.interest);
         Ok(SessionAction::Continue)
     }
 
-    /// Replaces the summary frames in the live ring with the mirror's history, once per
-    /// stretch of live detail, on a new timeline so open windows take the ring again. A
-    /// failed read is tried again with the next recent snapshot.
-    async fn refill_ring(&mut self, mirror: Arc<dyn MirrorSink>) -> Result<()> {
-        let now = self
-            .source
-            .clock
-            .now_ms()
-            .unwrap_or_else(statglass_engine::wall_ms);
-        let history = tokio::task::spawn_blocking(move || mirror.ring_history(now))
-            .await
-            .map_err(|e| RemoteError::Transport(e.to_string()))?;
-        let Some(history) = history else {
-            return Ok(());
-        };
-        self.ring_filled = true;
-        let timeline = self.source.next_timeline.fetch_add(1, Ordering::Relaxed);
-        let added = self.sink.live.refill(&history, timeline);
-        if added > 0 {
-            self.timeline = timeline;
-            tracing::info!(host = %self.source.record.id, added, "live ring refilled from the mirror");
-        }
-        Ok(())
-    }
     async fn call(&mut self, call: crate::calls::Call) -> Result<SessionAction> {
         let message = self.pending.request(call);
         self.write(&message).await?;
@@ -628,6 +611,7 @@ impl Session<'_> {
     async fn incoming(&mut self, incoming: Option<Result<Message>>) -> Result<SessionAction> {
         let message =
             incoming.ok_or_else(|| RemoteError::Transport("remote stream closed".into()))??;
+        self.last_message = Instant::now();
         match message {
             Message::LayoutDef(layout) => {
                 if layout.series.len() > 8192 {
@@ -667,6 +651,8 @@ impl Session<'_> {
                         "invalid live frame dimensions or cadence".into(),
                     ));
                 }
+                let same_timeline = self.source_timeline == Some(frame.timeline);
+                self.watch_for_live_hole(frame.ts_ms, frame.interval_ms, same_timeline);
                 if self.source_timeline.is_some_and(|t| t != frame.timeline) {
                     self.timeline = self.source.next_timeline.fetch_add(1, Ordering::Relaxed);
                     if self.outstanding_ping.is_none() && !self.route_watch.probing() {
@@ -756,124 +742,14 @@ impl Session<'_> {
                 if self.path_pong(nonce) {
                     return Ok(SessionAction::Continue);
                 }
-                if let Some((expected, sent)) = self.outstanding_ping.take() {
-                    if nonce != expected {
-                        return Err(RemoteError::Protocol("heartbeat nonce mismatch".into()));
-                    }
-                    let rtt = sent.elapsed().as_millis().min(10_000) as i64;
-                    self.source
-                        .clock
-                        .observe(t_remote_ms.saturating_add(rtt / 2));
-                    self.clock_ready = true;
-                    self.status.clock_offset_ms = self
-                        .source
-                        .clock
-                        .now_ms()
-                        .unwrap_or(t_remote_ms)
-                        .saturating_sub(statglass_engine::wall_ms());
-                    (self.source.on_status)(self.status.clone());
-                }
+                self.heartbeat_pong(nonce, t_remote_ms)?;
             }
-            Message::SyncPage(page) => {
-                if self.timed_out.remove(&page.tier).is_some() {
-                    tracing::debug!(tier = ?page.tier, "dropping late sync page");
-                    return Ok(SessionAction::Continue);
-                }
-                if !self
-                    .in_flight
-                    .as_ref()
-                    .is_some_and(|(tier, _, _)| *tier == page.tier)
-                {
-                    return Err(RemoteError::Transport("unsolicited sync page".into()));
-                }
-                let (tier, after, requested) = self
-                    .in_flight
-                    .take()
-                    .ok_or_else(|| RemoteError::Transport("unsolicited sync page".into()))?;
-                if page.epoch != self.epoch {
-                    return Err(RemoteError::Transport(
-                        "source history was reset; reconnecting".into(),
-                    ));
-                }
-                if page.tier != tier
-                    || page.last_seq < after.map_or(0, |c| c.seq)
-                    || (page.more && page.last_seq == after.map_or(0, |c| c.seq))
-                {
-                    return Err(RemoteError::Protocol(
-                        "sync cursor did not advance or epoch changed".into(),
-                    ));
-                }
-                let received_bytes =
-                    statglass_proto::encode_message(&Message::SyncPage(page.clone()))?.len();
-                if received_bytes > 256 * 1024 {
-                    return Err(RemoteError::Protocol("oversized history page".into()));
-                }
-                let more = page.more;
-                if let Some(mirror) = self.source.mirror.clone() {
-                    self.unpruned_bytes = self.unpruned_bytes.saturating_add(received_bytes);
-                    self.unpruned_pages += 1;
-                    let prune = self.unpruned_bytes >= 1024 * 1024 || self.unpruned_pages >= 16;
-                    if prune {
-                        self.unpruned_bytes = 0;
-                        self.unpruned_pages = 0;
-                    }
-                    let now = self
-                        .source
-                        .clock
-                        .now_ms()
-                        .unwrap_or_else(statglass_engine::wall_ms);
-                    let kinds = self.kinds;
-                    self.mirror_write
-                        .start(MirrorWork::Page { more, requested }, move || {
-                            let result = mirror
-                                .ingest(page, kinds)
-                                .and_then(|()| mirror.enforce_budget(now));
-                            if prune || result.is_err() {
-                                mirror.prune(now)?;
-                            }
-                            result
-                        });
-                } else {
-                    self.mirror_write_finished(MirrorWork::Page { more, requested }, Ok(()))
-                        .await?;
-                }
-            }
+            Message::SyncPage(page) => self.page_reply(page)?,
             Message::Truncated {
                 tier,
                 earliest_ts_ms,
-                epoch: remote_epoch,
-            } => {
-                if self.timed_out.remove(&tier).is_some() {
-                    tracing::debug!(?tier, "dropping late truncation");
-                    return Ok(SessionAction::Continue);
-                }
-                if !self
-                    .in_flight
-                    .as_ref()
-                    .is_some_and(|(expected, _, _)| *expected == tier)
-                {
-                    return Err(RemoteError::Transport("unsolicited truncation".into()));
-                }
-                let expected = self
-                    .in_flight
-                    .take()
-                    .ok_or_else(|| RemoteError::Transport("unsolicited truncation".into()))?;
-                if remote_epoch != self.epoch {
-                    return Err(RemoteError::Transport(
-                        "source history was reset; reconnecting".into(),
-                    ));
-                }
-                if tier != expected.0 {
-                    return Err(RemoteError::Protocol("invalid truncation".into()));
-                }
-                if let Some(mirror) = self.source.mirror.clone() {
-                    self.mirror_write.start(MirrorWork::Truncated, move || {
-                        mirror.truncated(tier, remote_epoch, earliest_ts_ms)
-                    });
-                }
-                self.floors.insert(tier, earliest_ts_ms);
-                self.restart_cursor.insert(tier);
-            }
+                epoch,
+            } => self.truncated_reply(tier, earliest_ts_ms, epoch)?,
             Message::RecentRows {
                 epoch,
                 tier,
@@ -881,24 +757,7 @@ impl Session<'_> {
                 layouts,
                 rows,
             } => self.recent_rows(epoch, tier, complete_to_ms, layouts, rows)?,
-            Message::Error { message, .. } => {
-                if !self.timed_out.is_empty() || self.recent_timed_out.is_some() {
-                    // Errors have no tier either, so reconnect rather than misattribute one.
-                    return Err(RemoteError::Transport(message));
-                }
-                if self.recent_pending {
-                    self.recent_pending = false;
-                } else {
-                    self.history_failed = true;
-                    self.in_flight = None;
-                    self.next_tier = self.tiers.len();
-                    self.last_sync = Instant::now();
-                }
-                self.watermark_failed = false;
-                self.status.history_error = Some(message);
-                self.status.catching_up = false;
-                (self.source.on_status)(self.status.clone());
-            }
+            Message::Error { message, .. } => self.history_refused(message)?,
             Message::Unknown => {}
             Message::Reply { id, answer } => self.pending.reply(id, answer),
             _ => return Err(RemoteError::Protocol("unexpected server message".into())),
@@ -906,106 +765,23 @@ impl Session<'_> {
         Ok(SessionAction::Continue)
     }
     async fn tick(&mut self) -> Result<SessionAction> {
-        // A reply that never arrives would otherwise park its tier (or recent history)
-        // for the rest of the session; reconnecting resynchronizes the stream.
-        let lost = Duration::from_secs(120);
-        if self.timed_out.values().any(|at| at.elapsed() > lost)
-            || self.recent_timed_out.is_some_and(|at| at.elapsed() > lost)
-        {
-            return Err(RemoteError::Transport(
-                "a history reply never arrived; reconnecting".into(),
-            ));
+        self.check_heartbeat().await?;
+        self.check_history_reply()?;
+        if !self.route_watch.probing() {
+            self.tend_idle_history();
         }
-        if self
-            .outstanding_ping
-            .is_some_and(|(_, sent)| sent.elapsed() > Duration::from_secs(30))
-        {
-            return Err(RemoteError::Transport(
-                "remote application heartbeat timed out".into(),
-            ));
-        }
-        let probing = self.route_watch.probing();
-        if !probing
-            && self.outstanding_ping.is_none()
-            && self.last_ping.elapsed() >= Duration::from_secs(15)
-        {
-            self.send_heartbeat().await?;
-        }
-        if self.recent_pending && self.last_recent.elapsed() > Duration::from_secs(30) {
-            self.recent_pending = false;
-            self.recent_timed_out = Some(Instant::now());
-            self.sync_refill_pending();
-            self.watermark_failed = false;
-            self.status.history_error = Some("recent history request timed out".into());
-        }
-        if self
-            .in_flight
-            .as_ref()
-            .is_some_and(|(_, _, at)| at.elapsed() > Duration::from_secs(30))
-        {
-            self.history_failed = true;
-            if let Some((tier, _, _)) = self.in_flight.take() {
-                self.timed_out.insert(tier, Instant::now());
-            }
-            self.next_tier = self.tiers.len();
-            self.last_sync = Instant::now();
-            self.watermark_failed = false;
-            self.status.history_error = Some("history request timed out".into());
-            self.status.catching_up = false;
-            (self.source.on_status)(self.status.clone());
-        }
-        if probing {
-            return Ok(SessionAction::Continue);
-        }
-        let period = if self.source.controller_battery.load(Ordering::Relaxed) {
-            300
-        } else {
-            60
-        };
-        if !self.mirror_write.running()
-            && self.in_flight.is_none()
-            && !self.recent_pending
-            && self.next_tier >= self.tiers.len()
-        {
-            if self.status.catching_up {
-                if let Some(mirror) = self.source.mirror.clone() {
-                    let now = self
-                        .source
-                        .clock
-                        .now_ms()
-                        .unwrap_or_else(statglass_engine::wall_ms);
-                    self.mirror_write
-                        .start(MirrorWork::Prune, move || mirror.prune(now));
-                    return Ok(SessionAction::Continue);
-                }
-                self.status.catching_up = false;
-                (self.source.on_status)(self.status.clone());
-            }
-            if self.last_sync.elapsed() >= Duration::from_secs(period) {
-                self.next_tier = 0;
-                self.history_failed = false;
-            }
-        }
-        self.request_recent().await?;
-
         Ok(SessionAction::Continue)
     }
 }
 
-fn adapt_page_bytes(current: u32, elapsed: Duration) -> u32 {
-    if elapsed > Duration::from_millis(500) {
-        (current / 2).max(1024)
-    } else if elapsed < Duration::from_millis(100) {
-        current.saturating_mul(2).min(256 * 1024)
-    } else {
-        current
-    }
-}
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{MirrorError, test_support::fixture_hello};
     use statglass_proto::{SyncPage, WireLayout};
+    use statglass_schema::Cursor;
+    use std::collections::HashMap;
+    use sync::{Asked, Step};
     fn fixture_source(mirror: Option<Arc<dyn MirrorSink>>) -> Arc<RemoteSource> {
         let hello = fixture_hello();
         RemoteSource::new(
@@ -1131,27 +907,19 @@ mod tests {
             retry: 0,
             network: 0,
             route_watch: RouteWatch::default(),
-            last_sync: Instant::now(),
             last_ping: Instant::now(),
             ping_nonce: 0,
             outstanding_ping: None,
-            page_bytes: 16384,
-            unpruned_bytes: 0,
-            unpruned_pages: 0,
-            tiers: &[Tier::S10, Tier::M1, Tier::M15],
-            next_tier: 0,
-            in_flight: None,
-            timed_out: HashMap::new(),
+            last_message: Instant::now(),
+            fastest_pong: None,
+            process_pace: ProcessPace::new(),
+            last_live_ms: None,
+            sync: HistorySync::new(&[Tier::S10, Tier::M1, Tier::M15]),
             history_available: true,
-            history_failed: false,
             watermark_failed: false,
-            floors: HashMap::new(),
-            restart_cursor: HashSet::new(),
             last_recent: Instant::now(),
             pending: crate::calls::Pending::default(),
-            recent_pending: false,
             pending_interest: None,
-            recent_timed_out: None,
             ring_filled: false,
             detail: false,
             clock_ready: true,
@@ -1196,14 +964,14 @@ mod tests {
         let (client, mut peer) = tokio::io::duplex(65536);
         let mut writer: std::pin::Pin<Box<dyn tokio::io::AsyncWrite + Send>> = Box::pin(client);
         let mut session = fixture_session(&source, &sink, &mut control, &mut status, &mut writer);
-        session.next_tier = session.tiers.len();
+        session.sync.step = Step::Idle;
         // Off sends nothing even after the interval; no pending reply is created.
         tokio::time::advance(Duration::from_secs(15)).await;
         session.request_recent().await.unwrap();
-        assert!(!session.recent_pending);
+        assert!(session.sync.outstanding.is_none());
         source.set_recent_interest(true);
         session.request_recent().await.unwrap();
-        assert!(session.recent_pending);
+        assert!(session.sync.outstanding.is_some());
         let first_to = match codec::read(&mut peer).await.unwrap() {
             Message::RecentRequest { from_ms, to_ms } => {
                 assert_eq!(from_ms, 8_990_000);
@@ -1212,20 +980,20 @@ mod tests {
             other => panic!("expected recent request, got {other:?}"),
         };
         assert!(!source.control.borrow().interest.detail);
-        session.recent_pending = false; // The previous snapshot completed.
+        session.sync.outstanding = None; // The previous snapshot completed.
         tokio::time::advance(Duration::from_secs(14)).await;
         session.request_recent().await.unwrap();
-        assert!(!session.recent_pending);
+        assert!(session.sync.outstanding.is_none());
         tokio::time::advance(Duration::from_secs(1)).await;
         session.request_recent().await.unwrap();
         assert!(
             matches!(codec::read(&mut peer).await.unwrap(), Message::RecentRequest { from_ms: 8_990_000, to_ms } if to_ms >= first_to)
         );
-        session.recent_pending = false;
+        session.sync.outstanding = None;
         source.set_recent_interest(false);
         tokio::time::advance(Duration::from_secs(30)).await;
         session.request_recent().await.unwrap();
-        assert!(!session.recent_pending);
+        assert!(session.sync.outstanding.is_none());
         // The original detail demand still sends its five-minute snapshot at 30 s.
         source.control.send_modify(|s| s.interest.detail = true);
         session.request_recent().await.unwrap();
@@ -1282,10 +1050,11 @@ mod tests {
         let mut writer: std::pin::Pin<Box<dyn tokio::io::AsyncWrite + Send>> =
             Box::pin(tokio::io::sink());
         let mut session = fixture_session(&source, &sink, &mut control, &mut status, &mut writer);
-        session.next_tier = session.tiers.len();
+        session.sync.step = Step::Idle;
         tokio::time::advance(Duration::from_secs(15)).await;
+        session.sync.epoch_known = true;
         assert!(
-            matches!(session.tick().await, Ok(SessionAction::Continue)),
+            session.request_history().await.is_ok(),
             "mirror errors must not disconnect the live session"
         );
         assert!(session.status.connected);
@@ -1297,7 +1066,7 @@ mod tests {
                 .unwrap()
                 .contains("mirror read failed")
         );
-        assert!(!session.recent_pending);
+        assert!(session.sync.outstanding.is_none());
         session
             .incoming(Some(Ok(Message::HostSummary(
                 statglass_proto::HostSummary {
@@ -1324,8 +1093,8 @@ mod tests {
             session.status.history_error.is_none(),
             "successful watermark read clears its error"
         );
-        assert!(session.recent_pending);
-        session.recent_pending = false;
+        assert!(session.sync.outstanding.is_some());
+        session.sync.outstanding = None;
         session.status.history_error = Some("another history error".into());
         tokio::time::advance(Duration::from_secs(15)).await;
         session.request_recent().await.unwrap();
@@ -1377,13 +1146,14 @@ mod tests {
         let (mut reader, writer) = tokio::io::split(client);
         let mut writer: std::pin::Pin<Box<dyn tokio::io::AsyncWrite + Send>> = Box::pin(writer);
         let mut session = fixture_session(&source, &sink, &mut control, &mut status, &mut writer);
-        session.request_sync().await.unwrap();
+        session.sync = HistorySync::new(&[Tier::M1]);
+        session.request_history().await.unwrap();
         assert!(
-            matches!(codec::read(&mut peer).await.unwrap(), Message::SyncRequest(r) if r.tier == Tier::S10)
+            matches!(codec::read(&mut peer).await.unwrap(), Message::SyncRequest(r) if r.tier == Tier::M1)
         );
-        tokio::time::advance(Duration::from_secs(31)).await;
+        tokio::time::advance(Duration::from_secs(61)).await;
         session.tick().await.unwrap();
-        codec::write(&mut peer, &page(Tier::S10)).await.unwrap();
+        codec::write(&mut peer, &page(Tier::M1)).await.unwrap();
         let reply = codec::read(&mut reader).await;
         session.incoming(Some(reply)).await.unwrap();
         assert_eq!(
@@ -1395,22 +1165,22 @@ mod tests {
         session.outstanding_ping = None;
         session.last_ping = Instant::now();
         session.tick().await.unwrap();
-        session.request_sync().await.unwrap();
+        session.request_history().await.unwrap();
         // The timeout tick also sent a heartbeat; drain it before the next request.
         assert!(matches!(
             codec::read(&mut peer).await.unwrap(),
             Message::Ping { .. }
         ));
         assert!(
-            matches!(codec::read(&mut peer).await.unwrap(), Message::SyncRequest(r) if r.tier == Tier::S10)
+            matches!(codec::read(&mut peer).await.unwrap(), Message::SyncRequest(r) if r.tier == Tier::M1)
         );
-        codec::write(&mut peer, &page(Tier::S10)).await.unwrap();
+        codec::write(&mut peer, &page(Tier::M1)).await.unwrap();
         let reply = codec::read(&mut reader).await;
         session.incoming(Some(reply)).await.unwrap();
         let (work, result) = session.mirror_write.finish().await.unwrap();
         session.mirror_write_finished(work, result).await.unwrap();
         assert_eq!(mirror.0.load(Ordering::SeqCst), 1);
-        assert!(!session.history_failed);
+        assert_eq!(session.status.history_error, None);
     }
     #[tokio::test(start_paused = true)]
     async fn a_reply_that_never_arrives_reconnects_instead_of_parking_the_tier() {
@@ -1424,16 +1194,21 @@ mod tests {
         let mut writer: std::pin::Pin<Box<dyn tokio::io::AsyncWrite + Send>> =
             Box::pin(tokio::io::sink());
         let mut session = fixture_session(&source, &sink, &mut control, &mut status, &mut writer);
-        session.in_flight = Some((Tier::M1, None, Instant::now()));
-        tokio::time::advance(Duration::from_secs(31)).await;
-        session.tick().await.unwrap();
-        session.outstanding_ping = None;
-        tokio::time::advance(Duration::from_secs(60)).await;
-        session.last_ping = Instant::now();
-        session.tick().await.unwrap();
+        session.sync.sent(Asked::Tier {
+            tier: Tier::M1,
+            after: None,
+        });
         tokio::time::advance(Duration::from_secs(61)).await;
+        session.tick().await.unwrap();
+        assert_eq!(
+            session.status.history_error.as_deref(),
+            Some("history request timed out")
+        );
         session.outstanding_ping = None;
+        tokio::time::advance(Duration::from_secs(119)).await;
         session.last_ping = Instant::now();
+        session.tick().await.unwrap();
+        tokio::time::advance(Duration::from_secs(2)).await;
         let error = session
             .tick()
             .await
@@ -1453,17 +1228,11 @@ mod tests {
         let mut writer: std::pin::Pin<Box<dyn tokio::io::AsyncWrite + Send>> =
             Box::pin(tokio::io::sink());
         let mut session = fixture_session(&source, &sink, &mut control, &mut status, &mut writer);
-        session.in_flight = Some((Tier::M1, None, Instant::now()));
-        session.recent_pending = true;
-        tokio::time::advance(Duration::from_secs(31)).await;
-        session.tick().await.unwrap();
         let truncated = Message::Truncated {
             tier: Tier::M1,
             earliest_ts_ms: 1,
             epoch: session.epoch,
         };
-        session.incoming(Some(Ok(truncated.clone()))).await.unwrap();
-        assert!(session.floors.is_empty());
         let recent = Message::RecentRows {
             epoch: session.epoch,
             tier: Tier::S10,
@@ -1471,7 +1240,18 @@ mod tests {
             layouts: vec![],
             rows: vec![],
         };
-        session.incoming(Some(Ok(recent.clone()))).await.unwrap();
+        let sync = Asked::Tier {
+            tier: Tier::M1,
+            after: None,
+        };
+        for (asked, reply) in [(sync, &truncated), (Asked::Recent, &recent)] {
+            session.sync.sent(asked);
+            session.outstanding_ping = None;
+            tokio::time::advance(Duration::from_secs(61)).await;
+            session.tick().await.unwrap();
+            session.incoming(Some(Ok(reply.clone()))).await.unwrap();
+            assert!(session.sync.floors.is_empty());
+        }
         for reply in [truncated, recent, page(Tier::S10)] {
             let error = session.incoming(Some(Ok(reply))).await.err().unwrap();
             assert!(matches!(error, RemoteError::Transport(_)));
@@ -1611,7 +1391,7 @@ mod tests {
             rows: vec![],
         };
         for _ in 0..2 {
-            session.recent_pending = true;
+            session.sync.sent(Asked::Recent);
             session.incoming(Some(Ok(recent.clone()))).await.unwrap();
             let (work, result) = session.mirror_write.finish().await.unwrap();
             session.mirror_write_finished(work, result).await.unwrap();
@@ -1628,13 +1408,13 @@ mod tests {
 
         // Other interest changes while detail stays on neither refill nor force a sync.
         session.detail = true;
-        session.next_tier = session.tiers.len();
+        session.sync.step = Step::Idle;
         source
             .control
             .send_modify(|s| s.interest.gpu_processes = true);
         session.control_changed().await.unwrap();
-        assert_eq!(session.next_tier, session.tiers.len(), "no sync forced");
-        session.recent_pending = true;
+        assert_eq!(session.sync.step, Step::Idle, "no sync forced");
+        session.sync.sent(Asked::Recent);
         session.incoming(Some(Ok(recent.clone()))).await.unwrap();
         let (work, result) = session.mirror_write.finish().await.unwrap();
         session.mirror_write_finished(work, result).await.unwrap();
@@ -1645,8 +1425,12 @@ mod tests {
         session.control_changed().await.unwrap();
         source.control.send_modify(|s| s.interest.detail = true);
         session.control_changed().await.unwrap();
-        assert_eq!(session.next_tier, 0, "detail starting forces a sync");
-        session.recent_pending = true;
+        assert_eq!(
+            session.sync.step,
+            Step::Survey,
+            "detail starting forces a sync"
+        );
+        session.sync.sent(Asked::Recent);
         session.incoming(Some(Ok(recent))).await.unwrap();
         let (work, result) = session.mirror_write.finish().await.unwrap();
         session.mirror_write_finished(work, result).await.unwrap();
@@ -1859,6 +1643,9 @@ mod tests {
                 self.pages.fetch_add(1, Ordering::SeqCst);
                 Ok(())
             }
+            fn sync_tiers(&self) -> &[Tier] {
+                &[Tier::M1, Tier::M15]
+            }
             fn truncated(
                 &self,
                 _tier: Tier,
@@ -1957,7 +1744,7 @@ mod tests {
                         .await
                         .unwrap();
                         seen += 1;
-                        if seen == 12 {
+                        if seen == 8 {
                             let _ = done_tx.send(());
                             tokio::time::sleep(Duration::from_secs(5)).await;
                             break;
@@ -1991,12 +1778,12 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        crate::test_support::eventually("all 12 pages", crate::test_support::WAIT, || {
-            mirror.pages.load(Ordering::SeqCst) == 12
+        crate::test_support::eventually("all 8 pages", crate::test_support::WAIT, || {
+            mirror.pages.load(Ordering::SeqCst) == 8
         })
         .await;
-        assert_eq!(mirror.pages.load(Ordering::SeqCst), 12);
-        assert_eq!(mirror.budgets.load(Ordering::SeqCst), 12);
+        assert_eq!(mirror.pages.load(Ordering::SeqCst), 8);
+        assert_eq!(mirror.budgets.load(Ordering::SeqCst), 8);
         assert_eq!(mirror.truncated.load(Ordering::SeqCst), 1);
         assert!(
             source.clock.now_ms().unwrap() >= 9_000_000,
@@ -2012,21 +1799,5 @@ mod tests {
                 .is_none()
         );
         remote.abort();
-    }
-    #[test]
-    fn page_targets_shrink_for_slow_links_and_stay_bounded() {
-        assert_eq!(
-            adapt_page_bytes(16 * 1024, Duration::from_secs(2)),
-            8 * 1024
-        );
-        assert_eq!(adapt_page_bytes(1024, Duration::from_secs(2)), 1024);
-        assert_eq!(
-            adapt_page_bytes(16 * 1024, Duration::from_millis(30)),
-            32 * 1024
-        );
-        assert_eq!(
-            adapt_page_bytes(256 * 1024, Duration::from_millis(30)),
-            256 * 1024
-        );
     }
 }

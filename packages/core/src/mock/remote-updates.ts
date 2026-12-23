@@ -18,6 +18,7 @@ import {
   seedMacOffline,
   seedNetworkCauseHosts,
 } from "./remote-network-scenarios";
+import { seedSyncHosts } from "./remote-sync-scenarios";
 
 const OLD = "0.0.9";
 const behind: AgentUpdate = {
@@ -146,6 +147,7 @@ export function initialRemoteStatus(
     dialing: false,
     waiting_for_network: false,
     sync: "current",
+    sync_percent: null,
     clock_offset_ms: 120000,
     agent_version: APP_VERSION,
     agent_update: { kind: "up_to_date", installed: APP_VERSION },
@@ -271,6 +273,7 @@ export function seedRemoteScenarios(
 ) {
   seedUpdateScenarios(remotes, scenarios);
   seedNetworkCauseHosts(remotes, scenarios);
+  seedSyncHosts(remotes, scenarios);
   if (scenarios.includes("rr-jobs")) seedRrJobs(remotes);
   if (scenarios.includes("multi-host"))
     remotes.addRemote({

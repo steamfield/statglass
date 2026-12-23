@@ -12,7 +12,10 @@ import {
   type ChartWindowState,
   useChartWindow,
 } from "~/hooks/use-chart-window";
+import { useCopyingHistory } from "~/hooks/use-remote-hosts";
 import { useHostSelection } from "~/lib/host-selection";
+import { copyPollMs, copyStaleMs } from "~/lib/queries/copying";
+import { HISTORY_STALE_MS } from "~/lib/queries/timing";
 import { useTransport } from "~/lib/transport-context";
 
 const KEYS = ["cpu.total", "mem.used"];
@@ -69,27 +72,47 @@ function useCardClock(
   return clock;
 }
 
-function cardHistory({
-  page,
-  fromMs,
-  toMs,
-}: {
-  page: HistoryPage;
-  fromMs: number;
-  toMs: number;
-}) {
+function cardHistory(
+  {
+    page,
+    fromMs,
+    toMs,
+  }: {
+    page: HistoryPage;
+    fromMs: number;
+    toMs: number;
+  },
+  agent: boolean,
+  copying: boolean
+) {
   const grid = historyGrid(page, KEYS, fromMs, toMs);
   const gaps = (module: "cpu" | "memory") =>
-    gapBands(page.gaps, fromMs, toMs, { module }).map((gap) => ({
+    gapBands(page.gaps, fromMs, toMs, {
+      module,
+      agent,
+      unsynced: page.unsynced,
+      copying,
+    }).map((gap) => ({
       ...gap,
       showCaption: false,
     }));
   return { ...grid, toMs, cpuGaps: gaps("cpu"), memoryGaps: gaps("memory") };
 }
 
-/** Read the dashboard range from the host's mirror without opening a detail subscription. */
-export function useHostRecentHistory(hostId: string, offsetMs = 0) {
+/**
+ * Read the dashboard range from the host's mirror without opening a detail subscription.
+ * A fixed range is read once, or every minute while part of it is still to be copied.
+ *
+ * @param offsetMs - The host's clock minus this Mac's.
+ * @param agent - The host records with the headless agent (Linux), for its gap labels.
+ */
+export function useHostRecentHistory(
+  hostId: string,
+  offsetMs = 0,
+  agent = false
+) {
   const transport = useTransport();
+  const copying = useCopyingHistory(hostId);
   const range = useChartWindow();
   const { windowMs, endMs, bucketMs, points, queryKey } = cardRange(
     hostId,
@@ -118,15 +141,20 @@ export function useHostRecentHistory(hostId: string, offsetMs = 0) {
       );
       return { page, fromMs, toMs };
     },
-    refetchInterval:
-      endMs === null
-        ? () => bucketMs - (Math.floor(clock.current()) % bucketMs)
-        : false,
-    ...(endMs === null ? {} : { staleTime: "static" }),
+    refetchInterval: ({ state }) => {
+      const poll = copyPollMs(state.data?.page, copying);
+      if (endMs !== null || (poll !== false && copying)) return poll;
+      return bucketMs - (Math.floor(clock.current()) % bucketMs);
+    },
+    staleTime: ({ state }) =>
+      copyStaleMs(
+        state.data?.page,
+        endMs === null ? HISTORY_STALE_MS : "static"
+      ),
   });
   const history = useMemo(
-    () => (query.data ? cardHistory(query.data) : null),
-    [query.data]
+    () => (query.data ? cardHistory(query.data, agent, copying) : null),
+    [query.data, agent, copying]
   );
   return { history, query, window: range?.window ?? null };
 }

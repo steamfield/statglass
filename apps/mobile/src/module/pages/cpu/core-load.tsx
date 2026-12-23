@@ -13,20 +13,22 @@ import { HEATMAP_COLUMNS } from "@core/series-stats";
 import { DAY_MS } from "@core/time-grid";
 import { gapBandsModel } from "@core/widget-models/gap-band";
 import { heatMatrixModel } from "@core/widget-models/heat-matrix";
-import { useMemo, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { shallow } from "zustand/shallow";
+import { useConnection } from "@/data/connection";
 import {
   type HistoryRange,
   useHostHistory,
   useRefreshOnRangeChange,
 } from "@/data/history";
-import { useConnection, useHostLive } from "@/data/live";
+import { useHostLive } from "@/data/live";
 import { ChartCard } from "@/module/chart-card";
 import { HistoryNotice } from "@/module/history-notice";
 import { ModuleNotice } from "@/module/module-notice";
 import type { ModulePageProps } from "@/module/pages/index";
 import { useHistoryPlot } from "@/module/range-preview";
+import { RecordedByAgent } from "@/module/recorder";
 import { Text } from "@/ui/text";
 import { type HeatColumns, HeatMatrix, scaled } from "@/widgets/heat-matrix";
 
@@ -141,6 +143,7 @@ export function CoreLoad({
       ? `${title}, ${coreGrouping(cores)}, ${covered} of ${cores.length} cores with history, each column a ${resolutionWords(grid.bucketMs)}`
       : title,
   });
+  const agent = useContext(RecordedByAgent);
   const bands = useMemo(() => {
     if (!gaps || !grid) return [];
     const toMs = grid.endMs + grid.bucketMs;
@@ -149,11 +152,12 @@ export function CoreLoad({
       gapBands(gaps, displayedRange.fromMs, displayedRange.toMs, {
         module: "cpu",
         style: "duration",
+        agent,
       }),
       fromMs,
       toMs
     ).map((band) => ({ ...band, showCaption: false }));
-  }, [gaps, displayedRange, grid, model.columns]);
+  }, [gaps, displayedRange, grid, model.columns, agent]);
   return (
     <ChartCard
       accent="cpu"
@@ -167,6 +171,7 @@ export function CoreLoad({
       {(history.isPending || grid) && (
         <>
           <HeatMatrix
+            preview={preview !== null}
             model={model}
             height={0}
             gapBands={bands}

@@ -2,7 +2,8 @@ import { formatGhz, formatPercent, formatWatts } from "@core/format";
 import type { SeriesHistoryStats } from "@core/generated/types";
 import { selectGpu } from "@core/live-selectors";
 import { shallow } from "zustand/shallow";
-import { useConnection, useHostLive } from "@/data/live";
+import { useConnection } from "@/data/connection";
+import { useHostLive } from "@/data/live";
 import type { ModulePageProps } from "@/module/pages/index";
 import { StatStrip } from "@/module/stat-strip";
 

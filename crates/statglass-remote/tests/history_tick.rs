@@ -62,6 +62,9 @@ struct Session {
 }
 
 impl ServerProvider for Session {
+    fn capabilities(&self) -> statglass_schema::Capabilities {
+        self.hello().capabilities
+    }
     fn hello(&self) -> Hello {
         self.server.hello()
     }

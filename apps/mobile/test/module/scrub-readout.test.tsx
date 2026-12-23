@@ -172,9 +172,7 @@ describe("ModuleChart scrub readout", () => {
     await openModule(transport, "cpu");
     await layoutChart();
     await layoutChart("history-chart-plot", 300);
-    await waitFor(() =>
-      expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen()
-    );
+    await waitFor(() => expect(screen.getByRole("adjustable")).not.toBeBusy());
 
     // First bucket: Total measured, System missing -> only one marker.
     const chart = await stepChart("CPU history", "increment");
@@ -236,9 +234,7 @@ describe("ModuleChart scrub readout", () => {
     await openModule(transport, "network");
     await layoutChart();
     await layoutChart("history-chart-plot", 270);
-    await waitFor(() =>
-      expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen()
-    );
+    await waitFor(() => expect(screen.getByRole("adjustable")).not.toBeBusy());
 
     const chartName = "Network history, upload above the line, download below";
     const chart = await stepChart(chartName, "increment");

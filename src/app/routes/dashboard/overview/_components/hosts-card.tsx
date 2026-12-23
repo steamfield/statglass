@@ -7,6 +7,10 @@ import { ChartHistoryStatus } from "~/components/chart-history-status";
 import { TruncatedText } from "~/components/truncated-text";
 import { useRemoteHosts } from "~/hooks/use-remote-hosts";
 import { useHostSelection } from "~/lib/host-selection";
+import {
+  briefDropEndsMs,
+  useBriefDrop,
+} from "~/routes/dashboard/_components/use-brief-drop";
 import { Card } from "~/widgets/card";
 import type { Corner } from "~/widgets/lib/accent";
 
@@ -19,6 +23,8 @@ interface HostRow {
   /** "CPU 18% · Mem 52%" when connected, otherwise the connection state. */
   detail: string;
   connected: boolean;
+  /** While reconnecting: its last readings, shown until `endsMs`. */
+  briefDrop: { reading: string; endsMs: number } | null;
 }
 
 /**
@@ -70,27 +76,7 @@ export function OverviewHostsCard({ origin }: { origin: Corner }) {
         <ul aria-label="Other hosts" className="flex flex-col gap-1">
           {rows.slice(0, MAX_ROWS).map((row) => (
             <li key={row.id}>
-              <TruncatedText
-                focusable={false}
-                className="min-w-0 text-fg-subtle"
-                text={row.name}
-              >
-                {(text) => (
-                  <button
-                    type="button"
-                    aria-description="Show this host's metrics"
-                    className="flex w-full items-baseline justify-between gap-3 rounded-control py-1 text-left text-small outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-                    onClick={() => selection.select(row.id)}
-                  >
-                    {text}
-                    <span
-                      className={`shrink-0 text-label ${row.connected ? "figures text-fg-subtle" : "text-muted-foreground"}`}
-                    >
-                      {row.detail}
-                    </span>
-                  </button>
-                )}
-              </TruncatedText>
+              <HostRowButton row={row} onSelect={selection.select} />
             </li>
           ))}
         </ul>
@@ -107,6 +93,41 @@ export function OverviewHostsCard({ origin }: { origin: Corner }) {
   );
 }
 
+function HostRowButton({
+  row,
+  onSelect,
+}: {
+  row: HostRow;
+  onSelect: (id: string) => void;
+}) {
+  const reconnecting = useBriefDrop(row.briefDrop?.endsMs ?? null);
+  const reading = reconnecting ? row.briefDrop?.reading : undefined;
+  const live = row.connected || reading !== undefined;
+  return (
+    <TruncatedText
+      focusable={false}
+      className="min-w-0 text-fg-subtle"
+      text={row.name}
+    >
+      {(text) => (
+        <button
+          type="button"
+          aria-description="Show this host's metrics"
+          className="flex w-full items-baseline justify-between gap-3 rounded-control py-1 text-left text-small outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={() => onSelect(row.id)}
+        >
+          {text}
+          <span
+            className={`shrink-0 text-label ${live ? "figures text-fg-subtle" : "text-muted-foreground"}`}
+          >
+            {reading ?? row.detail}
+          </span>
+        </button>
+      )}
+    </TruncatedText>
+  );
+}
+
 function localId(hosts: readonly { id: string; is_local: boolean }[]) {
   return hosts.find((host) => host.is_local)?.id;
 }
@@ -120,19 +141,28 @@ export function hostRows(
   const local = localId(hosts);
   const rows: HostRow[] =
     local !== undefined && local !== selected
-      ? [{ id: local, name: "This Mac", detail: "Local", connected: false }]
+      ? [
+          {
+            id: local,
+            name: "This Mac",
+            detail: "Local",
+            connected: false,
+            briefDrop: null,
+          },
+        ]
       : [];
   for (const remote of remotes) {
     if (remote.config.id === selected) continue;
     const { status } = remote;
     const connected = status.state === "connected";
+    const reading = `CPU ${formatPercent(status.vitals.cpu_pct)} · Mem ${formatPercent(status.vitals.memory_pct)}`;
+    const endsMs = briefDropEndsMs(remote);
     rows.push({
       id: remote.config.id,
       name: remote.config.name,
-      detail: connected
-        ? `CPU ${formatPercent(status.vitals.cpu_pct)} · Mem ${formatPercent(status.vitals.memory_pct)}`
-        : connectionLabel(remote),
+      detail: connected ? reading : connectionLabel(remote),
       connected,
+      briefDrop: endsMs === null ? null : { reading, endsMs },
     });
   }
   return rows;

@@ -72,7 +72,9 @@ export function buildLaneModel(
   );
   const colsOf = (i: number) =>
     aligned.series[i] ?? { min: [], max: [], avg: [] };
-  const dotted = gaps.filter((g) => g.toMs - g.fromMs >= minEdgeGapMs);
+  const dotted = gaps.filter(
+    (g) => !g.pending && g.toMs - g.fromMs >= minEdgeGapMs
+  );
   const holdOf = (i: number) => holds[plotted[i]?.metric ?? ""] ?? bucketMs;
   const edges = (i: number) =>
     gapEdgeIndices(aligned.x, colsOf(i).avg, dotted, bucketMs, holdOf(i));

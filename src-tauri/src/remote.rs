@@ -11,7 +11,7 @@ use statglass_remote::{
     RemoteSource, SocketPaths,
 };
 use statglass_schema::lock::LockExt;
-use statglass_schema::{HostId, HostRecord};
+use statglass_schema::{HostId, HostRecord, Tier};
 use tauri::{AppHandle, Manager, State};
 use uuid::Uuid;
 
@@ -279,6 +279,24 @@ impl RemoteManager {
             .lock_ok()
             .get(&host)
             .map_or_else(Vec::new, |m| m.sink.recent_rows(from, to))
+    }
+    /// What a read of `tier` cannot show yet because it has not been copied from `host`
+    /// ([`Mirror::unsynced`]). A mirror that cannot say still answers the read, without
+    /// marking anything. Blocking.
+    pub fn unsynced(&self, host: HostId, tier: Tier) -> Vec<(i64, i64)> {
+        let Some(sink) = self.mirrors.lock_ok().get(&host).map(|m| m.sink.clone()) else {
+            return Vec::new();
+        };
+        let copying = self
+            .statuses
+            .lock_ok()
+            .get(&host)
+            .is_some_and(|status| status.sync == RemoteSync::CatchingUp);
+        sink.unsynced(tier, self.now_ms(host), copying)
+            .unwrap_or_else(|error| {
+                tracing::debug!(%host, %error, "could not tell which history is unsynced");
+                Vec::new()
+            })
     }
 }
 /// One saved host as [`RemoteManager::saved_statuses`] reports it.

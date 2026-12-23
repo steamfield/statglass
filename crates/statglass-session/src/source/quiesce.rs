@@ -1,6 +1,7 @@
 //! Backgrounding interrupts network work and waits for the mirror's current write.
 use super::{
-    Candidate, ConnectionStatus, ControlState, RemoteSource, Session, SessionAction, StatusCallback,
+    Candidate, ConnectionStatus, ControlState, RemoteSource, Session, SessionAction,
+    StatusCallback, sync::HeadPage,
 };
 use crate::{BoxFuture, MirrorError, RemoteError, Result};
 use statglass_proto::Message;
@@ -103,7 +104,14 @@ pub(super) struct MirrorWrite {
 
 #[derive(Clone, Copy)]
 pub(super) enum MirrorWork {
-    Page { more: bool, requested: Instant },
+    /// A page into the durable store; the tier has more rows when `more` is set.
+    Page {
+        more: bool,
+    },
+    /// A page of the newest hour into memory, and the page to ask for after it.
+    Head {
+        next: Option<HeadPage>,
+    },
     Recent,
     Truncated,
     Prune,
@@ -208,7 +216,8 @@ impl Session<'_> {
         mut messages: mpsc::Receiver<Result<Message>>,
         mut calls: mpsc::Receiver<crate::calls::Call>,
     ) -> Result<Option<Candidate>> {
-        self.write(&Message::Interest(initial.interest)).await?;
+        let interest = self.process_pace.applied(initial.interest);
+        self.write(&Message::Interest(interest)).await?;
         self.send_heartbeat().await?;
         let mut timer = tokio::time::interval(std::time::Duration::from_secs(1));
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -224,9 +233,10 @@ impl Session<'_> {
                 // writes would stall on this path.
                 if !probing {
                     if let Some(interest) = self.pending_interest.take() {
+                        let interest = self.process_pace.applied(interest);
                         self.write(&Message::Interest(interest)).await?;
                     }
-                    if self.request_sync().await? {
+                    if self.request_history().await? {
                         continue;
                     }
                 }
@@ -239,7 +249,14 @@ impl Session<'_> {
                         self.mirror_write_finished(work, result).await?;
                         SessionAction::Continue
                     },
-                    _ = timer.tick() => self.tick().await?,
+                    _ = timer.tick() => {
+                        // This loop can be held up by a slow write or disk. What arrived
+                        // meanwhile is still queued, and counts as life all the same.
+                        if !messages.is_empty() {
+                            self.last_message = Instant::now();
+                        }
+                        self.tick().await?
+                    },
                     incoming = messages.recv() => self.incoming(incoming).await?,
                     Some(call) = calls.recv(), if !probing => self.call(call).await?,
                 }

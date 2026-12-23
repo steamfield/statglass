@@ -9,11 +9,11 @@ import {
   LivePowerCard,
 } from "./_components/popover-cards";
 
-it("keeps a hidden warm popover quiet, reveals on first show, and retains data on reshow", async () => {
+it("keeps a hidden warm popover quiet, uncovers data on first show, and retains data on reshow", async () => {
   vi.useFakeTimers();
   const transport = createMockTransport({ autoTick: false, historyRows: 120 });
   const animate = mockElementAnimate();
-  document.documentElement.style.setProperty("--motion-enter", "280ms");
+  document.documentElement.style.setProperty("--motion-wipe", "560ms");
   transport.setWindowVisible(false);
   const subscribe = transport.subscribeLive;
   let showing = false;
@@ -62,8 +62,9 @@ it("keeps a hidden warm popover quiet, reveals on first show, and retains data o
     showing = false;
     expect(sawPlan).toBe(true);
     expect(r.container.querySelector("[data-chart-loading]")).toBeNull();
-    expect(animate).toHaveBeenCalledTimes(4);
-    const layers = [...r.container.querySelectorAll("[data-reveal]")];
+    const layers = [...r.container.querySelectorAll("[data-wipe]")];
+    expect(layers).toHaveLength(4);
+    const moved = animate.mock.calls.length;
     expect(animate.mock.contexts).toEqual(expect.arrayContaining(layers));
     act(() => transport.setWindowVisible(false));
     expect(r.container.querySelector("[data-chart-loading]")).toBeNull();
@@ -72,12 +73,12 @@ it("keeps a hidden warm popover quiet, reveals on first show, and retains data o
       await vi.advanceTimersByTimeAsync(10);
     });
     expect(r.container.querySelector("[data-chart-loading]")).toBeNull();
-    expect([...r.container.querySelectorAll("[data-reveal]")]).toEqual(layers);
-    expect(animate).toHaveBeenCalledTimes(4);
+    expect([...r.container.querySelectorAll("[data-wipe]")]).toEqual(layers);
+    expect(animate).toHaveBeenCalledTimes(moved);
   } finally {
     r.unmount();
     transport.dispose();
-    document.documentElement.style.removeProperty("--motion-enter");
+    document.documentElement.style.removeProperty("--motion-wipe");
     vi.useRealTimers();
   }
 });

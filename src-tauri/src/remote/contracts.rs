@@ -35,6 +35,9 @@ pub struct RemoteHostStatus {
     /// This Mac is offline; the host reconnects when the network changes.
     pub waiting_for_network: bool,
     pub sync: RemoteSync,
+    /// How much of the host's history has arrived, 0 to 100, while it is catching up;
+    /// `None` before the amount is known.
+    pub sync_percent: Option<u8>,
     pub clock_offset_ms: f64,
     pub vitals: HostVitals,
     pub rr: Option<statglass_remote::rr::RrJob>,
@@ -63,6 +66,7 @@ impl Default for RemoteHostStatus {
             dialing: false,
             waiting_for_network: false,
             sync: RemoteSync::Idle,
+            sync_percent: None,
             clock_offset_ms: 0.0,
             vitals: HostVitals::default(),
             rr: None,
@@ -299,6 +303,7 @@ mod tests {
             dialing: true,
             waiting_for_network: true,
             sync: RemoteSync::Unavailable,
+            sync_percent: Some(40),
             clock_offset_ms: -25.0,
             vitals: HostVitals {
                 as_of_ms: None,
@@ -343,7 +348,7 @@ mod tests {
         };
         let expected = concat!(
             r#"{"state":"error","route":"lan","last_seen_ms":1000.0,"synced_through_ms":900.0,"error":"timed out","failure_kind":"timeout","#,
-            r#""route_failures":[{"route":"tailscale","kind":"refused"}],"next_attempt_ms":2000.0,"attempt":3,"dialing":true,"waiting_for_network":true,"sync":"unavailable","clock_offset_ms":-25.0,"#,
+            r#""route_failures":[{"route":"tailscale","kind":"refused"}],"next_attempt_ms":2000.0,"attempt":3,"dialing":true,"waiting_for_network":true,"sync":"unavailable","sync_percent":40,"clock_offset_ms":-25.0,"#,
             r#""vitals":{"as_of_ms":null,"cpu_pct":12.5,"memory_pct":50.0,"load_1m":1.5,"cores":4,"memory_pressure":{"kind":"stall","some_pct":2.5},"disk_used_bytes":60,"disk_free_bytes":40,"disk_total_bytes":100,"disk_low":true,"net_rx_bps":20.0,"net_tx_bps":10.0},"#,
             r#""rr":{"command":"build","user":"alice","client_hostname":"client","started_ms":800,"peers":["00000000-0000-0000-0000-000000000000"]},"#,
             r#""update":{"target":"2.0","phase":{"kind":"uploading","sent_bytes":10,"total_bytes":20}},"last_update_failure":{"target":"2.0","message":"upload failed"},"#,

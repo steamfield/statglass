@@ -116,7 +116,7 @@ describe("MirrorChart", () => {
       left: `${COMPACT_PLOT_INSET}px`,
     });
     expect(
-      screen.getByRole("note", { name: "Asleep" }).parentElement
+      screen.getByRole("note", { name: "Asleep" }).parentElement?.parentElement
     ).toHaveStyle({ left: `${COMPACT_PLOT_INSET}px` });
     expect(screen.getByText("now").parentElement).toHaveStyle({
       paddingLeft: `${COMPACT_PLOT_INSET}px`,
@@ -353,7 +353,7 @@ it("disables mirror interactions and gap bands while loading, independently of p
 it("holds live mirrored bars until the hour's backfill lands", async () => {
   vi.useFakeTimers();
   const animate = mockElementAnimate();
-  document.documentElement.style.setProperty("--motion-enter", "280ms");
+  document.documentElement.style.setProperty("--motion-wipe", "560ms");
   const r = renderWithProviders(
     <ChartRangeProvider>
       <LiveMirrorChart
@@ -379,12 +379,12 @@ it("holds live mirrored bars until the hour's backfill lands", async () => {
     });
     expect(r.container.querySelector("[data-chart-loading]")).toBeNull();
     const bars = r.container.querySelector("[data-bars]");
-    expect(bars).toHaveAttribute("data-reveal");
+    expect(bars).toBeInTheDocument();
     expect(animate.mock.contexts).toContain(bars);
   } finally {
     r.unmount();
     r.transport.dispose();
-    document.documentElement.style.removeProperty("--motion-enter");
+    document.documentElement.style.removeProperty("--motion-wipe");
     vi.useRealTimers();
   }
 });

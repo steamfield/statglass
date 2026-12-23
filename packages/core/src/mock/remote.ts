@@ -20,6 +20,7 @@ import {
 import * as network from "./remote-network-scenarios";
 import { savedMacSetup, setupCancelled } from "./remote-setup";
 import { MockRemoteStatus } from "./remote-status";
+import { staysReconnecting } from "./remote-sync-scenarios";
 import {
   hasProgressFixture,
   initialRemoteStatus,
@@ -414,7 +415,7 @@ export class MockRemotes {
     if (s && network.retryBackoffHost(this, id)) return ok(null);
     if (
       (s?.includes("host-unreachable") && id === "remote-unreachable") ||
-      (s && network.staysFailing(s, id)) ||
+      (s && (network.staysFailing(s, id) || staysReconnecting(s, id))) ||
       (s?.includes("host-offline-history") && id === "remote-offline-history")
     )
       return ok(null);

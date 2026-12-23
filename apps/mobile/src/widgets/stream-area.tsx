@@ -1,3 +1,4 @@
+import { isPendingLead, pendingLead } from "@core/widget-models/gap-band";
 import {
   STREAM_VIEWBOX_W,
   type StreamAreaData,
@@ -24,10 +25,10 @@ import Svg, {
 import { themeColors } from "@/theme.generated";
 import { useMotion } from "@/ui/motion";
 import { Text } from "@/ui/text";
-import { useReveal } from "@/widgets/lib/reveal";
 import { useTickScroll } from "@/widgets/lib/stream-motion";
-import { StreamScan } from "@/widgets/lib/stream-scan";
+import { useWipe, WipeData } from "@/widgets/lib/wipe";
 import { ChartAnnotations } from "./chart-annotations";
+import { ChartLight } from "./chart-pending";
 import { resolveColor } from "./colors";
 import { GapBands } from "./gap-bands";
 
@@ -70,11 +71,12 @@ export function StreamArea(
     slots,
     windowLabel,
   } = model;
-  const { fast, scan, tick } = useMotion();
-  const loadingColor = loading
-    ? themeColors[scheme][`${accent}-ink`]
-    : undefined;
-  const scanning = loadingColor && scan > 0 && widthPx > 0;
+  const { tick } = useMotion();
+  const pending = pendingLead(loading, gaps);
+  const edgeMs = loading
+    ? undefined
+    : tEndMs - (1 - pending) * (slots - 1) * intervalMs;
+  const wipe = useWipe(pending, edgeMs, intervalMs);
   const scroll = useTickScroll(
     tEndMs,
     intervalMs,
@@ -82,7 +84,6 @@ export function StreamArea(
     loading === true,
     tick
   );
-  const reveal = useReveal(loading);
 
   return (
     <View>
@@ -105,7 +106,9 @@ export function StreamArea(
             accessible
             accessibilityRole="image"
             accessibilityLabel={ariaLabel}
-            accessibilityState={{ busy: loading }}
+            accessibilityState={{
+              busy: !!loading || gaps.some((band) => band.pending),
+            }}
             className="overflow-hidden"
             style={{ height }}
             onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
@@ -117,46 +120,45 @@ export function StreamArea(
               scheme={scheme}
               showCeiling={Boolean(ceilingLabel)}
               showBaseline={!spark}
-              loadingColor={scanning ? undefined : loadingColor}
             />
-            <Animated.View style={scroll}>
-              <Animated.View style={reveal}>
+            <WipeData wipe={wipe}>
+              <Animated.View style={scroll}>
                 <StreamSeries model={model} accent={accent} scheme={scheme} />
               </Animated.View>
-            </Animated.View>
-            {scanning && (
-              <StreamScan
-                widthPx={widthPx}
-                color={loadingColor}
-                duration={scan}
-                delay={fast}
-              />
-            )}
+            </WipeData>
+            <ChartLight wipe={wipe} height={height} accent={accent} />
           </View>
           {gaps.length > 0 && (
             <GapBands
-              bands={gaps}
-              widthPx={widthPx}
-              height={height}
-              fontScale={fontScale}
-            />
-          )}
-          {widthPx > 0 && (
-            <StreamEdges
-              series={series}
-              height={height}
-              widthPx={widthPx}
+              bands={gaps.filter((band) => !isPendingLead(band))}
               accent={accent}
-              scheme={scheme}
-            />
-          )}
-          {annotations.length > 0 && (
-            <ChartAnnotations
-              annotations={annotations}
+              late={wipe.late}
               widthPx={widthPx}
+              height={height}
               fontScale={fontScale}
             />
           )}
+          <Animated.View
+            pointerEvents="none"
+            style={[StyleSheet.absoluteFill, wipe.late]}
+          >
+            {widthPx > 0 && (
+              <StreamEdges
+                series={series}
+                height={height}
+                widthPx={widthPx}
+                accent={accent}
+                scheme={scheme}
+              />
+            )}
+            {annotations.length > 0 && (
+              <ChartAnnotations
+                annotations={annotations}
+                widthPx={widthPx}
+                fontScale={fontScale}
+              />
+            )}
+          </Animated.View>
         </View>
       </View>
       {!spark && windowLabel && (
@@ -176,20 +178,18 @@ const styles = StyleSheet.create({
   },
 });
 
-function StreamGrid({
+export function StreamGrid({
   height,
   gridlines,
   yMax,
   scheme,
   showCeiling,
   showBaseline,
-  loadingColor,
 }: Pick<StreamAreaData, "height" | "yMax"> & {
   gridlines: readonly number[];
   scheme: Scheme;
   showCeiling: boolean;
   showBaseline: boolean;
-  loadingColor: string | undefined;
 }) {
   const colors = themeColors[scheme];
   const baseline = height - 0.5;
@@ -230,15 +230,6 @@ function StreamGrid({
           y1={baseline}
           y2={baseline}
           stroke={colors.axis}
-          strokeWidth={1}
-        />
-      )}
-      {loadingColor && (
-        <Line
-          x2="25%"
-          y1={baseline}
-          y2={baseline}
-          stroke={loadingColor}
           strokeWidth={1}
         />
       )}

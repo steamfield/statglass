@@ -8,11 +8,13 @@ import { DAY_MS } from "@core/time-grid";
 export interface GapSpan {
   fromMs: number;
   toMs: number;
-  /** "Asleep 11:02–11:31 · not interpolated", "Paused", "StatGlass not running". */
+  /** "Asleep 11:02–11:31 · not interpolated", "Paused", "StatGlass wasn’t running". */
   label: string;
   reason?: string | undefined;
   closedDurationMs?: number | null;
   showCaption?: boolean | undefined;
+  /** Not a gap: history on its way, drawn as loading. */
+  pending?: boolean | undefined;
 }
 
 /** One band clipped to the window, positioned in fractions of the plot width. */
@@ -22,6 +24,7 @@ export interface GapBandModel {
   widthFrac: number;
   label: string;
   paused: boolean;
+  pending: boolean;
 }
 
 /** The original span bounds and whether to show its caption in this window. */
@@ -64,8 +67,26 @@ export function gapBandsModel(
       toMs: gap.toMs,
       label: gap.label,
       paused: gap.reason === "paused",
+      pending: gap.pending === true,
       showCaption: showCaptions && gap.showCaption !== false,
     });
   }
   return bands;
+}
+
+/**
+ * How much of the plot, from its left edge, is still loading: all of it while the chart
+ * waits for its first answer, then the pending band the data has yet to fill.
+ */
+export function pendingLead(
+  loading: boolean | undefined,
+  bands: readonly PlacedGapBand[]
+): number {
+  if (loading) return 1;
+  return bands.find(isPendingLead)?.widthFrac ?? 0;
+}
+
+/** The pending band that starts at the plot's left edge. */
+export function isPendingLead(band: GapBandModel): boolean {
+  return band.pending && band.leftFrac === 0;
 }

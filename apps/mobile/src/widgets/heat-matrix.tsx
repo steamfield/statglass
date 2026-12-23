@@ -1,13 +1,23 @@
-import type { PlacedGapBand } from "@core/widget-models/gap-band";
+import {
+  isPendingLead,
+  type PlacedGapBand,
+  pendingLead,
+} from "@core/widget-models/gap-band";
 import type { HeatMatrixModel } from "@core/widget-models/heat-matrix";
 import { useState } from "react";
-import { useColorScheme, useWindowDimensions, View } from "react-native";
+import {
+  StyleSheet,
+  useColorScheme,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import Animated from "react-native-reanimated";
 import Svg, { Defs, Path, Pattern, Rect } from "react-native-svg";
 import { Text } from "@/ui/text";
-import { useReveal } from "@/widgets/lib/reveal";
+import { ChartLight } from "./chart-pending";
 import { resolveColor } from "./colors";
 import { GapBands } from "./gap-bands";
+import { useWipe, type Wipe, WipeData } from "./lib/wipe";
 
 const CELL_HEIGHT = 10;
 /** Space between cells in a row, in points. */
@@ -47,14 +57,16 @@ export function HeatMatrix({
   height,
   gapBands = [],
   showNotice = true,
+  preview = false,
   sides,
 }: {
   model: HeatMatrixModel;
   height: number;
   /** Labelled gaps drawn as one band over every row, as on the desktop. */
   gapBands?: readonly PlacedGapBand[];
-  /** Hide the loading or empty line when the caller owns history status. */
+  /** Hide the empty line when the caller owns history status. */
   showNotice?: boolean;
+  preview?: boolean;
   /** Fixed label and reading columns; each is a fifth of the width without it. */
   sides?: HeatColumns | undefined;
 }) {
@@ -65,7 +77,14 @@ export function HeatMatrix({
   const sideClass = side ? "" : "w-1/5";
   const scheme = useColorScheme() ?? "light";
   const { cells, rows, columns, legend, loading, notice } = model;
-  const reveal = useReveal(loading);
+  const lead = gapBands.find(isPendingLead);
+  const wipe = useWipe(
+    pendingLead(loading || preview, gapBands),
+    loading || preview ? undefined : lead?.toMs,
+    undefined,
+    preview
+  );
+  const waiting = gapBands.filter((band) => band.pending);
   const fill = resolveColor(
     { kind: "accent", step: 1, ink: false },
     scheme,
@@ -82,7 +101,7 @@ export function HeatMatrix({
         accessibilityRole="image"
         accessibilityLabel={model.spoken}
         accessibilityValue={{ text: model.spokenValue }}
-        accessibilityState={{ busy: loading }}
+        accessibilityState={{ busy: loading || preview || waiting.length > 0 }}
         className="justify-center gap-1"
         style={{ minHeight: height }}
       >
@@ -127,9 +146,8 @@ export function HeatMatrix({
               >
                 {row.label}
               </Text>
-              <Animated.View
-                className="flex-1"
-                style={reveal}
+              <View
+                className="flex-1 overflow-hidden"
                 testID={index === 0 ? "heat-plot" : undefined}
                 onLayout={
                   index === 0
@@ -138,50 +156,63 @@ export function HeatMatrix({
                     : undefined
                 }
               >
-                <Svg accessible={false} height={CELL_HEIGHT} width="100%">
-                  <Defs>
-                    <Pattern
-                      id={GAP_PATTERN}
-                      width={GAP_TILE}
-                      height={GAP_TILE}
-                      patternUnits="userSpaceOnUse"
-                    >
-                      <Path
-                        testID="heat-gap-stripe"
-                        d={GAP_STRIPE}
-                        stroke={track}
-                      />
-                    </Pattern>
-                  </Defs>
-                  {cells
-                    .slice(index * columns, (index + 1) * columns)
-                    .map(({ col, alpha }) => {
-                      const paint = loading
-                        ? track
-                        : alpha === null
-                          ? GAP_FILL
-                          : fill;
-                      return (
-                        <Rect
-                          key={model.firstKey + col}
-                          x={col * slot}
-                          width={cellWidth}
-                          height={CELL_HEIGHT}
-                          rx={1}
-                          fill={paint}
-                          fillOpacity={alpha ?? 1}
-                          testID={
-                            loading
-                              ? "heat-loading"
-                              : paint === GAP_FILL
-                                ? "heat-gap"
-                                : "heat-cell"
-                          }
+                <Animated.View
+                  testID={loading ? "heat-loading" : undefined}
+                  style={[
+                    StyleSheet.absoluteFill,
+                    { backgroundColor: track },
+                    wipe.cover,
+                  ]}
+                  accessibilityElementsHidden
+                />
+                <WipeData wipe={wipe}>
+                  <Svg accessible={false} height={CELL_HEIGHT} width="100%">
+                    <Defs>
+                      <Pattern
+                        id={GAP_PATTERN}
+                        width={GAP_TILE}
+                        height={GAP_TILE}
+                        patternUnits="userSpaceOnUse"
+                      >
+                        <Path
+                          testID="heat-gap-stripe"
+                          d={GAP_STRIPE}
+                          stroke={track}
                         />
-                      );
-                    })}
-                </Svg>
-              </Animated.View>
+                      </Pattern>
+                    </Defs>
+                    {!loading &&
+                      cells
+                        .slice(index * columns, (index + 1) * columns)
+                        .map(({ col, alpha }) => {
+                          if (
+                            alpha === null &&
+                            waiting.some(
+                              ({ leftFrac, widthFrac }) =>
+                                col < (leftFrac + widthFrac) * columns &&
+                                col + 1 > leftFrac * columns
+                            )
+                          )
+                            return null;
+                          const paint = alpha === null ? GAP_FILL : fill;
+                          return (
+                            <Rect
+                              key={model.firstKey + col}
+                              x={col * slot}
+                              width={cellWidth}
+                              height={CELL_HEIGHT}
+                              rx={1}
+                              fill={paint}
+                              fillOpacity={alpha ?? 1}
+                              testID={
+                                paint === GAP_FILL ? "heat-gap" : "heat-cell"
+                              }
+                            />
+                          );
+                        })}
+                  </Svg>
+                </WipeData>
+              </View>
               <Text
                 variant="value"
                 className={`${sideClass} text-right`}
@@ -192,11 +223,15 @@ export function HeatMatrix({
             </View>
           ))}
         </View>
-        {showNotice && notice && <Text variant="caption">{notice}</Text>}
+        {showNotice && !loading && notice && (
+          <Text variant="caption">{notice}</Text>
+        )}
       </View>
-      {!loading && gapBands.length > 0 && (
+      {rows.length > 0 && (
         <HeatGapOverlay
-          bands={gapBands}
+          bands={loading ? [] : gapBands.filter((band) => !isPendingLead(band))}
+          wipe={wipe}
+          accent={model.accent}
           top={rowsBox.y}
           height={rowsBox.height}
           side={side}
@@ -211,11 +246,15 @@ export function HeatMatrix({
  * over the measured rows so the band spans every row's cell column.
  */
 function HeatGapOverlay({
+  wipe,
+  accent,
   bands,
   top,
   height,
   side,
 }: {
+  wipe: Wipe;
+  accent: HeatMatrixModel["accent"];
   bands: readonly PlacedGapBand[];
   top: number;
   height: number;
@@ -236,7 +275,10 @@ function HeatGapOverlay({
         testID="heat-gap-plot"
         onLayout={({ nativeEvent }) => setWidthPx(nativeEvent.layout.width)}
       >
+        <ChartLight wipe={wipe} height={height} accent={accent} />
         <GapBands
+          late={wipe.late}
+          accent={accent}
           bands={bands}
           widthPx={widthPx}
           height={height}

@@ -21,12 +21,13 @@ import { HostCardVersion } from "./host-card-version";
 import { HostMemoryMeter } from "./host-memory-meter";
 import { HostMetricLane } from "./host-metric-lane";
 
-/** Show the host's metrics or its reconnect panel when offline. */
+/** Show the host's metrics, or its reconnect panel once a drop is no longer brief. */
 export const HostCard = memo(function HostCard({
   model,
   local = false,
   remote,
   history,
+  loading,
   window,
   origin,
   onShow,
@@ -38,6 +39,8 @@ export const HostCard = memo(function HostCard({
   remote?: RemoteHostRecord;
   window: ChartWindow;
   history: ReturnType<typeof useHostRecentHistory>["history"];
+  /** No answer yet for this range. A failed read is not loading. */
+  loading: boolean;
   origin: Corner;
   onShow: () => void;
   onSelect: () => void;
@@ -104,6 +107,7 @@ export const HostCard = memo(function HostCard({
             memory={model.memory}
             memoryFraction={model.memoryFraction}
             history={history}
+            loading={loading}
             window={window}
           />
           <div className="grid @min-[408px]:grid-cols-4 grid-cols-2 gap-3 [&>dl]:contents">
@@ -128,7 +132,7 @@ export const HostCard = memo(function HostCard({
         <HostCardAddresses
           hostId={model.id}
           tailscale={remote?.config.tailscale ?? null}
-          shown={model.isLive && !model.reconnect}
+          shown={!model.reconnect}
         />
         <dt className="text-muted-foreground">System</dt>
         <dd className="min-w-0">
@@ -152,6 +156,8 @@ export const HostCard = memo(function HostCard({
   );
 });
 
+const NO_GAPS: [] = [];
+
 /** CPU leads at full width; memory is one compact meter row beneath it. */
 const MetricLanes = memo(function MetricLanes({
   local,
@@ -159,8 +165,10 @@ const MetricLanes = memo(function MetricLanes({
   memory,
   memoryFraction,
   history,
+  loading,
   window,
 }: {
+  loading: boolean;
   window: ChartWindow;
   cpu: string;
   memory: string;
@@ -179,7 +187,8 @@ const MetricLanes = memo(function MetricLanes({
         endMs={history?.endMs ?? 0}
         intervalMs={history?.bucketMs ?? 10000}
         yMax={100}
-        gaps={history?.cpuGaps ?? []}
+        gaps={history?.cpuGaps ?? NO_GAPS}
+        loading={loading}
       />
       <HostMemoryMeter local={local} value={memory} fraction={memoryFraction} />
     </div>

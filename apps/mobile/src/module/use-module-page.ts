@@ -2,16 +2,14 @@
 import type { HostId, HostRecord } from "@core/generated/types";
 import type { PhoneRemoteHostStatus } from "@core/phone-connection";
 import { useState } from "react";
+import { type Connection, useConnection } from "@/data/connection";
 import { useFocusDemand } from "@/data/demand";
 import { type RollingHistoryRange, useHistoryRange } from "@/data/history";
 import { useHosts } from "@/data/hosts-list";
-import { useConnection } from "@/data/live";
 import {
   usePhoneSettings,
   usePhoneSettingsActions,
 } from "@/data/phone-settings";
-
-type Connection = ReturnType<typeof useConnection>;
 
 /** Chart controls and host state common to every module page. */
 export interface ModulePage {

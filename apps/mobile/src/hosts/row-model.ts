@@ -28,6 +28,8 @@ export interface RowCharts {
   pending: boolean;
   /** Visible, unlocked and expecting readings or a reconnect. */
   monitoring: boolean;
+  /** Host time of the last summary, kept while the host reconnects. */
+  lastFrameTs: number | null;
   /** Connected again, but the displayed compact frame predates the dial. */
   awaitingFrame: boolean;
   /** Bound display-only fallbacks even if another stream is still healthy. */

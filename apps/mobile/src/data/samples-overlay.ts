@@ -171,7 +171,7 @@ function useLogFailure(error: Error | null, host: HostId, module: Module) {
 /**
  * The host's raw ring rows for `keys` since the window's start, for the chart's head.
  * Asked once per mount, window, host and return to the foreground, never per tick.
- * Null until it answers, while disabled, when the host is too old to send them
+ * Undefined while the first read is in flight. Null while disabled, when the host is too old
  * (`remote_unsupported`, silent) and when the read fails (logged with host and module);
  * the chart then keeps the history head. `keys` are asked as unlabelled metric
  * selectors, as every module page's grid keys are.
@@ -183,7 +183,7 @@ export function useSamplesOverlay(
   keys: readonly string[],
   range: HistoryRange,
   { enabled, module }: SamplesOverlayOptions
-): SamplesOverlay | null {
+): SamplesOverlay | null | undefined {
   const transport = usePhoneTransport();
   const active = useAppActive();
   const foregrounds = useForegroundCount();
@@ -217,5 +217,6 @@ export function useSamplesOverlay(
     },
   });
   useLogFailure(query.error, host, module);
-  return enabled ? (query.data ?? null) : null;
+  if (!enabled) return null;
+  return active && query.isLoading ? undefined : (query.data ?? null);
 }

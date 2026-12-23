@@ -2,7 +2,8 @@ import type { LiveMsg, ProcessView } from "@core/generated/types";
 import { floorTo } from "@core/time-grid";
 import type { MockCommands } from "./commands";
 import type { MockTransport } from "./contracts";
-import { MOCK_HOST_ID, withGpuPct, withNetRates, withPorts } from "./fixtures";
+import { MOCK_HOST_ID, withGpuPct, withNetRates } from "./fixtures";
+import { withPorts } from "./ports";
 import type { MockPower } from "./power";
 import {
   effectiveMinPeriodMs,

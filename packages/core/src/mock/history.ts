@@ -25,6 +25,7 @@ import { MOCK_HOST_ID, type ScenarioFlags } from "./fixtures";
 import type { SeriesSpec } from "./generator";
 import { HistoryBuckets } from "./history-buckets";
 import { mockBuckets } from "./protocol";
+import { agentGaps } from "./remote-sync-scenarios";
 import type { MockRing } from "./ring";
 import { rng, seedOf } from "./rng";
 import { holdMs, matches } from "./series";
@@ -192,6 +193,7 @@ function pastNights(nowMs: number): Gap[] {
  * it (`pastNights`). With the sleep-gap scenario, also a short one inside the last hour ("Asleep 11:02–11:31").
  */
 export function mockGaps(flags: ScenarioFlags, nowMs: number): Gap[] {
+  if (flags.agentGaps) return agentGaps(nowMs);
   const gaps: Gap[] = [
     ...pastNights(nowMs),
     {
@@ -357,6 +359,7 @@ export function mockHistory(
     gaps: gaps.filter(
       (g) => g.start_ms < req.to_ms && (g.end_ms ?? Infinity) > req.from_ms
     ),
+    unsynced: [],
   };
 }
 

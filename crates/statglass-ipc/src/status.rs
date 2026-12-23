@@ -75,6 +75,9 @@ pub struct RemoteConnection {
     pub state: RemoteState,
     pub route: Option<RemoteRoute>,
     pub sync: RemoteSync,
+    /// How much of the host's history has arrived, 0 to 100, while it is catching up. `None`
+    /// before the amount is known, and always on a client that keeps no copy (D-154).
+    pub sync_percent: Option<u8>,
     pub failure: Option<RemoteFailureKind>,
     pub incompatible_side: Option<IncompatibleSide>,
     pub message: Option<String>,
@@ -105,6 +108,9 @@ pub fn connection_status(status: &ConnectionStatus) -> RemoteConnection {
         } else {
             RemoteSync::Idle
         },
+        sync_percent: (status.catching_up && status.history_error.is_none())
+            .then_some(status.sync_percent)
+            .flatten(),
         failure: status.failure_kind.map(map_failure_kind),
         incompatible_side: status.incompatible_side.map(|side| match side {
             SessionSide::Host => IncompatibleSide::Host,

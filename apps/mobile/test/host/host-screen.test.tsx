@@ -181,7 +181,9 @@ test("pushing a module stops the host stream and going back resumes it", async (
     `/${MOCK_HOST_ID}`
   );
   expect(transport.subscriberCount()).toBe(1);
-  expect(await screen.findByText("Reconnecting")).toBeOnTheScreen();
+  expect(
+    await screen.findByText(/^Reconnecting · last reading /)
+  ).toBeOnTheScreen();
   expect(screen.getByLabelText("Module cards")).toHaveStyle({ opacity: 0.5 });
   await act(() => jest.advanceTimersByTimeAsync(1000));
   await act(() => transport.tick());
@@ -266,7 +268,7 @@ test("shows frame age, announces stale and offline reads, and undims after recov
   await act(() => jest.advanceTimersByTime(2000));
   expect(screen.getByText("Live · LAN 2s")).toBeOnTheScreen();
   await act(() => jest.advanceTimersByTime(1000));
-  expect(screen.getByText("Reconnecting")).toBeOnTheScreen();
+  expect(screen.getByText(/^Reconnecting · last reading /)).toBeOnTheScreen();
   expect(cards).toHaveStyle({ opacity: 0.5 });
   expect(announce).toHaveBeenCalledWith("Reconnecting");
 

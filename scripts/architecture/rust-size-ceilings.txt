@@ -10,8 +10,8 @@ crates/statglass-engine/src/engine/tick.rs 550
 crates/statglass-engine/src/usage.rs 850
 crates/statglass-schema/src/settings.rs 650
 crates/statglass-schema/src/snapshot.rs 550
-crates/statglass-session/src/source.rs 1000
-crates/statglass-store/src/reader.rs 850
+crates/statglass-session/src/source.rs 800
+crates/statglass-store/src/reader.rs 700
 crates/statglass-store/src/writer/docker.rs 600
 crates/statglass-store/src/writer/mod.rs 700
 crates/statglass-store/src/writer/prune.rs 550

@@ -96,6 +96,9 @@ struct Inner {
     readers: Vec<(u64, Reader)>,
     /// Bumped whenever the store is replaced or closed.
     generation: u64,
+    /// Where the 10 s rows a mirror holds in memory begin ([`HistoryStore::set_memory_from`]).
+    /// Kept across a reset or reopen: those rows are not in the file.
+    memory_from: Option<i64>,
     reason: Option<HistoryUnavailableReason>,
 }
 
@@ -106,6 +109,7 @@ impl Inner {
             writer: None,
             readers: Vec::new(),
             generation: 0,
+            memory_from: None,
             reason,
         }
     }
@@ -157,6 +161,7 @@ impl HistoryStore {
                 store: Some(store),
                 readers: Vec::new(),
                 generation: 0,
+                memory_from: None,
                 reason: None,
             },
             Err(e) => {
@@ -259,13 +264,17 @@ impl HistoryStore {
     ) -> Result<T, HistoryStoreError> {
         let (generation, mut reader) = {
             let mut inner = self.inner();
-            match inner.readers.pop() {
+            let memory_from = inner.memory_from;
+            let (generation, mut reader) = match inner.readers.pop() {
                 Some(pooled) => pooled,
                 None => {
                     let store = inner.store.as_ref().ok_or_else(|| inner.error())?;
                     (inner.generation, store.reader()?)
                 }
-            }
+            };
+            // Set at every checkout, so a pooled reader never keeps an earlier value.
+            reader.set_memory_from(memory_from);
+            (generation, reader)
         };
         let out = f(&mut reader);
         if reader.in_transaction() {
@@ -278,6 +287,13 @@ impl HistoryStore {
             inner.readers.push((generation, reader));
         }
         Ok(out?)
+    }
+
+    /// 10 s rows from this time on are held in memory beside the store, so an Auto read
+    /// that starts there may use the 10 s tier while its durable rows are still arriving.
+    /// Applied to each pooled reader; `None` when nothing is held.
+    pub fn set_memory_from(&self, from_ms: Option<i64>) {
+        self.inner().memory_from = from_ms;
     }
 
     pub fn size_on_disk(&self) -> Result<u64, HistoryStoreError> {
@@ -537,6 +553,85 @@ mod tests {
         let new_epoch = history.read(|r| Ok(r.epoch())).unwrap();
         assert_ne!(old_epoch, new_epoch);
         assert_eq!(history.read(|r| Ok(r.epoch())).unwrap(), new_epoch);
+    }
+
+    /// Ten hours of a mirrored host's minutes, and 10 s rows that stop nine hours short.
+    fn mirror_behind(history: &HistoryStore) -> statglass_schema::HostId {
+        use statglass_schema::{SeriesKey, SyncKinds, Tier};
+        use statglass_store::{CursorPage, PageLayout, PageRow};
+        let host = local_record();
+        let writer = history.register_host(&host).unwrap();
+        for (tier, newest) in [(Tier::M1, NOW - 60_000), (Tier::S10, NOW - 9 * 3_600_000)] {
+            let page = CursorPage {
+                tier,
+                epoch: uuid::Uuid::from_u128(5),
+                kinds: SyncKinds::ALL,
+                layouts: vec![PageLayout {
+                    layout_no: 0,
+                    series: vec![SeriesKey::parse("cpu.total").unwrap()],
+                }],
+                rows: vec![PageRow {
+                    seq: 1,
+                    bucket_ts: tier.bucket_start(newest).unwrap(),
+                    layout_no: 0,
+                    stats: vec![1., 3., 2.],
+                }],
+                gaps: vec![],
+                events: vec![],
+                last_seq: 1,
+                more: false,
+            };
+            writer.ingest_page_durable(host.id, page).unwrap();
+        }
+        host.id
+    }
+
+    #[test]
+    fn every_reader_learns_where_the_rows_in_memory_begin() {
+        use statglass_schema::Tier;
+        let temp = temp_dir("memory-from");
+        let history = HistoryStore::open(temp.path());
+        let host = mirror_behind(&history);
+        let hour_ago = NOW - 3_600_000;
+        let last_hour = || {
+            history
+                .read(|r| r.auto_tier_for(host, hour_ago, NOW))
+                .unwrap()
+        };
+        assert_eq!(last_hour(), Tier::M1, "nothing in memory");
+        history.set_memory_from(Some(hour_ago));
+        assert_eq!(last_hour(), Tier::S10, "the pooled reader");
+        history
+            .read(|_| {
+                assert_eq!(last_hour(), Tier::S10, "a second connection");
+                Ok(())
+            })
+            .unwrap();
+
+        // The rows are not in the file, so replacing it leaves them where they were.
+        history.reset(NOW).unwrap();
+        mirror_behind(&history);
+        assert_eq!(last_hour(), Tier::S10, "after a reset");
+
+        history.set_memory_from(None);
+        assert_eq!(last_hour(), Tier::M1, "the pooled reader again");
+    }
+
+    /// A mirror can say where its rows begin while the store it needs is still locked.
+    #[test]
+    fn a_reopened_store_learns_where_the_rows_in_memory_begin() {
+        use statglass_schema::Tier;
+        let temp = temp_dir("memory-from-reopen");
+        let other = Store::open(StoreConfig::new(temp.path().join(DB_FILE))).unwrap();
+        let history = HistoryStore::open(temp.path());
+        history.set_memory_from(Some(NOW - 3_600_000));
+        other.close().unwrap();
+        assert!(history.reopen().unwrap().is_some());
+        let host = mirror_behind(&history);
+        let tier = history
+            .read(|r| r.auto_tier_for(host, NOW - 3_600_000, NOW))
+            .unwrap();
+        assert_eq!(tier, Tier::S10);
     }
 
     #[test]

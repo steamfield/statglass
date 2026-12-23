@@ -8,7 +8,8 @@ export type MotionDuration =
   | "page"
   | "stagger"
   | "crossfade"
-  | "scan";
+  | "sweep"
+  | "wipe";
 
 /** The easing tokens, by suffix. */
 export type MotionEase = "out" | "tick" | "enter";

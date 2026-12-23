@@ -7,13 +7,10 @@ import { FULL_TABLE } from "@core/process-interest";
 import { DAY_MS } from "@core/time-grid";
 import type { ComponentProps } from "react";
 import type { ModuleRead } from "@/data/history";
-import {
-  remoteStatusLine,
-  useHostLive,
-  useHostLiveSubscription,
-} from "@/data/live";
+import { useHostLive, useHostLiveSubscription } from "@/data/live";
 import { type SeriesView, useModuleSeries } from "@/data/module-series";
 import { ChartCard } from "@/module/chart-card";
+import { ConnectionNotice } from "@/module/connection-notice";
 import { LiveProcessTable } from "@/module/live-process-table";
 import { ModuleChart } from "@/module/module-chart";
 import { ModuleFrame } from "@/module/module-frame";
@@ -124,26 +121,30 @@ function gpuUnavailable({ capabilities }: HostLive) {
 }
 
 function gpuReadState(
-  remote: ModulePageProps["remote"],
   unavailable: ReturnType<typeof gpuUnavailable>,
   { connected, connection }: Pick<ModulePage, "connected" | "connection">
 ) {
   if (!connected) {
     return {
       available: false,
-      notice: remoteStatusLine(remote)?.label ?? "Reconnecting",
+      notice: <ConnectionNotice connection={connection} />,
     };
   }
-  if (unavailable) return { available: false, notice: unavailable };
-  const liveIssue =
-    connection.state !== "live" && connection.label !== "Connecting"
-      ? connection.label
-      : null;
+  if (unavailable) {
+    return { available: false, notice: <ModuleNotice message={unavailable} /> };
+  }
+  const interrupted =
+    connection.state !== "live" && connection.label !== "Connecting";
   // A connected session can still be waiting for GPU capabilities.
-  const available = unavailable === null || liveIssue !== null;
+  if (unavailable === undefined && !interrupted) {
+    return {
+      available: false,
+      notice: <ModuleNotice message="Connecting to host…" />,
+    };
+  }
   return {
-    available,
-    notice: available ? liveIssue : "Connecting to host…",
+    available: true,
+    notice: interrupted ? <ConnectionNotice connection={connection} /> : null,
   };
 }
 
@@ -153,7 +154,7 @@ export function GpuPage({ host, remote }: ModulePageProps) {
   const { windowMs, setWindowMs, width, setWidth, record, connected, range } =
     page;
   const unavailable = useHostLive(host, gpuUnavailable);
-  const { available, notice } = gpuReadState(remote, unavailable, page);
+  const { available, notice } = gpuReadState(unavailable, page);
   const history = useModuleSeries(host, GPU_READ, range, width, available);
   const { data, events } = history;
   const chartProps = (view: SeriesView): ChartCommon =>
@@ -190,7 +191,7 @@ export function GpuPage({ host, remote }: ModulePageProps) {
         events={events}
         {...(available ? { showDate: windowMs >= DAY_MS } : {})}
       >
-        {notice && <ModuleNotice message={notice} />}
+        {notice}
         {connected && !available && unavailable === undefined && (
           <ModulePlaceholder module="gpu" />
         )}

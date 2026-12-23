@@ -465,7 +465,7 @@ test("Network keeps visible history while the live readings reconnect", async ()
     text: /\/s$/,
   });
   await advance(3000);
-  expect(screen.getByText("Reconnecting")).toBeOnTheScreen();
+  expect(screen.getByText(/^Reconnecting · last reading /)).toBeOnTheScreen();
   expect(screen.getByLabelText("Download")).toHaveAccessibilityValue({
     text: MISSING,
   });

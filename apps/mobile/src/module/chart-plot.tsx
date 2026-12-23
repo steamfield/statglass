@@ -1,11 +1,11 @@
 /** The scrubbable plot: gridlines, the series area at its true offset, crosshair and markers. */
 import type { AxisTick } from "@core/chart-math/axis-ticks";
 import type { Accent } from "@core/widget-models/tokens";
-import { View } from "react-native";
+import { useColorScheme, View } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
-import Animated from "react-native-reanimated";
-import { useReveal } from "@/widgets/lib/reveal";
-import { StreamArea } from "@/widgets/stream-area";
+import { ChartLight } from "@/widgets/chart-pending";
+import { type Wipe, WipeData } from "@/widgets/lib/wipe";
+import { StreamArea, StreamGrid } from "@/widgets/stream-area";
 import { ScrubMarkers } from "./chart-readout";
 import type { ScrubMarker, usePinnedFrame } from "./chart-scrub";
 import type { ChartSeries } from "./chart-types";
@@ -14,6 +14,7 @@ type Scrub = ReturnType<typeof usePinnedFrame>["scrub"];
 
 interface ChartPlotProps {
   scrub: Scrub;
+  wipe: Wipe;
   label: string;
   loading: boolean;
   preview: boolean;
@@ -28,7 +29,6 @@ interface ChartPlotProps {
   height: number;
   width: number;
   fromMs: number;
-  toMs: number;
   span: number;
   drawSeries: boolean;
   /** Start of the shared grid's first bucket, in host time. */
@@ -38,9 +38,10 @@ interface ChartPlotProps {
   interval: number;
 }
 
-/** Gesture surface over the stream area; owns the reveal animation and crosshair. */
+/** Gesture surface over the stream area; owns the crosshair. */
 export function ChartPlot({
   scrub,
+  wipe,
   label,
   loading,
   preview,
@@ -54,7 +55,6 @@ export function ChartPlot({
   height,
   width,
   fromMs,
-  toMs,
   span,
   drawSeries,
   gridLeft,
@@ -62,7 +62,7 @@ export function ChartPlot({
   endMs,
   interval,
 }: ChartPlotProps) {
-  const reveal = useReveal(loading);
+  const scheme = useColorScheme() ?? "light";
   const crosshairLeft = Math.max(0, Math.min(width - 1, scrub.x));
   return (
     <GestureDetector gesture={scrub.gesture}>
@@ -98,38 +98,38 @@ export function ChartPlot({
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
         >
-          <StreamArea
-            series={[]}
-            tEndMs={toMs}
-            intervalMs={span}
+          <StreamGrid
             yMax={yMax}
-            accent={accent}
+            scheme={scheme}
+            showBaseline
+            showCeiling={false}
             height={height}
             gridlines={yTicks.slice(1).map(({ value }) => value)}
-            loading={loading}
           />
-          {drawSeries && (
-            <Animated.View
-              className="absolute top-0"
-              style={[
-                {
-                  left: (width * (gridLeft - fromMs)) / span,
-                  width: (width * Math.max(1, count - 1) * interval) / span,
-                },
-                reveal,
-              ]}
-            >
-              <StreamArea
-                variant="spark"
-                series={[...series]}
-                tEndMs={endMs}
-                intervalMs={interval}
-                yMax={yMax}
-                accent={accent}
-                height={height}
-              />
-            </Animated.View>
-          )}
+          <WipeData wipe={wipe}>
+            <View style={{ height }}>
+              {drawSeries && (
+                <View
+                  className="absolute top-0"
+                  style={{
+                    left: (width * (gridLeft - fromMs)) / span,
+                    width: (width * Math.max(1, count - 1) * interval) / span,
+                  }}
+                >
+                  <StreamArea
+                    variant="spark"
+                    series={[...series]}
+                    tEndMs={endMs}
+                    intervalMs={interval}
+                    yMax={yMax}
+                    accent={accent}
+                    height={height}
+                  />
+                </View>
+              )}
+            </View>
+          </WipeData>
+          <ChartLight wipe={wipe} accent={accent} height={height} />
         </View>
         {scrub.slot >= 0 && (
           <>

@@ -53,7 +53,9 @@ async function openCpuChart() {
   await layoutChart("history-chart-plot");
   await waitFor(() => expect(history.replies.length).toBeGreaterThanOrEqual(1));
   await waitFor(() =>
-    expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen()
+    expect(
+      screen.getByRole("adjustable", { name: "CPU history" })
+    ).not.toBeBusy()
   );
   return { ...history, transport };
 }
@@ -136,7 +138,9 @@ test("changing the range while pinned clears the pin and draws the new range", a
     expect(screen.queryByRole("button", CLEAR_PIN)).not.toBeOnTheScreen()
   );
   await waitFor(() =>
-    expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen()
+    expect(
+      screen.getByRole("adjustable", { name: "CPU history" })
+    ).not.toBeBusy()
   );
   await layoutChart("history-chart-plot");
   expect(screen.getByText("14:58:00")).toBeOnTheScreen();
@@ -177,7 +181,9 @@ test("a long press on a chart whose history failed to load does not pin", async 
   await layoutChart("history-chart-plot");
   await act(() => jest.advanceTimersByTimeAsync(1100));
   await waitFor(() =>
-    expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen()
+    expect(
+      screen.getByRole("adjustable", { name: "CPU history" })
+    ).not.toBeBusy()
   );
 
   await pinAt(0);
@@ -364,12 +370,22 @@ test("large text reserves the readout before the first selection and keeps it af
   jest
     .spyOn(Dimensions, "get")
     .mockReturnValue({ width: 375, height: 667, scale: 2, fontScale: 2 });
-  await openCpuChart();
+  const transport = createMockTransport({ autoTick: false, now: Date.now });
+  // Hold the older part open so the left edge has a deterministic readout.
+  jest
+    .spyOn(transport, "hostHistory")
+    .mockImplementation(() => new Promise(() => {}));
+  await openModule(transport, "cpu");
+  await layoutChart();
+  await layoutChart("history-chart-plot");
+  await screen.findByRole("adjustable", { name: "CPU history", busy: false });
   expect(screen.getByTestId("reserved-chart-readout")).toBeOnTheScreen();
   await pinAt(0);
   expect(screen.queryByTestId("chart-overlay")).toBeNull();
   expect(
-    within(screen.getByTestId("reserved-chart-readout")).getByText("No samples")
+    within(screen.getByTestId("reserved-chart-readout")).getByText(
+      "Loading history"
+    )
   ).toBeOnTheScreen();
   await fireEvent(
     screen.getByRole("adjustable", { name: "CPU history" }),
@@ -392,7 +408,9 @@ test("scrubbing reads the selected bucket, a long press pins a gap and plays a h
   await openModule(transport, "cpu");
   await layoutChart();
   await waitFor(() =>
-    expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen()
+    expect(
+      screen.getByRole("adjustable", { name: "CPU history" })
+    ).not.toBeBusy()
   );
   const chart = screen.getByRole("adjustable", { name: "CPU history" });
   const from = history.charts().at(-1)?.from_ms ?? now - 15 * MINUTE_MS;
@@ -454,7 +472,9 @@ test("the ceiling sits outside the plot and VoiceOver double-tap pins and clears
       within(screen.getByTestId("history-plot-layout")).getByText(tick)
     ).toBeOnTheScreen();
   await waitFor(() =>
-    expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen()
+    expect(
+      screen.getByRole("adjustable", { name: "CPU history" })
+    ).not.toBeBusy()
   );
   await fireEvent(plot, "accessibilityAction", {
     nativeEvent: { actionName: "increment" },
@@ -490,7 +510,9 @@ test("the right edge pins the last returned bucket time within the requested win
   await layoutChart();
   const plot = await screen.findByRole("adjustable", { name: "CPU history" });
   await waitFor(() =>
-    expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen()
+    expect(
+      screen.getByRole("adjustable", { name: "CPU history" })
+    ).not.toBeBusy()
   );
   const request = history.charts().at(-1);
   if (!request || request.to_ms === null)
@@ -540,7 +562,9 @@ test("a minute refresh keeps plotted samples, event rows, and the pinned reading
     try {
       expect(await screen.findByText(eventLabel(record))).toBeOnTheScreen();
       await waitFor(() =>
-        expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen()
+        expect(
+          screen.getByRole("adjustable", { name: "CPU history" })
+        ).not.toBeBusy()
       );
       const plot = () =>
         screen.getByRole("adjustable", { name: "CPU history" });
@@ -568,7 +592,9 @@ test("a minute refresh keeps plotted samples, event rows, and the pinned reading
       expect(
         within(screen.getByTestId("history-plot-layout")).getByText("now")
       ).toBeOnTheScreen();
-      expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen();
+      expect(
+        screen.getByRole("adjustable", { name: "CPU history" })
+      ).not.toBeBusy();
       expect(screen.getAllByText(eventLabel(record))).toHaveLength(2);
       expect(
         screen.getByRole("button", { name: "Clear pin" })
@@ -583,7 +609,6 @@ test("a minute refresh keeps plotted samples, event rows, and the pinned reading
       );
       // The watchdog replaced the silent subscription during that minute.
       // A pin still describes its original frame, but a new range must start clean.
-      expect(screen.getByText("Loading history…")).toBeOnTheScreen();
       expect(screen.queryByRole("button", { name: "Clear pin" })).toBeNull();
       expect(plot()).toBeDisabled();
       expect(plot()).toBeBusy();

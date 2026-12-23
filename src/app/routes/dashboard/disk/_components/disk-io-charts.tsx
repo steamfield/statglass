@@ -10,6 +10,7 @@ import type { DiskIoPage, DiskIoPoint } from "@core/generated/types";
 import type { gapBands } from "@core/history-state";
 import { spanWords } from "@core/live-window";
 import { useCallback, useLayoutEffect, useRef } from "react";
+import { ChartHistoryStatus } from "~/components/chart-history-status";
 import {
   ChartTooltipHead,
   ChartTooltipRow,
@@ -78,15 +79,39 @@ function fillPoint(tip: HTMLElement, point: DiskIoPoint | null | undefined) {
   );
 }
 
+function currentResponse(
+  secondary: IoSecondary,
+  last: DiskIoPoint | null | undefined
+) {
+  const say = (ms: number | null, ops: number | null) =>
+    secondary === "time"
+      ? requestTime(ms, ops)
+      : ops === null
+        ? MISSING
+        : operations(ops);
+  const read = say(
+    last?.read_request_ms ?? null,
+    last?.read_ops_per_sec ?? null
+  );
+  const write = say(
+    last?.write_request_ms ?? null,
+    last?.write_ops_per_sec ?? null
+  );
+  return `Read ${read} · Write ${write}`;
+}
+
 /** Two views of the same backend buckets, with a shared DOM crosshair. */
 export function DiskIoCharts({
   page,
+  loading = false,
   range,
   fixedEndMs,
   secondary,
   onSecondary,
 }: {
   page: DiskIoPage;
+  /** The first answer is on its way; `page` holds nothing yet. */
+  loading?: boolean;
   range: TimeRange;
   /** The range's end while it is pinned or selected; null while it follows now. */
   fixedEndMs: number | null;
@@ -133,6 +158,7 @@ export function DiskIoCharts({
   useLayoutEffect(() => paint(hovered.current), [paint]);
   const last = points.at(-1);
   const plot = {
+    loading,
     points,
     first,
     bucketMs: page.bucket_ms,
@@ -145,7 +171,14 @@ export function DiskIoCharts({
   };
   return (
     <div ref={host} className="relative flex flex-col gap-3">
-      <MirrorChart {...chart} brush onHoverTime={paint} axis={false} />
+      <ChartHistoryStatus quiet loading={loading} />
+      <MirrorChart
+        {...chart}
+        loading={loading}
+        brush
+        onHoverTime={paint}
+        axis={false}
+      />
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <SegmentedControl
           options={OPTIONS}
@@ -157,9 +190,9 @@ export function DiskIoCharts({
           className="figures text-label text-muted-foreground"
           data-testid="disk-response-current"
         >
-          {secondary === "time"
-            ? `Read ${requestTime(last?.read_request_ms ?? null, last?.read_ops_per_sec ?? null)} · Write ${requestTime(last?.write_request_ms ?? null, last?.write_ops_per_sec ?? null)}`
-            : `Read ${last?.read_ops_per_sec == null ? MISSING : operations(last.read_ops_per_sec)} · Write ${last?.write_ops_per_sec == null ? MISSING : operations(last.write_ops_per_sec)}`}
+          {loading
+            ? `Read ${MISSING} · Write ${MISSING}`
+            : currentResponse(secondary, last)}
         </p>
       </div>
       {/* A new series fits its own ceiling: a fixed range never advances
@@ -192,6 +225,7 @@ export function DiskIoCharts({
 
 /** One mirrored view of the buckets: read above the line, write below. */
 function IoPlot({
+  loading,
   points,
   up,
   down,
@@ -208,6 +242,7 @@ function IoPlot({
   onHover,
   axis,
 }: {
+  loading: boolean;
   points: (DiskIoPoint | null)[];
   up: keyof DiskIoPoint;
   down: keyof DiskIoPoint;
@@ -226,6 +261,7 @@ function IoPlot({
 }) {
   return (
     <MirrorChart
+      loading={loading}
       up={points.map((p) => p?.[up] ?? null)}
       down={points.map((p) => p?.[down] ?? null)}
       firstMs={first}

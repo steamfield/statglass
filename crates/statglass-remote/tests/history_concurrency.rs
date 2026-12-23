@@ -52,6 +52,9 @@ impl ServedHost for TestHost {
 }
 
 impl ServerProvider for Host {
+    fn capabilities(&self) -> statglass_schema::Capabilities {
+        self.hello().capabilities
+    }
     fn hello(&self) -> Hello {
         self.server.hello()
     }

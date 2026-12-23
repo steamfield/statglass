@@ -24,6 +24,9 @@ uuid.workspace = true
 # `pair` prints the pairing QR in Unicode blocks on this terminal.
 qrcode.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+mimalloc.workspace = true
+
 [dev-dependencies]
 statglass-collect.workspace = true
 tempfile.workspace = true

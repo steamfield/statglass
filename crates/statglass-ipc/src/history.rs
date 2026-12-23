@@ -50,6 +50,33 @@ pub struct HistoryPage {
     pub series: Vec<HistorySeries>,
     /// Gaps overlapping the range. Split lines at these; never interpolate.
     pub gaps: Vec<Gap>,
+    /// The parts of the range this Mac has not copied from the host yet, oldest first. They
+    /// are not gaps: the host may well have the samples, so they are never stored or
+    /// synced. Empty for this Mac, and for a client that reads the host's own history.
+    pub unsynced: Vec<UnsyncedSpan>,
+}
+
+/// `[from_ms, to_ms)` of a [`HistoryPage`] still to be copied, in the host's clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, specta::Type)]
+pub struct UnsyncedSpan {
+    #[specta(type = JsSafeInt)]
+    pub from_ms: i64,
+    #[specta(type = JsSafeInt)]
+    pub to_ms: i64,
+}
+
+impl HistoryPage {
+    /// Adds the `(from, to)` spans still to be copied, cut to the range `request` asked for.
+    pub fn mark_unsynced(&mut self, spans: Vec<(i64, i64)>, request: &HistoryRequest) {
+        self.unsynced = spans
+            .into_iter()
+            .map(|(from, to)| UnsyncedSpan {
+                from_ms: from.max(request.from_ms),
+                to_ms: to.min(request.to_ms),
+            })
+            .filter(|span| span.from_ms < span.to_ms)
+            .collect();
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]

@@ -107,6 +107,9 @@ fn rendered_sync_and_version_changes_emit_without_other_changes() {
     let mut next = previous.clone();
     next.sync = RemoteSync::CatchingUp;
     assert!(rendered_status_changed(&previous, &next, 0.0));
+    let mut further = next.clone();
+    further.sync_percent = Some(40);
+    assert!(rendered_status_changed(&next, &further, 0.0));
     next = previous.clone();
     next.agent_version = Some("0.0.9".into());
     assert!(rendered_status_changed(&previous, &next, 0.0));
@@ -178,6 +181,39 @@ fn a_route_failure_change_re_emits_status() {
     publish_status(&manager, id, generation, status.clone(), None);
     status.route_failures[0].kind = K::NoRoute;
     assert!(publish_status(&manager, id, generation, status, None));
+}
+
+#[test]
+fn sync_progress_crosses_the_boundary_only_while_history_is_arriving() {
+    let syncing = ConnectionStatus {
+        connected: true,
+        catching_up: true,
+        sync_percent: Some(40),
+        ..Default::default()
+    };
+    let mapped = connection_status(syncing.clone(), None);
+    assert_eq!(
+        (mapped.sync, mapped.sync_percent),
+        (RemoteSync::CatchingUp, Some(40))
+    );
+    let failed = ConnectionStatus {
+        history_error: Some("disk full".into()),
+        ..syncing.clone()
+    };
+    let mapped = connection_status(failed, None);
+    assert_eq!(
+        (mapped.sync, mapped.sync_percent),
+        (RemoteSync::Unavailable, None)
+    );
+    let finished = ConnectionStatus {
+        catching_up: false,
+        ..syncing
+    };
+    let mapped = connection_status(finished, None);
+    assert_eq!(
+        (mapped.sync, mapped.sync_percent),
+        (RemoteSync::Current, None)
+    );
 }
 
 #[test]

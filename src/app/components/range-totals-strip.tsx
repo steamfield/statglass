@@ -48,10 +48,12 @@ export function RangeTotalsStrip({
             stat && shown
               ? measuredShort(stat, shown.to_ms - shown.from_ms)
               : null;
+          const value = stat ? t.format(stat) : MISSING;
           return {
             label: `${t.label} · ${scope}`,
-            value: stat ? t.format(stat) : MISSING,
-            unit: short === null ? undefined : `in ${short}`,
+            value,
+            unit:
+              short === null || value === MISSING ? undefined : `in ${short}`,
           };
         })}
       />

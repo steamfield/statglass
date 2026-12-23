@@ -183,7 +183,7 @@ describe("phone chart geometry", () => {
     await layout();
     const caption = screen.getByText("Recording paused");
     const group = caption.parent;
-    const note = group?.parent;
+    const note = screen.getByRole("note");
     const captionWidth =
       "Recording paused".length *
         CHART_CAPTION_CHAR_WIDTH_PX *
@@ -264,7 +264,7 @@ describe("phone chart geometry", () => {
 });
 
 describe("phone chart states and motion", () => {
-  it("draws a loading scan segment and stops the scan on unmount", async () => {
+  it("sweeps the loading plot and stops on unmount", async () => {
     jest
       .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
       .mockResolvedValue(false);
@@ -274,13 +274,12 @@ describe("phone chart states and motion", () => {
     );
     await layout();
     const plot = screen.getByRole("image", { name, busy: true });
-    const [segment] = plot.queryAll(
+    const lines = plot.queryAll(
       (element) =>
-        StyleSheet.flatten(element.props.style)?.backgroundColor ===
-        themeColors.light["cpu-ink"]
+        element.type === "RNSVGRect" && Number(element.props.height) === 1
     );
-    expect(segment).toBeVisible();
-    // The scan repeats forever, so leaving the screen has to cancel it.
+    expect(lines).toHaveLength(1);
+    expect(lines[0]?.props.y).toBe(height - 1);
     await unmount();
     expect(cancel).toHaveBeenCalledTimes(1);
   });
@@ -295,10 +294,10 @@ describe("phone chart states and motion", () => {
     expect(screen.getByRole("img", { name, busy: true })).toBeOnTheScreen();
     expect(chart().queryAll((el) => el.type === "RNSVGPath")).toHaveLength(0);
     const rules = chart().queryAll((el) => el.type === "RNSVGLine");
-    expect(rules).toHaveLength(4);
+    expect(rules).toHaveLength(3);
     expect(rules.at(-1)?.props.stroke).toEqual(
       expect.objectContaining({
-        payload: processColor(themeColors.light["cpu-ink"]),
+        payload: processColor(themeColors.light.axis),
       })
     );
     expect(screen.queryByRole("note")).toBeNull();

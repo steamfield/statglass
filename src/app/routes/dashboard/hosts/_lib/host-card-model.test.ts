@@ -27,6 +27,7 @@ function remoteFixture(): RemoteHostRecord {
       state: "connected",
       route: "lan",
       sync: "current",
+      sync_percent: null,
       last_seen_ms: 1791000000000,
       synced_through_ms: 1791000000000,
       error: null,
@@ -109,7 +110,7 @@ describe("host card model", () => {
     remote.status.sync = "catching_up";
     remote.status.route = "tailscale";
     expect(remoteHostCardModel(remote, units).route).toBe(
-      "Tailscale · catching up history"
+      "Tailscale · syncing history"
     );
   });
 
@@ -317,6 +318,35 @@ it("uses Rust's local memory percentage independently of local byte readings", (
     localHostCardModel(host, { ...vitals, memory_pct: null }, "1", null, units)
       .memory
   ).toBe("—");
+});
+
+describe("host card model while syncing or reconnecting", () => {
+  it("names how much history has arrived beside the route", () => {
+    const remote = remoteFixture();
+    remote.status.sync = "catching_up";
+    remote.status.sync_percent = 40;
+    expect(remoteHostCardModel(remote, units).route).toBe(
+      "LAN · syncing history 40%"
+    );
+  });
+
+  it("keeps every reading through a brief drop, without counting as live", () => {
+    const live = remoteHostCardModel(remoteFixture(), units);
+    const remote = remoteFixture();
+    remote.status.state = "connecting";
+    remote.status.route = null;
+    const model = remoteHostCardModel(remote, units, undefined, [], true);
+    expect(model).toEqual({
+      ...live,
+      status: "Reconnecting",
+      mark: "idle",
+      route: "",
+      isLive: false,
+      lastReadingMs: 1791000000000,
+    });
+    expect(model.cpu).toBe("18%");
+    expect(model.reconnect).toBeNull();
+  });
 });
 
 describe("host card model network causes", () => {

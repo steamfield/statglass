@@ -1,7 +1,8 @@
 //! Durable mirror ingestion and transient history reconciliation, independent of Tauri.
 //! Epoch is the outer lock: ingestion records coverage only after the durable writer
 //! acknowledges, then removes matching recent rows. Recent snapshots take epoch before
-//! recent as well, so delayed snapshots cannot overwrite acknowledged durable data.
+//! recent as well, so delayed snapshots cannot overwrite acknowledged durable data. The
+//! head (`head.rs`) follows the same rule and is locked last: epoch, recent, head.
 use crate::{MirrorError, MirrorPolicy, MirrorSink};
 use statglass_proto::{SyncPage, WireBucket, WireLayout};
 use statglass_schema::{Catalog, HostId, SyncKinds, Tier, lock::LockExt};
@@ -24,6 +25,8 @@ pub struct Mirror {
     host: HostId,
     policy: MirrorPolicy,
     recent: Mutex<Vec<statglass_store::BucketRow>>,
+    /// The newest hour of 10 s rows, held while the durable tier is behind it.
+    head: Mutex<Head>,
     epoch: Mutex<MirrorEpoch>,
     /// For the cardinality caps on ingest (D-116).
     catalog: Catalog,
@@ -32,12 +35,22 @@ pub struct Mirror {
     alert_listener: Mutex<Option<AlertListener>>,
 }
 
+/// The identity of a durable row: tier, bucket start and layout.
+type CommittedRow = (Tier, i64, Vec<statglass_schema::SeriesKey>);
+
+/// Whether `committed` holds the durable copy of an in-memory row.
+fn covers(committed: &[CommittedRow], row: &statglass_store::BucketRow) -> bool {
+    committed.iter().any(|(tier, ts, series)| {
+        *tier == row.tier && *ts == row.bucket_ts && series.as_slice() == row.series.as_ref()
+    })
+}
+
 #[derive(Default)]
 struct MirrorEpoch {
     id: Option<Uuid>,
     /// Only current-epoch keys in the recent-rollup window are needed to reject a
     /// delayed transient snapshot after a durable page has superseded it.
-    committed: Vec<(Tier, i64, Vec<statglass_schema::SeriesKey>)>,
+    committed: Vec<CommittedRow>,
     newest_ms: Option<i64>,
 }
 impl MirrorEpoch {
@@ -73,6 +86,8 @@ impl MirrorSink for Mirror {
         let mut current = self.epoch.lock_ok();
         if current.id != Some(epoch) {
             self.recent.lock_ok().clear();
+            self.head.lock_ok().clear();
+            self.history.set_memory_from(None);
             *current = MirrorEpoch {
                 id: Some(epoch),
                 ..Default::default()
@@ -127,11 +142,13 @@ impl MirrorSink for Mirror {
         if let Some(newest) = written.iter().map(|(_, ts, _)| *ts).max() {
             current.trim(newest);
         }
-        self.recent.lock_ok().retain(|r| {
-            !written.iter().any(|(tier, ts, series)| {
-                *tier == r.tier && *ts == r.bucket_ts && series.as_slice() == r.series.as_ref()
-            })
-        });
+        {
+            let mut recent = self.recent.lock_ok();
+            let mut head = self.head.lock_ok();
+            recent.retain(|row| !covers(&written, row));
+            head.retire(&written);
+            self.history.set_memory_from(head.memory_from());
+        }
         drop(current);
         if caught_up || !report.alerts_inserted.is_empty() {
             let listener = self.alert_listener.lock_ok().clone();
@@ -169,16 +186,20 @@ impl MirrorSink for Mirror {
         )?;
         self.warn_capped(recent.capped);
         let mut out = recent.rows;
-        out.retain(|row| {
-            !current.committed.iter().any(|(t, ts, series)| {
-                *t == row.tier && *ts == row.bucket_ts && series.as_slice() == row.series.as_ref()
-            })
-        });
+        out.retain(|row| !covers(&current.committed, row));
         // The snapshot may include the bucket beginning at complete_to_ms: it is the
         // open bucket. Exact committed keys win over that transient value.
         current.trim(complete_to_ms);
-        *self.recent.lock_ok() = out;
+        let mut recent = self.recent.lock_ok();
+        let mut head = self.head.lock_ok();
+        head.follow_recent(&recent, &out);
+        *recent = out;
+        self.history.set_memory_from(head.memory_from());
         Ok(())
+    }
+
+    fn head(&self, page: SyncPage, first: bool) -> Result<(), MirrorError> {
+        self.hold_head(page, first)
     }
 
     fn truncated(&self, tier: Tier, epoch: Uuid, earliest_ms: i64) -> Result<(), MirrorError> {
@@ -222,6 +243,11 @@ impl MirrorSink for Mirror {
             .map_err(MirrorError::from)?;
         self.history
             .record_mirror_prune(&report, now_ms, &retention);
+        // A host offline past the tier's retention keeps no 10 s rows in memory either.
+        let mut head = self.head.lock_ok();
+        head.drop_before(now_ms.saturating_sub(retention.s10_ms));
+        self.history.set_memory_from(head.memory_from());
+        drop(head);
         if report.cap_trim.is_some_and(|trim| !trim.cap_met) {
             return Err(MirrorError::ResourceLimit(
                 "The mirror's fixed database overhead exceeds its storage budget",
@@ -241,11 +267,14 @@ impl Mirror {
         host: HostId,
         policy: MirrorPolicy,
     ) -> Self {
+        // A mirror this one replaces may have left its own mark on the store.
+        history.set_memory_from(None);
         Self {
             history,
             host,
             policy,
             recent: Mutex::default(),
+            head: Mutex::default(),
             epoch: Mutex::default(),
             catalog: Catalog::builtin(),
             cap_warned: AtomicBool::new(false),
@@ -271,16 +300,21 @@ impl Mirror {
     pub fn store(&self) -> Arc<statglass_engine::HistoryStore> {
         self.history.clone()
     }
+    /// The rows held in memory for buckets from a minute before `from` until `to`: the
+    /// head and the recent snapshot, the snapshot's row winning where both have one.
     pub fn recent_rows(&self, from: i64, to: i64) -> Vec<statglass_store::BucketRow> {
-        self.recent
-            .lock_ok()
-            .iter()
+        let recent = self.recent.lock_ok();
+        let head = self.head.lock_ok();
+        head::merged(head.rows(), &recent)
             .filter(|r| r.bucket_ts >= from - 60_000 && r.bucket_ts < to)
             .cloned()
             .collect()
     }
 }
 
+mod head;
+use head::Head;
+mod unsynced;
 mod watermark;
 pub use watermark::SyncWatermark;
 

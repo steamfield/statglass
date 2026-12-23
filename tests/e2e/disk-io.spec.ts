@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { chartsReady } from "./helpers/charts-ready";
 import { shot } from "./helpers/shot";
 
 for (const theme of ["dark", "light"] as const) {
@@ -209,13 +210,13 @@ test("a process checkbox at the viewport edge stays under the pointer during foc
   await page.setViewportSize({ width: 360, height: 900 });
   await page.clock.setFixedTime(new Date("2026-10-13T17:30:05Z"));
   await page.goto("/?window=dashboard&route=/dashboard/disk&ticks=0");
-  await expect(
-    page.getByRole("img", { name: /^Average request time:/ })
-  ).toBeVisible();
   const checkbox = page.getByRole("checkbox", {
     name: "Select Xcode",
     exact: true,
   });
+  // The charts above settle into their final height with their first answer.
+  await expect(checkbox).toBeVisible();
+  await chartsReady(page);
   await checkbox.evaluate((element) => {
     const main = element.closest("main");
     if (!main) throw new Error("Process table must be inside the scrollport");

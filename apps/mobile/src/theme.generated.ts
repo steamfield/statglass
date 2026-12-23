@@ -148,7 +148,8 @@ export const motionDurations = {
   page: 280,
   stagger: 20,
   crossfade: 150,
-  scan: 900,
+  sweep: 1600,
+  wipe: 560,
   flash: 1400,
 } as const;
 
@@ -157,4 +158,5 @@ export const motionEasings = {
   easeOut: [0.16, 1, 0.3, 1],
   easeTick: [0.33, 1, 0.68, 1],
   easeEnter: [0.25, 1, 0.5, 1],
+  easeSweep: [0.45, 0, 0.55, 1],
 } as const;

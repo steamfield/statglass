@@ -13,34 +13,93 @@ import {
   expectReading,
   KEYS,
   LAYOUT,
+  mountCpu,
   openCpu,
   push,
   readFromNewest,
   routes,
   rows,
   SECOND,
+  STORED,
   startRing,
   storeHistory,
   tick,
 } from "@test/helpers/cpu-series";
+import { storedReply } from "@test/helpers/history-replies";
 import { mockAppState } from "@test/helpers/mock-app-state";
 import {
+  layoutChart,
   MODULE_TEST_NOW,
   setModuleClock,
   waitForLiveSubscriber,
 } from "@test/helpers/module-screen";
 import { renderWithProviders } from "@test/render";
-import { screen } from "@testing-library/react-native";
+import { act, screen } from "@testing-library/react-native";
 import { ExpoRoot } from "expo-router";
+import { AccessibilityInfo } from "react-native";
+import * as Reanimated from "react-native-reanimated";
 import { useHistoryRange } from "@/data/history";
 import { useHostLiveSubscription } from "@/data/live";
 import { useModuleSeries } from "@/data/module-series";
 import { SeriesChart } from "@/module/series-chart";
+import { motionDurations } from "@/theme.generated";
 import { Text } from "@/ui/text";
 
 afterEach(() => {
   jest.useRealTimers();
 });
+
+test.each(["stored", "empty", "failed"])(
+  "a live hour stays scrubbable while history loads and settles (%s)",
+  async (reply) => {
+    setModuleClock();
+    jest
+      .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+      .mockResolvedValue(false);
+    const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+    const release = Promise.withResolvers<void>();
+    jest.spyOn(transport, "hostHistory").mockImplementation(async (request) => {
+      await release.promise;
+      if (reply === "failed")
+        return {
+          status: "error",
+          error: { kind: "remote_unreachable", message: "Disconnected" },
+        };
+      const data = storedReply(request, STORED);
+      if (reply === "empty") data.series = [];
+      return { status: "ok", data };
+    });
+    await mountCpu(transport, "1 hour");
+    await layoutChart("history-chart-plot");
+    await startRing(transport, [[20, 5]]);
+    await act(() => jest.advanceTimersByTimeAsync(motionDurations.sweep));
+    await chartAction("decrement");
+    expectReading(EDGE, 20, 5, "5 s avg");
+    expect(cpuChart()).not.toBeBusy();
+    expect(cpuChart()).toBeEnabled();
+    if (reply === "failed") await chartAction("activate");
+    const decorative = { includeHiddenElements: true };
+    expect(screen.getByTestId("chart-sweep", decorative).parent).toHaveStyle({
+      width: `${100 * (719 / 720)}%`,
+    });
+    expect(screen.getByText("Loading history", decorative)).toBeOnTheScreen();
+    const timing = jest.spyOn(Reanimated, "withTiming");
+    await act(() => release.resolve());
+    await screen.findByText("History settled");
+    expect(screen.queryByTestId("chart-sweep", decorative)).toBeNull();
+    expect(cpuChart()).not.toBeBusy();
+    expectReading(EDGE, 20, 5, "5 s avg");
+    await chartAction("decrement");
+    if (reply === "stored") {
+      expectReading(EDGE - 5000, 77, 7, "5 s avg");
+      expect(timing).toHaveBeenCalledWith(
+        0,
+        expect.objectContaining({ duration: motionDurations.wipe })
+      );
+    } else expectReading(EDGE - 5000, null, null, "5 s avg");
+  }
+);
+
 test("a 15-minute CPU chart draws 900 one-second ring points after ticks, with history before the ring", async () => {
   setModuleClock();
   const transport = createMockTransport({ autoTick: false, historyRows: 0 });

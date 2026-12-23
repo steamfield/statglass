@@ -83,7 +83,7 @@ test("backgrounding invalidates a pending chart preview, even on return", async 
   await change("background");
   await change("active");
   expect(screen.queryByText(/Showing 15m/)).toBeNull();
-  expect(screen.getByText("Loading history…")).toBeOnTheScreen();
+  expect(screen.getByRole("adjustable", { name: "CPU history" })).toBeBusy();
 });
 
 test("resizing the measured plot abandons an incompatible preview", async () => {
@@ -101,7 +101,7 @@ test("resizing the measured plot abandons an incompatible preview", async () => 
   expect(screen.getByText("Showing 15m · loading 7d")).toBeOnTheScreen();
   await layoutChart("history-plot-layout", 460);
   expect(screen.queryByText(/Showing 15m/)).toBeNull();
-  expect(screen.getByText("Loading history…")).toBeOnTheScreen();
+  expect(screen.getByRole("adjustable", { name: "CPU history" })).toBeBusy();
 });
 
 test("a cached return stays interactive through a failed refresh and a late abandoned reply", async () => {

@@ -115,9 +115,9 @@ function problemVariant(status: PhoneRemoteHostStatus): ProblemVariant | null {
   if (phoneWaitingForNetwork(status)) return "local_offline";
   if (status.open_error)
     return commandKinds[status.open_error.kind] ?? "open_failed";
-  if (status.state === "error" && status.identity_changed !== null) {
-    return "identity_changed";
-  }
+  // Set beside another route's timeout too, while the host keeps retrying.
+  if (status.identity_changed !== null) return "identity_changed";
+  if (status.incompatible_side) return updateProblem[status.incompatible_side];
 
   // Rust picks the most actionable failure when multiple routes fail.
   const failure =

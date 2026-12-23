@@ -22,6 +22,7 @@ it("uses the actual nonaligned grid endpoints for historical ticks and keyboard 
       tier: "s10",
       bucket_ms: 30_000,
       gaps: [],
+      unsynced: [],
       series: [
         {
           key: { metric: "cpu.total", labels: [] },

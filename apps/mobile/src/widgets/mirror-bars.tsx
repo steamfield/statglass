@@ -4,122 +4,21 @@ import {
   mirrorBarsModel,
 } from "@core/widget-models/mirror-bars";
 import type { ColorRef } from "@core/widget-models/tokens";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import {
-  Animated,
-  Easing,
-  useAnimatedValue,
-  useColorScheme,
-  View,
-} from "react-native";
-import Reanimated from "react-native-reanimated";
-import { motionEasings } from "@/theme.generated";
+import { useState } from "react";
+import { useColorScheme, View } from "react-native";
+import Animated from "react-native-reanimated";
 import { useMotion } from "@/ui/motion";
 import { Text } from "@/ui/text";
-import { useReveal } from "@/widgets/lib/reveal";
+import { ChartLight } from "./chart-pending";
 import { resolveColor } from "./colors";
+import { useTickScroll } from "./lib/stream-motion";
+import { useWipe, type Wipe, WipeData } from "./lib/wipe";
 
-const LOADING_MARK_WIDTH = 32;
-const TICK_EASING = Easing.bezier(...motionEasings.easeTick);
 // The card supplies the direction names even before it has a reading.
 const NETWORK_DIRECTIONS = networkCard(
   { rx: null, tx: null, linkRate: null },
   {}
 ).items;
-
-function useTickOffset({
-  endMs,
-  intervalMs,
-  slotWidth,
-  duration,
-}: {
-  endMs: number | undefined;
-  intervalMs: number;
-  slotWidth: number;
-  duration: number;
-}) {
-  const offset = useAnimatedValue(0);
-  const previous = useRef<{ endMs: number | undefined; intervalMs: number }>(
-    undefined
-  );
-  useLayoutEffect(() => {
-    const last = previous.current;
-    previous.current = { endMs, intervalMs };
-    if (
-      duration === 0 ||
-      slotWidth <= 0 ||
-      endMs === undefined ||
-      last?.endMs === undefined ||
-      last.intervalMs !== intervalMs
-    )
-      return;
-    if (
-      intervalMs <= 0 ||
-      Math.abs(endMs - last.endMs - intervalMs) > intervalMs / 2
-    )
-      return;
-
-    offset.setValue(slotWidth);
-    const animation = Animated.timing(offset, {
-      toValue: 0,
-      duration,
-      easing: TICK_EASING,
-      isInteraction: false,
-      useNativeDriver: true,
-    });
-    animation.start();
-    return () => {
-      animation.stop();
-      offset.setValue(0);
-    };
-  }, [duration, endMs, intervalMs, offset, slotWidth]);
-  return offset;
-}
-
-function LoadingMark({
-  width,
-  duration,
-  delay,
-  color,
-}: {
-  width: number;
-  duration: number;
-  delay: number;
-  color: string;
-}) {
-  const offset = useAnimatedValue(0);
-  useEffect(() => {
-    if (duration === 0 || width <= 0) return;
-    const edge = (width + LOADING_MARK_WIDTH) / 2;
-    offset.setValue(-edge);
-    const animation = Animated.loop(
-      Animated.timing(offset, {
-        toValue: edge,
-        duration,
-        delay,
-        easing: Easing.linear,
-        isInteraction: false,
-        useNativeDriver: true,
-      })
-    );
-    animation.start();
-    return () => {
-      animation.stop();
-      offset.setValue(0);
-    };
-  }, [delay, duration, offset, width]);
-  return (
-    <Animated.View
-      testID="mirror-loading"
-      style={{
-        width: LOADING_MARK_WIDTH,
-        height: "100%",
-        backgroundColor: color,
-        transform: [{ translateX: offset }],
-      }}
-    />
-  );
-}
 
 function BarRow({
   heights,
@@ -170,7 +69,9 @@ function BarRow({
 }
 
 /** Up and down bars mirrored around a stationary baseline. */
-export function MirrorBars(data: MirrorBarsData) {
+type MirrorProps = MirrorBarsData & { pendingFrac?: number };
+
+export function MirrorBars(data: MirrorProps) {
   return (
     <View>
       <MirrorBarsPlot {...data} />
@@ -192,36 +93,38 @@ export function MirrorBars(data: MirrorBarsData) {
 }
 
 /** The plot shared by the Network card and row sparkbars. */
-export function MirrorBarsPlot(data: MirrorBarsData) {
+export function MirrorBarsPlot(data: MirrorProps) {
+  const pending = data.loading ? 1 : (data.pendingFrac ?? 0);
+  const slots = Math.max(data.up.length, data.down.length, 1);
+  const edgeMs =
+    !data.loading && data.tEndMs !== undefined
+      ? data.tEndMs + (1 - (1 - pending) * slots) * data.intervalMs
+      : undefined;
+  const wipe = useWipe(pending, edgeMs, data.intervalMs);
+  return <MirrorPlot {...data} wipe={wipe} />;
+}
+
+export function MirrorPlot({ wipe, ...data }: MirrorBarsData & { wipe: Wipe }) {
   const { loading, tEndMs, intervalMs, upHeight = 18, downHeight = 30 } = data;
   const { slots, up, down, upColor, downColor, ariaLabel } =
     mirrorBarsModel(data);
   const [width, setWidth] = useState(0);
-  const { fast, scan, tick } = useMotion();
-  const scheme = useColorScheme() ?? "light";
+  const { tick } = useMotion();
   const slotWidth = width / slots;
   // Leave room for marks even when the buckets are packed into a narrow row.
   const gap = Math.min(2, slotWidth / 2);
-  const offset = useTickOffset({
-    endMs: tEndMs,
-    intervalMs,
-    slotWidth,
-    duration: loading ? 0 : tick,
-  });
-  // Each side settles from the axis between them.
-  const revealUp = useReveal(loading, "bottom");
-  const revealDown = useReveal(loading, "top");
+  const scroll = useTickScroll(tEndMs, intervalMs, slotWidth, !!loading, tick);
   return (
     <View
       accessible
       accessibilityRole="image"
       accessibilityLabel={ariaLabel}
-      accessibilityState={{ busy: !!loading }}
+      accessibilityState={{ busy: wipe.pending > 0 }}
       className="overflow-hidden"
       onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
     >
-      <Animated.View style={{ transform: [{ translateX: offset }] }}>
-        <Reanimated.View style={revealUp}>
+      <WipeData wipe={wipe}>
+        <Animated.View style={scroll}>
           <BarRow
             heights={up}
             slots={slots}
@@ -230,9 +133,7 @@ export function MirrorBarsPlot(data: MirrorBarsData) {
             color={upColor}
             above
           />
-        </Reanimated.View>
-        <View className="h-px" />
-        <Reanimated.View style={revealDown}>
+          <View className="h-px" />
           <BarRow
             heights={down}
             slots={slots}
@@ -240,21 +141,18 @@ export function MirrorBarsPlot(data: MirrorBarsData) {
             gap={gap}
             color={downColor}
           />
-        </Reanimated.View>
-      </Animated.View>
+        </Animated.View>
+      </WipeData>
       <View
-        className="absolute inset-x-0 h-px items-center overflow-hidden bg-axis"
+        className="absolute inset-x-0 h-px bg-axis"
         style={{ top: upHeight }}
-      >
-        {loading && (
-          <LoadingMark
-            width={width}
-            duration={scan}
-            delay={fast}
-            color={resolveColor(downColor, scheme)}
-          />
-        )}
-      </View>
+      />
+      <ChartLight
+        wipe={wipe}
+        accent={data.accent}
+        height={upHeight + downHeight + 1}
+        axis={upHeight + 1}
+      />
     </View>
   );
 }

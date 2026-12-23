@@ -269,24 +269,28 @@ test("three busy replies keep loading until Retry can start a fresh round", asyn
   await screen.findByRole("tab", { name: "15m, History range" });
   await layout(300);
   expect(read).toHaveBeenCalledTimes(1);
-  expect(screen.getByText("Loading history…")).toBeOnTheScreen();
+  expect(screen.getByRole("adjustable", { name: "CPU history" })).toBeBusy();
   await act(() => jest.advanceTimersByTimeAsync(999));
   expect(read).toHaveBeenCalledTimes(1);
   await act(() => jest.advanceTimersByTimeAsync(1));
   expect(read).toHaveBeenCalledTimes(2);
-  expect(screen.getByText("Loading history…")).toBeOnTheScreen();
+  expect(screen.getByRole("adjustable", { name: "CPU history" })).toBeBusy();
   await act(() => jest.advanceTimersByTimeAsync(1000));
   expect(read).toHaveBeenCalledTimes(3);
   expect(
     await screen.findByText(`StatGlass on ${host?.display_name} is busy`)
   ).toBeOnTheScreen();
-  expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen();
+  expect(
+    screen.getByRole("adjustable", { name: "CPU history" })
+  ).not.toBeBusy();
   await fireEvent.press(screen.getByRole("button", { name: "Retry" }));
   expect(read).toHaveBeenCalledTimes(4);
-  expect(await screen.findByText("Loading history…")).toBeOnTheScreen();
+  expect(
+    await screen.findByRole("adjustable", { name: "CPU history", busy: true })
+  ).toBeOnTheScreen();
   await act(() => jest.advanceTimersByTimeAsync(1000));
   expect(read).toHaveBeenCalledTimes(5);
-  expect(screen.getByText("Loading history…")).toBeOnTheScreen();
+  expect(screen.getByRole("adjustable", { name: "CPU history" })).toBeBusy();
   await act(() => jest.advanceTimersByTimeAsync(1000));
   expect(
     await screen.findByText(`StatGlass on ${host?.display_name} is busy`)
@@ -481,7 +485,9 @@ test("a failed status refetch keeps the page and its selected range", async () =
     })
   ).toBeOnTheScreen();
   expect(screen.getByRole("tab", { name: "7d, History range" })).toBeSelected();
-  expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen();
+  expect(
+    screen.getByRole("adjustable", { name: "CPU history" })
+  ).not.toBeBusy();
   expect(screen.getByRole("button", { name: "Retry" })).toBeOnTheScreen();
 });
 
@@ -516,7 +522,7 @@ test("loading resolves to explicit empty history and events", async () => {
   });
   await openModule(transport, "cpu");
   await layoutChart();
-  expect(screen.getByText("Loading history…")).toBeOnTheScreen();
+  expect(screen.getByRole("adjustable", { name: "CPU history" })).toBeBusy();
   expect(screen.getByLabelText("Loading events…")).toHaveProp(
     "accessibilityState",
     { busy: true }
@@ -598,7 +604,9 @@ test("a failed history read keeps drawing the live ring and explains missing his
   expect(
     await screen.findByText("Update StatGlass on Studio to see history")
   ).toBeOnTheScreen();
-  expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen();
+  expect(
+    screen.getByRole("adjustable", { name: "CPU history" })
+  ).not.toBeBusy();
   expect(screen.queryByText("No samples in this range")).not.toBeOnTheScreen();
 });
 

@@ -264,12 +264,7 @@ describe("route labels", () => {
     ["lan", "current", "LAN", "LAN · connected"],
     ["lan", "idle", "LAN", "LAN · connected"],
     ["tailscale", "current", "Tailscale", "Tailscale · connected"],
-    [
-      "lan",
-      "catching_up",
-      "LAN · catching up history",
-      "LAN · catching up history",
-    ],
+    ["lan", "catching_up", "LAN · syncing history", "LAN · syncing history"],
     [
       "tailscale",
       "unavailable",
@@ -288,6 +283,15 @@ describe("route labels", () => {
       expect(connectionLabel(remote)).toBe("Offline");
     }
   );
+});
+
+it("says how much history has arrived once the amount is known", () => {
+  const remote = host({ kind: "unknown" });
+  remote.status.sync = "catching_up";
+  remote.status.sync_percent = 40;
+  expect(routeLabel(remote)).toBe("LAN · syncing history 40%");
+  remote.status.sync_percent = 0;
+  expect(routeLabel(remote)).toBe("LAN · syncing history 0%");
 });
 
 it("shares the update-all reachability and update eligibility predicates", () => {

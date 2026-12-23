@@ -8,16 +8,18 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use statglass_engine::{FrameLayout, LiveFrame};
+use statglass_proto::{WireBucket, WireLayout};
 use statglass_query::{
     API_VERSION, Answer, AppPaths, Body, Client, ErrorTag, HistoryAnswer, HostKind, HostState, Op,
     QueryError, QueryRequest, UsageBy,
 };
-use statglass_remote::{Mirror, RemoteError, SyncWatermark};
+use statglass_remote::{Mirror, MirrorSink, RemoteError, SyncWatermark};
 use statglass_schema::durable_usage::{HistoricalUsageReply, HistoricalUsageRequest};
 use statglass_schema::lock::LockExt;
 use statglass_schema::usage::{UsageByApp, UsageKey};
 use statglass_schema::{
-    Event, EventDetail, Gap, GapReason, HostId, HostRecord, Module, OsKind, SeriesKey, Tier,
+    Event, EventDetail, Gap, GapReason, HostId, HostRecord, Module, OsKind, SeriesKey, SyncKinds,
+    Tier,
 };
 use statglass_store::BucketRow;
 
@@ -133,8 +135,10 @@ impl Backend for Fake {
             .cloned()
             .ok_or(CommandError::UnknownHost { host })
     }
-    fn recent_rows(&self, _: HostId, _: i64, _: i64) -> Vec<BucketRow> {
-        Vec::new()
+    fn recent_rows(&self, host: HostId, from_ms: i64, to_ms: i64) -> Vec<BucketRow> {
+        self.mirrors
+            .get(&host)
+            .map_or_else(Vec::new, |mirror| mirror.recent_rows(from_ms, to_ms))
     }
     fn host_now(&self, _: HostId) -> i64 {
         NOW
@@ -144,6 +148,11 @@ impl Backend for Fake {
     }
     fn sync_watermark(&self, host: HostId) -> Option<SyncWatermark> {
         self.mirrors.get(&host)?.sync_watermark().ok()
+    }
+    fn unsynced(&self, host: HostId, tier: Tier) -> Vec<(i64, i64)> {
+        self.mirrors.get(&host).map_or_else(Vec::new, |mirror| {
+            mirror.unsynced(tier, NOW, false).unwrap()
+        })
     }
     fn usage_ring(
         &self,
@@ -498,6 +507,40 @@ async fn a_mirror_behind_the_range_reports_the_unsynced_tail() {
         (measured - 0.5).abs() < 1e-9,
         "only the synced half: {measured}"
     );
+}
+
+#[tokio::test]
+async fn a_hole_before_the_newest_rows_is_unsynced_rather_than_unrecorded() {
+    let fake = fixture();
+    let mirror = &fake.mirrors[&fake.hosts[2].record.id];
+    let epoch = uuid::Uuid::from_u128(9);
+    mirror.cursor(Tier::S10, epoch, SyncKinds::ALL).unwrap();
+    let recent_from = NOW - 5 * MIN;
+    let rows = (recent_from..NOW)
+        .step_by(10_000)
+        .map(|bucket_ts| WireBucket {
+            seq: 1,
+            bucket_ts,
+            layout_no: 1,
+            stats: vec![19.0, 21.0, 20.0],
+        })
+        .collect();
+    let layout = WireLayout {
+        layout_no: 1,
+        series: keys(&["cpu.total"]).to_vec(),
+    };
+    mirror
+        .recent(epoch, Tier::S10, NOW, vec![layout], rows)
+        .unwrap();
+
+    let h = history(&fake, "m1-linux", &["cpu.total"]).await.unwrap();
+    let gaps: Vec<_> = h
+        .gaps
+        .iter()
+        .map(|g| (g.reason.as_str(), g.from.as_str(), g.to.as_deref()))
+        .collect();
+    let (from, to) = (rfc(SYNCED), rfc(recent_from));
+    assert_eq!(gaps, [("not_synced", from.as_str(), Some(to.as_str()))]);
 }
 
 #[tokio::test]

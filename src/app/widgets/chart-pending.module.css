@@ -1,0 +1,94 @@
+/*
+ * Loading in a plot: light crosses from now toward the past, the way the history
+ * arrives, and says so in words when it takes longer than one pass.
+ */
+@keyframes sweep {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(-60%);
+  }
+}
+
+@keyframes caption {
+  from {
+    opacity: 0;
+  }
+}
+
+.sweep {
+  display: none;
+}
+
+/* A wait, not motion: a quick load shows no words in any mode. */
+.caption {
+  animation: caption 1ms 1600ms backwards;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-performance]) .sweep {
+    display: block;
+    position: absolute;
+    inset: 0;
+    animation: sweep var(--motion-sweep) var(--ease-sweep) infinite backwards;
+    animation-delay: var(--motion-fast);
+  }
+
+  /* The bright edge leads to the left; the light trails off behind it. */
+  .sweep::before,
+  .sweep::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    width: 60%;
+  }
+
+  .sweep::before {
+    inset-block: 0;
+    background: linear-gradient(
+      to right,
+      transparent,
+      color-mix(in srgb, var(--a) 26%, transparent) 18%,
+      transparent
+    );
+    mask-image: linear-gradient(
+      to bottom,
+      transparent,
+      black var(--axis),
+      transparent
+    );
+  }
+
+  .sweep::after {
+    top: calc(var(--axis) - 1px);
+    height: 1px;
+    background: linear-gradient(
+      to right,
+      transparent,
+      var(--a-ink) 18%,
+      transparent
+    );
+  }
+
+  :root:not([data-performance]) .caption {
+    animation: caption var(--motion-entry) var(--ease-out) backwards;
+    animation-delay: 1600ms;
+  }
+}
+
+.edge {
+  height: 100%;
+  width: 22%;
+  background: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--a) 40%, transparent),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    black var(--axis),
+    transparent
+  );
+}

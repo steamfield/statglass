@@ -380,6 +380,15 @@ pub struct PageLayout {
     pub series: Vec<SeriesKey>,
 }
 
+/// Bounds of one sync page. The first item always fits, so a page always advances.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PageLimit {
+    /// Rows, gaps and events together; clamped to `1..=2000`.
+    pub max_rows: u32,
+    /// Estimated size of the page once encoded for the wire.
+    pub max_bytes: usize,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct PageRow {
     pub seq: i64,

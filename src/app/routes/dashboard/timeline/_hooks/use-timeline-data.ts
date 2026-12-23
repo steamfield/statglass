@@ -5,12 +5,14 @@ import type {
   ProcessesAt,
   Tier,
   TierRequest,
+  UnsyncedSpan,
 } from "@core/generated/types";
 import { HISTORY_COMMIT_MS } from "@core/history-state";
 import { historyKeys, type RangeSpec, sameHost } from "@core/query-keys";
 import { DAY_MS, floorTo } from "@core/time-grid";
 import { unwrap } from "@core/transport";
 import {
+  type Query,
   type QueryKey,
   useQueries,
   useQuery,
@@ -19,8 +21,11 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useIsLocalHost } from "~/hooks/use-is-local-host";
 import { useOpenEdge } from "~/hooks/use-range-scope";
+import { useCopyingHistory } from "~/hooks/use-remote-hosts";
 import { useHostClock } from "~/lib/host-clock";
+import { copyPollMs, copyStaleMs } from "~/lib/queries/copying";
 import { holdWhile } from "~/lib/queries/hold";
+import { HISTORY_STALE_MS } from "~/lib/queries/timing";
 import { useTransport } from "~/lib/transport-context";
 import { useHostId } from "~/stores/host-store";
 import { type Bucket, combineSeries } from "../_lib/buckets";
@@ -52,6 +57,10 @@ export interface TimelineData {
   resolution: string;
   lanes: LaneData[];
   gaps: Gap[];
+  /** Spans of a remote host's history this Mac has not copied yet, from every lane's page. */
+  unsynced: UnsyncedSpan[];
+  /** The host is sending those spans now. */
+  copying: boolean;
   loading: boolean;
   /** A typed `CommandFailure` or a rejected call; both show as a failure. */
   error: Error | null;
@@ -70,6 +79,9 @@ export interface TimelineData {
  */
 const TIER_REQUEST: TierRequest = "auto";
 
+/** How early a bucket may seem to close: minute buckets must still count as a minute. */
+const FRAME_JITTER_MS = 5_000;
+
 /**
  * History for every lane over the window the view asks for. Rust answers
  * through now (D-092). While following Live the window ends at the start of
@@ -86,6 +98,7 @@ export function useTimelineData(
   const clock = useHostClock();
   const transport = useTransport();
   const hostId = useHostId();
+  const copying = useCopyingHistory(hostId);
   const queryClient = useQueryClient();
   const live = view.endMs === null;
   const spanMs = view.windowMs;
@@ -105,10 +118,14 @@ export function useTimelineData(
     );
   }, [lanes, hostId, view.windowMs, view.endMs, requestBucket]);
 
+  // When each page was last read whole. A tail merge moves `dataUpdatedAt`.
+  const wholeReadAt = useRef(new WeakMap<QueryKey, number>());
   const queries = useQueries({
     queries: lanes.map((lane, i) => ({
       queryKey: keys[i] as (typeof keys)[number],
       queryFn: () => {
+        const key = keys[i];
+        if (key) wholeReadAt.current.set(key, Date.now());
         const w = historyWindow(
           view.windowMs,
           view.endMs ?? clock(),
@@ -131,6 +148,14 @@ export function useTimelineData(
       },
       // 7d and 30d wait for the plot's width so they are read once, at it.
       enabled: !long || plotPx > 0,
+      // Copied history lands in the middle of the page, where a tail read
+      // never looks: read the whole page again until none is missing. Each
+      // tail merge restarts this timer, so while following Live the
+      // bucket-close effect below does it.
+      refetchInterval: ({ state }: Query<HistoryPage>) =>
+        copyPollMs(state.data, copying),
+      staleTime: ({ state }: Query<HistoryPage>) =>
+        copyStaleMs(state.data, HISTORY_STALE_MS),
     })),
   });
 
@@ -174,11 +199,17 @@ export function useTimelineData(
       const state = queryClient.getQueryState<HistoryPage>(queryKey);
       // Not read yet, or being read: that read is through now.
       if (!state?.data || state.fetchStatus === "fetching") return;
-      const tail = tailRange(
-        state.data,
-        state.dataUpdatedAt + nowMs - requestedAt,
-        nowMs
-      );
+      const wholeAt = wholeReadAt.current.get(queryKey) ?? 0;
+      const poll = copyPollMs(state.data, copying);
+      const copied =
+        poll !== false && requestedAt - wholeAt >= poll - FRAME_JITTER_MS;
+      const tail = copied
+        ? null
+        : tailRange(
+            state.data,
+            state.dataUpdatedAt + nowMs - requestedAt,
+            nowMs
+          );
       if (!tail) {
         void queryClient.refetchQueries({ queryKey, exact: true });
         return;
@@ -215,6 +246,7 @@ export function useTimelineData(
     });
   }, [
     clock,
+    copying,
     live,
     liveEdge,
     bucketMs,
@@ -256,7 +288,8 @@ export function useTimelineData(
       return { def, series, holds };
     });
     const gaps = pages.flatMap((p: HistoryPage | undefined) => p?.gaps ?? []);
-    return { laneData, gaps };
+    const unsynced = pages.flatMap((p) => p?.unsynced ?? []);
+    return { laneData, gaps, unsynced };
   }, [lanes, bucketMs, fromMs, toMs, dataStamp]);
 
   const failed = queries.find((q) => q.error);
@@ -268,6 +301,8 @@ export function useTimelineData(
     resolution: resolutionLabel(bucketMs),
     lanes: data.laneData,
     gaps: data.gaps,
+    unsynced: data.unsynced,
+    copying,
     loading: queries.some((q) => q.isPending || (q.isError && q.isFetching)),
     retry: () => {
       for (const query of queries) if (query.isError) void query.refetch();

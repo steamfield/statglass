@@ -97,6 +97,9 @@ impl Fixture {
     }
 }
 impl ServerProvider for Fixture {
+    fn capabilities(&self) -> statglass_schema::Capabilities {
+        self.hello().capabilities
+    }
     fn hello(&self) -> Hello {
         Hello {
             proto_version: statglass_proto::PROTO_VERSION,
@@ -221,12 +224,12 @@ async fn controller_subscriptions_are_independent_and_one_disconnect_preserves_t
     subscribe(&mut processes, true).await;
     fixture.processes(1000, 123);
     fixture.frame(1000, 42.0);
-    // Processes reach only the subscriber asking for them; the other sees metrics first.
+    // Processes reach only the subscriber asking for them, after the frame.
+    receive_live(&mut metrics, 1000, 42.0).await;
+    receive_live(&mut processes, 1000, 42.0).await;
     assert!(
         matches!(read(&mut processes).await, Message::LiveProcesses(batch) if batch.rows.len()==1 && batch.rows[0].pid==123)
     );
-    receive_live(&mut metrics, 1000, 42.0).await;
-    receive_live(&mut processes, 1000, 42.0).await;
     drop(processes);
     assert!(processes_task.await.unwrap().is_err());
     fixture.frame(2000, 17.0);
@@ -289,7 +292,7 @@ async fn a_stalled_viewer_times_out_without_blocking_a_healthy_viewer() {
     // write deadline; the healthy client must keep receiving frames meanwhile.
     fixture.frame(2000, 24.0);
     receive_live(&mut healthy, 2000, 24.0).await;
-    let stopped = tokio::time::timeout(Duration::from_secs(13), slow_task)
+    let stopped = tokio::time::timeout(Duration::from_secs(33), slow_task)
         .await
         .expect("a stalled viewer must be disconnected")
         .unwrap()

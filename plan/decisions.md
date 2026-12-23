@@ -127,6 +127,8 @@ See [README](README.md) for the roadmap and [architecture.md](architecture.md) f
 | D-158 | StatGlass for iPhone ships on the App Store | Accepted |
 | D-164 | The iPhone app matches the Mac, and the Mac is the spec | Accepted |
 | D-165 | Phones ask for recent raw samples, and pairing carries the Mac's units | Accepted |
+| D-166 | The Linux agent reads bounded sync pages and uses mimalloc | Accepted |
+| D-167 | Charts load and fill in one motion, from now toward the past, and the newest hour arrives first | Accepted |
 | D-163 | The engine-core allocation gate counts only ticks with no process churn | Accepted |
 
 ---
@@ -5080,3 +5082,101 @@ Date: 2026-12-12. Wire changes for D-164, written before the change per
 Older hosts keep working with newer phones and the reverse: the query is feature-gated
 and the pairing field is optional on both sides. The overlay adds one request per open
 module page, bounded by `MAX_WIRE_BYTES`; the ring's one-hour span bounds the reply.
+
+## D-166: The Linux agent reads bounded sync pages and uses mimalloc
+
+Date: 2026-12-23. Amends D-116, which kept the static build's allocator.
+
+### What happened
+
+On m1-linux the agent held about 462 MB against `MemoryHigh=256M` and the kernel
+throttled it: 6,869 stalls in nine days, 490 to 789 minutes a day recorded as `stalled`
+gaps. Two causes multiplied each other. A sync page read up to 2,000 rows (6.8 MB),
+encoded them, and reread half as many until the result fit the viewer's byte limit, so a
+16 KiB page of a few rows cost megabytes of reads. Viewers far away ask for the smallest
+pages. And the release build's `malloc` never returns freed memory to the system, nor
+reliably reuses memory freed on another thread. It is Zig's `SmpAllocator`, which
+`cargo-zigbuild` links, not musl's allocator as D-116 says.
+
+### Decision
+
+1. `Reader::read_page` stops at the first row that would not fit, by an upper bound on
+   the encoded size. `page_budget.rs` holds that bound against the real encoder.
+2. The agent uses mimalloc on Linux, with the crate's `override` feature so C code gets it
+   too. As Rust's allocator alone it is not enough: SQLite's allocations then stay with
+   the old `malloc` and still pile up. The version is pinned exactly because it decides
+   the agent's resident memory. It builds from bundled C source, so there is no new
+   runtime dependency.
+3. `crates/statglass-agent/tests/rss_gate.rs` gates resident memory on the release musl
+   build in CI, against `agent.rss` in `perf-budget.json`.
+
+### Measurements
+
+Anonymous resident memory of the release aarch64 musl agent in a container with 4 KiB
+pages. In a round, four viewers each sync 4,000 rows of 280 series at 16 KiB pages:
+
+| Reads | Allocator | First round | After repeated rounds |
+| --- | --- | --- | --- |
+| Reread and halve | Zig | 1,380 MiB peak, 180 s | not run |
+| Reread and halve | mimalloc, Rust only | 554 MiB peak, 154 s | not run |
+| Bounded | Zig | 179 MiB peak, 5 s | 333 MiB after 5, 598 after 10, climbing |
+| Bounded | mimalloc, Rust only | 101 to 111 MiB peak, 7 s | varies: level near 100 in two runs, 383 to 408 after 5 in three |
+| Bounded | mimalloc, everywhere | 116 to 132 MiB peak | 98 to 107 MiB after 5 in four runs; 127 after 30, level from round 23 |
+
+With mimalloc for Rust only, its arena stayed at 50 to 75 MiB while about 2,800 small
+anonymous mappings of Zig's allocator held the rest. With `override` there are 41
+mappings in all.
+
+### Consequences
+
+D-116 measured mimalloc 10 to 25 MB higher at idle and kept the old allocator for that.
+Idle is still higher, which is well inside the limit; the old allocator's growth was not.
+`MemoryHigh` and `MemoryMax` stay as they are. Hosts get this with their next agent update.
+
+Not measured yet: a host with 16 KiB pages. m1-linux has them (Fedora Asahi), with
+transparent huge pages at `madvise`, which mimalloc does not ask for by default. A host set
+to `always` could keep more resident; `MIMALLOC_ALLOW_THP=0` in the unit is the way out.
+
+## D-167: Charts load and fill in one motion, from now toward the past
+
+Date: 2026-12-23. Amends D-133 (its scan line and reveal) and D-086 (its cut of a chart
+draw-in). The owner approved a recording of the flow before it went to every chart.
+
+### What happened
+
+Watching home hosts from another continent, charts stayed blank or hatched for minutes.
+A viewer without a host's history showed "Not synced yet" hatching over data that was
+arriving at that moment, and looked for more only once a minute. When data came, it
+popped in at once with a small settle.
+
+### Decision
+
+1. A plot draws its frame at once and never changes size. Light crosses it from now toward
+   the past while history is on its way, and says "Loading history" after one pass.
+2. Data is uncovered along the same edge and in the same direction. It does not move or
+   scale. D-086 cut a draw-in that showed "now" last; this one shows it first.
+3. History a connected host is still sending is loading, not a gap (`copying` in
+   `gapBands`). Hatching keeps one meaning: nothing was recorded, or nobody is sending it.
+4. While a host is sending, charts re-read every 3 s, and for 6 s after it ends so the last
+   part is never marked missing. A page with no rows at all is re-read the same way. Otherwise the minute poll stays.
+5. The sync serves the default range first: a viewer has a host's last five minutes on
+   connecting, then fetches its newest hour before anything older, in pages that start at
+   64 KiB. Pages inside that hour come oldest first, so a chart longer than an hour can
+   show two loading parts for a moment. A live chart of up to an hour takes the whole hour in one go. On a link that queues, process rows (the largest
+   live messages) slow down, from every 8 s until the link is known up to 16 times their
+   normal period, so they don't hold up history.
+
+### Measurements
+
+A new viewer's hour of CPU history, 250 ms round trip, against a release agent on Linux:
+
+| Link | Before | After |
+| --- | --- | --- |
+| 1 MB/s | not run | 8 s |
+| 60 KB/s | about 110 s | about 55 s |
+| 35 KB/s | not filled after 170 s | just under 2 min |
+
+### Consequences
+
+Disk I/O pages carry no `unsynced` spans, so a remote host's disk charts show loading for
+the first answer only. Hosts far away show process rows up to several seconds old.

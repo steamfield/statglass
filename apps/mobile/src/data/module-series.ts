@@ -136,9 +136,10 @@ function useRingGrid(
     module: read.module,
   });
   const overlay = useMemo(
-    () => (samples === null ? null : overlayBuckets(samples, bucketMs)),
+    () => (samples == null ? null : overlayBuckets(samples, bucketMs)),
     [samples, bucketMs]
   );
+  const headPending = series.isLoading || samples === undefined;
   const lastIndex = lastHeadIndex(firstRingMs, ring.endMs, bucketMs, count);
   const head = useMemo(
     () =>
@@ -150,11 +151,11 @@ function useRingGrid(
   return useMemo(() => {
     if (ring.endMs === null || !ringDraws) return null;
     return spliceHead(
-      { values: ring.values, endMs: ring.endMs, bucketMs },
+      { values: ring.values, endMs: ring.endMs, bucketMs, headPending },
       count,
       head
     );
-  }, [ring, ringDraws, bucketMs, count, head]);
+  }, [ring, ringDraws, bucketMs, count, head, headPending]);
 }
 
 /** The rolling window ending at the newest ring bucket, so the plot follows the ring. */

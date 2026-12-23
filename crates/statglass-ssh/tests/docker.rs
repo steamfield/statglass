@@ -1,13 +1,22 @@
 #![cfg(feature = "software-signer")]
 //! Run through `make ssh-docker-test`, which enables `software-signer` and starts sshd.
 
-use statglass_schema::HostId;
+use statglass_schema::{HostId, lock::LockExt};
 use statglass_session::{
-    Endpoint, PinnedHostKey, RemoteCommand, Route, Target,
+    Dialer, Endpoint, PinnedHostKey, RemoteCommand, Route, Target,
     conformance::{self, ConformanceHost},
 };
 use statglass_ssh::{RusshDialer, SoftwareSigner};
-use std::{env, fs, sync::Arc};
+use std::{
+    env, fmt, fs,
+    sync::{Arc, Mutex},
+};
+use tracing::{
+    Event, Metadata, Subscriber,
+    field::{Field, Visit},
+    span,
+    subscriber::{Interest, NoSubscriber},
+};
 
 fn env(name: &str) -> String {
     env::var(format!("STATGLASS_SSH_DOCKER_{name}")).unwrap_or_else(|err| {
@@ -80,4 +89,54 @@ async fn agent_not_running() {
 async fn source_syncs_mirror() {
     let (dialer, host) = fixture();
     conformance::source_syncs_mirror(dialer, &host).await;
+}
+
+/// Collects the `compression` field the dialer logs once a key exchange finishes.
+#[derive(Clone, Default)]
+struct AgreedCompression(Arc<Mutex<Vec<String>>>);
+
+struct CompressionField<'a>(&'a AgreedCompression);
+
+impl Visit for CompressionField<'_> {
+    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
+        if field.name() == "compression" {
+            self.0.0.lock_ok().push(format!("{value:?}"));
+        }
+    }
+}
+
+impl Subscriber for AgreedCompression {
+    fn register_callsite(&self, _: &'static Metadata<'static>) -> Interest {
+        Interest::sometimes()
+    }
+    fn enabled(&self, metadata: &Metadata<'_>) -> bool {
+        metadata.target().starts_with("statglass_ssh")
+    }
+    fn new_span(&self, _: &span::Attributes<'_>) -> span::Id {
+        span::Id::from_u64(1)
+    }
+    fn record(&self, _: &span::Id, _: &span::Record<'_>) {}
+    fn record_follows_from(&self, _: &span::Id, _: &span::Id) {}
+    fn event(&self, event: &Event<'_>) {
+        event.record(&mut CompressionField(self));
+    }
+    fn enter(&self, _: &span::Id) {}
+    fn exit(&self, _: &span::Id) {}
+}
+
+#[tokio::test]
+#[ignore = "requires the Linux agent and sshd fixture from make ssh-docker-test"]
+async fn openssh_agrees_to_delayed_compression() {
+    let agreed = AgreedCompression::default();
+    // With a single dispatcher registered, tracing caches a callsite's interest from
+    // whichever thread hits it first, so a parallel test could turn it off.
+    let _second_dispatch = tracing::Dispatch::new(NoSubscriber::default());
+    let _subscriber = tracing::subscriber::set_default(agreed.clone());
+    let (dialer, host) = fixture();
+    let stream = dialer
+        .dial(&host.endpoint, &host.endpoint.targets[0])
+        .await
+        .expect("dial the sshd fixture");
+    stream.close.close().await;
+    assert_eq!(*agreed.0.lock_ok(), ["ZlibOpenSSH"]);
 }

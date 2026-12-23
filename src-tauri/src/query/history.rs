@@ -27,6 +27,8 @@ const DAY_MS: i64 = 86_400_000;
 pub(super) const MAX_RANGE_DAYS: u32 = 90;
 /// Points per series at most.
 const MAX_POINTS: u32 = 1_000;
+/// The gap reason for history the host still has and the mirror does not.
+const NOT_SYNCED: &str = "not_synced";
 /// The finest persisted bucket, for a `max_points` large enough that no buckets merge.
 const FINEST_BUCKET_MS: i64 = 10_000;
 
@@ -164,7 +166,13 @@ pub(super) fn answer(backend: &dyn Backend, ask: &Ask<'_>) -> Result<HistoryAnsw
         to_ms: ask.to_ms,
         now,
     };
-    let not_synced = not_synced(&view, watermark.as_ref(), &full, &keep, &range);
+    let not_synced = match view.remote {
+        Some(_) => not_synced(&view, watermark.as_ref(), &full, &keep, &range)
+            .into_iter()
+            .chain(unsynced_holes(&backend.unsynced(id, full.tier), &range))
+            .collect(),
+        None => Vec::new(),
+    };
     answer.gaps = gaps(&full, &selectors, &keep, not_synced, &range)
         .iter()
         .map(Span::dto)
@@ -255,8 +263,23 @@ fn not_synced(
     (end - from > min).then(|| Span {
         from,
         to: (w.to_ms < w.now).then_some(w.to_ms),
-        reason: "not_synced".to_owned(),
+        reason: NOT_SYNCED.to_owned(),
         module: None,
+    })
+}
+
+/// The stretches the mirror says it has not copied, cut to the range. Newer rows can
+/// already be here, so unlike the tail these can sit between two points.
+fn unsynced_holes<'a>(holes: &'a [(i64, i64)], w: &'a Window) -> impl Iterator<Item = Span> + 'a {
+    let end = w.to_ms.min(w.now);
+    holes.iter().filter_map(move |&(from, to)| {
+        let (from, to) = (from.max(w.from_ms), to.min(end));
+        (from < to).then(|| Span {
+            from,
+            to: (to < w.now).then_some(to),
+            reason: NOT_SYNCED.to_owned(),
+            module: None,
+        })
     })
 }
 
@@ -267,14 +290,14 @@ struct Window {
     now: i64,
 }
 
-/// The stored gaps that apply to the selected series, the `not_synced` tail, and a
+/// The stored gaps that apply to the selected series, the `not_synced` spans, and a
 /// `no_data` gap for every span longer than two buckets, cut at now, where no kept series
 /// has a point and no gap says why; merged.
 fn gaps(
     full: &HistoryResult,
     selectors: &[SeriesSelector],
     keep: &BTreeSet<String>,
-    not_synced: Option<Span>,
+    not_synced: Vec<Span>,
     w: &Window,
 ) -> Vec<Span> {
     let modules: BTreeSet<Module> = selectors

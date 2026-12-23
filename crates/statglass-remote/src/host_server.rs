@@ -12,9 +12,16 @@ use statglass_proto::{
     RemoteInterest, RuleEntry, SourceStatus, SyncRequest, WireBucket, WireLayout,
 };
 use statglass_schema::{Capabilities, HostRecord, SyncKinds, Tier, floor_to};
+use statglass_store::{CursorRead, PageLimit};
 use std::collections::HashMap;
 use std::sync::Arc;
 use uuid::Uuid;
+
+/// Sync page size for a viewer that does not name one.
+const DEFAULT_PAGE_BYTES: u32 = 16 * 1024;
+const MIN_PAGE_BYTES: u32 = 1024;
+/// Largest sync page a viewer can ask for, and the most a single history row may take.
+const MAX_PAGE_BYTES: u32 = 256 * 1024;
 
 /// One sampled host as the metrics server sees it.
 pub trait ServedHost: Send + Sync + 'static {
@@ -143,6 +150,9 @@ impl<H: ServedHost> ServerProvider for HostServer<H> {
             features,
         }
     }
+    fn capabilities(&self) -> Capabilities {
+        self.host.capabilities()
+    }
     fn live(&self) -> LiveHub {
         self.host.hub().clone()
     }
@@ -210,34 +220,34 @@ impl<H: ServedHost> ServerProvider for HostServer<H> {
     }
     fn sync(&self, req: &SyncRequest, kinds: SyncKinds) -> Result<Message, String> {
         let host = self.host.record().id;
-        let mut max = req.max_rows.clamp(1, 2000);
-        let cap = req.max_bytes.unwrap_or(16 * 1024).clamp(1024, 256 * 1024) as usize;
-        loop {
-            let read = self
-                .history
-                .read(|r| r.read_after_since(host, req.tier, req.after, max, kinds, req.from_ms))
-                .map_err(|e| e.to_string())?;
-            let message = crate::page_to_wire(read);
-            if statglass_proto::encode_message(&message)
-                .map_err(|e| e.to_string())?
-                .len()
-                <= cap
-            {
-                return Ok(message);
-            }
-            if max == 1 {
-                if statglass_proto::encode_message(&message)
-                    .map_err(|e| e.to_string())?
-                    .len()
-                    <= 256 * 1024
-                {
-                    return Ok(message);
-                }
-                return Err("A history row exceeds the maximum page size".into());
-            }
-            max = (max / 2).max(1);
+        let limit = PageLimit {
+            max_rows: req.max_rows.clamp(1, 2000),
+            max_bytes: req
+                .max_bytes
+                .unwrap_or(DEFAULT_PAGE_BYTES)
+                .clamp(MIN_PAGE_BYTES, MAX_PAGE_BYTES) as usize,
+        };
+        let read = self
+            .history
+            .read(|r| r.read_page(host, req.tier, req.after, limit, kinds, req.from_ms))
+            .map_err(|e| e.to_string())?;
+        // Only a page of one item can be over its budget: the first item always goes out.
+        let may_exceed_budget = matches!(
+            &read,
+            CursorRead::Page(page) if page.rows.len() + page.gaps.len() + page.events.len() == 1
+        );
+        let message = crate::page_to_wire(read);
+        if may_exceed_budget && encoded_len(&message)? > MAX_PAGE_BYTES as usize {
+            return Err("A history row exceeds the maximum page size".into());
         }
+        Ok(message)
     }
+}
+
+fn encoded_len(message: &Message) -> Result<usize, String> {
+    statglass_proto::encode_message(message)
+        .map(|body| body.len())
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

@@ -38,6 +38,7 @@ import {
   PhoneSettingsProvider,
 } from "@/data/phone-settings";
 import { HostScreen } from "@/host";
+import { motionDurations } from "@/theme.generated";
 
 const { track } = installTestClock();
 
@@ -413,6 +414,9 @@ test("a duplicate CPU frame updates the headline and only wakes live ring subscr
   expect(mockCardCommit.mock.calls.map(([id]) => id)).toEqual(
     expect.arrayContaining(["cpu", "memory", "gpu", "power", "network"])
   );
+  // A card's first data plays its reveal once, which commits twice.
+  await act(() => transport.push(frame));
+  await act(() => jest.advanceTimersByTimeAsync(motionDurations.wipe));
   const before = cpuButton().props.accessibilityLabel;
   mockCardCommit.mockClear();
   await act(() =>

@@ -1,18 +1,24 @@
-//! Checks the active route on path changes and promotes a confirmed session.
+//! Checks that the host still answers: heartbeats, and probes of the active route on path
+//! changes, which can promote a confirmed session on a better one.
 use super::{
     ControlState, NETWORK_CHANGE_PROBE, RemoteSource, Session, SessionAction, codec, connect,
+    policy::heartbeat_lost,
 };
 use crate::{
     PROMOTION_DEBOUNCE, RemoteError, Result, Route, SshSession,
     network::{LocalNetwork, UNKNOWN_NETWORK},
 };
 use statglass_proto::Message;
-use std::future::pending;
+use std::{future::pending, time::Duration};
 use tokio::sync::{oneshot, watch};
 use tokio::time::{Instant, sleep_until};
 
 // Keep path probes independent of a heartbeat already on the wire.
 const PATH_NONCE: u64 = 1 << 63;
+const HEARTBEAT_PERIOD: Duration = Duration::from_secs(15);
+/// A slower Pong spent an unknown part of its trip queued behind other messages, so it
+/// says too little about the host's time to correct a clock that already runs.
+const CLOCK_ROUND_TRIP: Duration = Duration::from_secs(10);
 
 #[derive(Default)]
 pub(super) struct RouteWatch {
@@ -48,6 +54,10 @@ impl RouteWatch {
         self.promotion = None;
         match result {
             Ok(Ok(session)) => SessionAction::Replace(Box::new(session)),
+            Ok(Err(error)) if !error.retryable() => {
+                tracing::warn!(%error, "could not move to a better route; it needs attention");
+                SessionAction::Continue
+            }
             _ => SessionAction::Continue,
         }
     }
@@ -219,6 +229,63 @@ impl Session<'_> {
         self.last_ping = Instant::now();
         self.outstanding_ping = Some((self.ping_nonce, self.last_ping));
         self.ping_nonce = self.ping_nonce.wrapping_add(1) & !PATH_NONCE;
+        Ok(())
+    }
+
+    /// Sends the next heartbeat when it is due.
+    ///
+    /// # Errors
+    ///
+    /// [`RemoteError::Transport`] when the host stopped answering.
+    pub(super) async fn check_heartbeat(&mut self) -> Result<()> {
+        if self
+            .outstanding_ping
+            .is_some_and(|(_, sent)| heartbeat_lost(Instant::now(), sent, self.last_message))
+        {
+            return Err(RemoteError::Transport(
+                "remote application heartbeat timed out".into(),
+            ));
+        }
+        if !self.route_watch.probing()
+            && self.outstanding_ping.is_none()
+            && self.last_ping.elapsed() >= HEARTBEAT_PERIOD
+        {
+            self.send_heartbeat().await?;
+        }
+        Ok(())
+    }
+
+    /// Takes the heartbeat's Pong, which sets the host's clock and measures the link.
+    pub(super) fn heartbeat_pong(&mut self, nonce: u64, t_remote_ms: i64) -> Result<()> {
+        let Some((expected, sent)) = self.outstanding_ping.take() else {
+            return Ok(());
+        };
+        if nonce != expected {
+            return Err(RemoteError::Protocol("heartbeat nonce mismatch".into()));
+        }
+        let round_trip = sent.elapsed();
+        let fastest = self.fastest_pong;
+        self.fastest_pong = Some(fastest.map_or(round_trip, |rtt| rtt.min(round_trip)));
+        if self.process_pace.observe(round_trip, fastest) {
+            let interest = self.control.borrow().interest.clone();
+            if interest.process_period_ms.is_some() {
+                self.pending_interest = Some(interest);
+            }
+        }
+        if !self.clock_ready || round_trip <= CLOCK_ROUND_TRIP {
+            let one_way = round_trip.min(CLOCK_ROUND_TRIP).as_millis() as i64 / 2;
+            self.source
+                .clock
+                .observe(t_remote_ms.saturating_add(one_way));
+        }
+        self.clock_ready = true;
+        self.status.clock_offset_ms = self
+            .source
+            .clock
+            .now_ms()
+            .unwrap_or(t_remote_ms)
+            .saturating_sub(statglass_engine::wall_ms());
+        self.publish_status();
         Ok(())
     }
 }

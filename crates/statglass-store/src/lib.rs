@@ -68,8 +68,8 @@ pub use slots::downsample;
 pub use types::{
     BucketRow, CapTrim, CursorPage, CursorRead, FILL_MINUTES, FILL_ROLLED, FillMeasurement,
     HistoryQuery, HistoryResult, IngestReport, NetApp, NetBucket, NetByApp, NetSpan, PageEvent,
-    PageGap, PageLayout, PageRow, Point, ProcResolution, ProcRow, ProcessesAt, PruneReport,
-    Retention, SeriesPoints, SessionStart, TierChoice, TierCoverage,
+    PageGap, PageLayout, PageLimit, PageRow, Point, ProcResolution, ProcRow, ProcessesAt,
+    PruneReport, Retention, SeriesPoints, SessionStart, TierChoice, TierCoverage,
 };
 pub use writer::NET_NEW_NAMES_PER_HOUR;
 #[cfg(feature = "write-stats")]
