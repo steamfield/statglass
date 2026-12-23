@@ -14,6 +14,7 @@ import { bucketIndex } from "@core/series-stats";
 import type { GapSpan } from "@core/widget-models/gap-band";
 import type { StreamAreaData } from "@core/widget-models/stream-area";
 import { ROW_CPU_HEIGHT } from "@/hosts/row-model";
+import { chartBands, firstValueMs } from "./pending-head";
 
 /** The shortest summary period the row asks the host for. */
 export const SUMMARY_MS = 5_000;
@@ -301,14 +302,18 @@ const CPU_SCALE_MAX = 100;
 export function cpuSparkline(
   values: (number | null)[],
   { tEndMs, bucketMs, windowMs }: RowTiming,
-  gaps: readonly GapSpan[]
+  gaps: readonly GapSpan[],
+  pending = false
 ): StreamAreaData {
   const measured = values.some((value) => value !== null);
-  const note = !measured
-    ? ", no readings"
-    : values.includes(null)
-      ? ", gaps in history"
-      : "";
+  if (pending && !measured) return loadingCpuSparkline(windowMs);
+  const note = pending
+    ? ", loading"
+    : !measured
+      ? ", no readings"
+      : values.includes(null)
+        ? ", gaps in history"
+        : "";
   return {
     accent: "cpu",
     height: ROW_CPU_HEIGHT,
@@ -316,7 +321,13 @@ export function cpuSparkline(
     intervalMs: bucketMs,
     yMax: CPU_SCALE_MAX,
     gridlines: [CPU_SCALE_MAX / 2],
-    gaps,
+    gaps: pending
+      ? chartBands(
+          tEndMs - (values.length - 1) * bucketMs,
+          tEndMs,
+          firstValueMs([values], tEndMs, bucketMs)
+        )
+      : gaps,
     series: [{ key: CPU_METRIC, values, step: 1 }],
     ariaLabel: `${cpuHistoryLabel(windowMs)}${note}`,
   };

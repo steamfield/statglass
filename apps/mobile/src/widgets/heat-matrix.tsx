@@ -77,7 +77,13 @@ export function HeatMatrix({
   const sideClass = side ? "" : "w-1/5";
   const scheme = useColorScheme() ?? "light";
   const { cells, rows, columns, legend, loading, notice } = model;
-  const wipe = useWipe(pendingLead(loading || preview, gapBands), preview);
+  const lead = gapBands.find(isPendingLead);
+  const wipe = useWipe(
+    pendingLead(loading || preview, gapBands),
+    loading || preview ? undefined : lead?.toMs,
+    undefined,
+    preview
+  );
   const waiting = gapBands.filter((band) => band.pending);
   const fill = resolveColor(
     { kind: "accent", step: 1, ink: false },

@@ -162,6 +162,29 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
+test("the row shows live summaries beside a pending head until history answers", async () => {
+  const transport = createMockTransport({ autoTick: false, historyRows: 0 });
+  const release = Promise.withResolvers<void>();
+  jest.spyOn(transport, "hostHistory").mockImplementation(async (request) => {
+    await release.promise;
+    return ok(cpuReply(request, 15000, 22));
+  });
+  await renderRow(transport, 15 * MINUTE_MS);
+  await waitFor(() => expect(transport.subscriberCount()).toBe(1));
+  await act(() => pushSummary(transport, 42));
+  expect(screen.getByLabelText("Open bucket")).toHaveTextContent("[null,42]");
+  expect(screen.getByLabelText("Plot")).toHaveTextContent(
+    /"gaps":1,"values":1}/
+  );
+  expect(screen.getByLabelText("Chart name")).toHaveTextContent(/loading/);
+  await act(() => release.resolve());
+  await waitFor(() =>
+    expect(screen.getByLabelText("Plot")).toHaveTextContent(
+      /"gaps":0,"values":60}/
+    )
+  );
+});
+
 test.each([
   ["5 minutes", 30, 5 * MINUTE_MS, 10_000],
   ["15 minutes", 60, 15 * MINUTE_MS, 15_000],

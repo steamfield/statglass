@@ -104,6 +104,46 @@ it("only fades a reply that beats the first sweep", async () => {
   );
 });
 
+it("scrolls a standing edge for three ticks and wipes only when an older row arrives", async () => {
+  const end = fixture.tEndMs;
+  const plot = (tick: number, firstMs: number) => {
+    const tEndMs = end + tick * 1000;
+    const fromMs = tEndMs - 8000;
+    const values = Array.from({ length: 9 }, (_, i) =>
+      fromMs + i * 1000 < firstMs ? null : 5
+    );
+    return (
+      <StreamArea
+        {...fixture}
+        tEndMs={tEndMs}
+        intervalMs={1000}
+        series={[{ key: "cpu", step: 1, values }]}
+        gaps={[
+          { fromMs, toMs: firstMs, pending: true, label: "Loading history" },
+        ]}
+      />
+    );
+  };
+  const first = end - 1000;
+  const { rerender } = await renderWithProviders(plot(0, first));
+  const timing = jest.spyOn(Reanimated, "withTiming");
+  const wipes = () =>
+    timing.mock.calls.filter(
+      ([, config]) => config?.duration === motionDurations.wipe
+    );
+  for (let tick = 1; tick <= 3; tick++) {
+    await advance(1000);
+    await rerender(plot(tick, first));
+    expect(wipes()).toHaveLength(0);
+  }
+  expect(sweep()?.parent).toHaveStyle({ width: "50%" });
+  // Half an interval can be bucket alignment. A full older bucket is new data.
+  await rerender(plot(3, first - 500));
+  expect(wipes()).toHaveLength(0);
+  await rerender(plot(3, first - 2000));
+  expect(wipes().map(([target]) => target)).toEqual([0.25, 0]);
+});
+
 it("sweeps a pending lead without hatching and uncovers only the part that arrives", async () => {
   const fromMs = fixture.tEndMs - 4000;
   const plot = (ms: number) => (

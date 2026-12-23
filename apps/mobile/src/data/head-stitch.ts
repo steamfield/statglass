@@ -4,6 +4,8 @@ import type { OverlayBuckets } from "./samples-overlay";
 /** Points on one grid, the shape `historyGrid` returns. `endMs` is the newest bucket's start. */
 export interface SeriesGrid {
   values: Record<string, (number | null)[]>;
+  /** An initial history or raw-sample read can still fill the older buckets. */
+  headPending?: boolean;
   endMs: number;
   bucketMs: number;
 }

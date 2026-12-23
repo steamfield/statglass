@@ -94,7 +94,13 @@ export function MirrorBars(data: MirrorProps) {
 
 /** The plot shared by the Network card and row sparkbars. */
 export function MirrorBarsPlot(data: MirrorProps) {
-  const wipe = useWipe(data.loading ? 1 : (data.pendingFrac ?? 0));
+  const pending = data.loading ? 1 : (data.pendingFrac ?? 0);
+  const slots = Math.max(data.up.length, data.down.length, 1);
+  const edgeMs =
+    !data.loading && data.pendingFrac !== undefined && data.tEndMs !== undefined
+      ? data.tEndMs + (1 - (1 - pending) * slots) * data.intervalMs
+      : undefined;
+  const wipe = useWipe(pending, edgeMs, data.intervalMs);
   return <MirrorPlot {...data} wipe={wipe} />;
 }
 

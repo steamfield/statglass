@@ -373,12 +373,22 @@ test("large text reserves the readout before the first selection and keeps it af
   jest
     .spyOn(Dimensions, "get")
     .mockReturnValue({ width: 375, height: 667, scale: 2, fontScale: 2 });
-  await openCpuChart();
+  const transport = createMockTransport({ autoTick: false, now: Date.now });
+  // Hold the older part open so the left edge has a deterministic readout.
+  jest
+    .spyOn(transport, "hostHistory")
+    .mockImplementation(() => new Promise(() => {}));
+  await openModule(transport, "cpu");
+  await layoutChart();
+  await layoutChart("history-chart-plot");
+  await screen.findByRole("adjustable", { name: "CPU history", busy: false });
   expect(screen.getByTestId("reserved-chart-readout")).toBeOnTheScreen();
   await pinAt(0);
   expect(screen.queryByTestId("chart-overlay")).toBeNull();
   expect(
-    within(screen.getByTestId("reserved-chart-readout")).getByText("No samples")
+    within(screen.getByTestId("reserved-chart-readout")).getByText(
+      "Loading history"
+    )
   ).toBeOnTheScreen();
   await fireEvent(
     screen.getByRole("adjustable", { name: "CPU history" }),
