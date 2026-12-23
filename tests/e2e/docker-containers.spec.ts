@@ -521,6 +521,39 @@ test("chart keyboard table alternative preserves real gaps and partial readings"
   await expect(chart).toBeVisible();
 });
 
+test("the values table keeps its Time column in view while values scroll sideways", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await page.goto(activity);
+  await expect(
+    page.getByRole("img", { name: /^CPU by container/ })
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Show as table", exact: true })
+    .click();
+  const viewport = page.getByRole("region", {
+    name: "Container history values",
+  });
+  const row = viewport
+    .getByRole("row")
+    .filter({ has: page.getByRole("cell", { name: "0%", exact: true }) })
+    .first();
+  const time = row.getByRole("cell").first();
+  const value = row.getByRole("cell").nth(1);
+  const x = async (cell: typeof time) => (await cell.boundingBox())?.x;
+  const [timeX, valueX] = [await x(time), await x(value)];
+  const scrolled = await viewport.evaluate((el) => {
+    el.scrollLeft = 200;
+    return el.scrollLeft;
+  });
+  expect(scrolled).toBe(200);
+  expect(valueX).toBeDefined();
+  expect(await x(value)).toBeCloseTo((valueX ?? 0) - 200, 0);
+  expect(timeX).toBeDefined();
+  expect(await x(time)).toBeCloseTo(timeX ?? 0, 0);
+});
+
 for (const [scenario, notice, detailText] of [
   [
     "docker-save-failed",

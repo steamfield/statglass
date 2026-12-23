@@ -36,3 +36,25 @@ for (const p of PAGES) {
     await shot(page, `app-table-360-${p.route.split("/").pop()}`);
   });
 }
+
+test("the share meters line up down the CPU by app table", async ({ page }) => {
+  await page.goto("/?window=dashboard&route=/dashboard/cpu&theme=dark&ticks=0");
+  const rows = page.getByRole("table", { name: "CPU by app" }).getByRole("row");
+  const share = rows
+    .getByRole("cell", { name: /^\d+\.\d%$/ })
+    .filter({ has: page.locator("[aria-hidden]") });
+  await expect(share.nth(4)).toBeVisible();
+  const tracks = await share.evaluateAll((cells) =>
+    cells.map((cell) => {
+      const track = cell.querySelector("[aria-hidden]");
+      if (!track) throw new Error("A share cell shows a meter track");
+      const { left, width } = track.getBoundingClientRect();
+      return { left: Math.round(left), width: Math.round(width) };
+    })
+  );
+  const figures = new Set(await share.allInnerTexts());
+  expect(figures.size).toBeGreaterThan(1);
+  expect(tracks).toEqual(
+    tracks.map(() => ({ left: tracks[0]?.left, width: 48 }))
+  );
+});
