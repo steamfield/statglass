@@ -266,6 +266,9 @@ impl ConnectionStatus {
         self.dialing = true;
         self.next_attempt_ms = None;
         self.waiting_for_network = false;
+        // A retry, a lost route or a move to a better one ends a session with no failure.
+        self.catching_up = false;
+        self.sync_percent = None;
     }
 
     /// Records a connected session on `route` with the peer's reported app version.
@@ -492,6 +495,16 @@ mod tests {
         let status = failed_attempt(crate::RemoteError::Authentication("denied".into()), false);
         assert!(!status.waiting_for_network && !status.dialing);
         assert_eq!(status.next_attempt_ms, None);
+    }
+
+    #[test]
+    fn a_session_replaced_mid_sync_leaves_no_progress_behind() {
+        let mut status = super::ConnectionStatus::default();
+        status.record_connected(crate::Route::Lan, "1.0.0".into());
+        status.catching_up = true;
+        status.sync_percent = Some(40);
+        status.begin_dial();
+        assert_eq!((status.catching_up, status.sync_percent), (false, None));
     }
 
     #[test]

@@ -28,7 +28,7 @@ use statglass_remote::{RemoteError, SyncWatermark};
 use statglass_schema::durable_usage::{HistoricalUsageReply, HistoricalUsageRequest};
 use statglass_schema::lock::LockExt;
 use statglass_schema::usage::{UsageByApp, UsageKey};
-use statglass_schema::{HostId, HostRecord};
+use statglass_schema::{HostId, HostRecord, Tier};
 use statglass_store::BucketRow;
 use tauri::{AppHandle, Manager};
 
@@ -103,6 +103,8 @@ pub(crate) trait Backend: Send + Sync + 'static {
     fn host_now(&self, host: HostId) -> i64;
     fn latest_frame(&self, host: HostId) -> Option<Arc<LiveFrame>>;
     fn sync_watermark(&self, host: HostId) -> Option<SyncWatermark>;
+    /// The stretches a read of `tier` cannot show because the mirror has not copied them.
+    fn unsynced(&self, host: HostId, tier: Tier) -> Vec<(i64, i64)>;
     /// This Mac's usage ring (`query_usage_by_app`'s source).
     fn usage_ring(
         &self,
@@ -190,6 +192,10 @@ impl Backend for AppBackend {
                 None
             }
         }
+    }
+
+    fn unsynced(&self, host: HostId, tier: Tier) -> Vec<(i64, i64)> {
+        self.state().remotes.unsynced(host, tier)
     }
 
     fn usage_ring(

@@ -13,14 +13,20 @@ use crate::MirrorError;
 /// minutes while this Mac is on battery, and the host commits its own rows in batches.
 const ORDINARY_LAG_MS: i64 = 6 * 60_000;
 
+/// The tier whose rows a read of `tier` takes from memory, as the store merges them: a
+/// 15-minute read continues into the minutes, since hosts roll up only the minutes they
+/// are about to drop.
+fn merged_tier(tier: Tier) -> Tier {
+    match tier {
+        Tier::M15 => Tier::M1,
+        tier => tier,
+    }
+}
+
 impl SyncWatermark {
-    /// Where a read of `tier` stops finding durable rows. A 15-minute read continues into
-    /// the minutes, since hosts roll up only the minutes they are about to drop.
+    /// Where a read of `tier` stops finding durable rows.
     fn read_through(&self, tier: Tier) -> Option<i64> {
-        match tier {
-            Tier::M15 => self.m15_ms.max(self.m1_ms),
-            tier => self.tier(tier),
-        }
+        self.tier(tier).max(self.tier(merged_tier(tier)))
     }
 }
 
@@ -38,6 +44,7 @@ impl Mirror {
         let mut held: Vec<(i64, i64)> = self
             .recent_rows(durable_to, now_ms)
             .iter()
+            .filter(|row| row.tier == merged_tier(tier))
             .map(|row| {
                 let width = row.tier.bucket_ms().unwrap_or(0);
                 (row.bucket_ts, row.bucket_ts.saturating_add(width))

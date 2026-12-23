@@ -420,8 +420,23 @@ fn the_stretch_between_the_durable_rows_and_the_head_is_unsynced() {
     host.head(rows(TS - HOUR, TS, 20.), true, false).unwrap();
     assert_eq!(spans(Tier::S10), [(through, TS - HOUR)]);
 
-    host.sync_s10(rows(through, TS - HOUR, 30.));
+    let halfway = TS - 5 * HOUR;
+    host.sync_s10(rows(through, halfway, 30.));
+    assert_eq!(spans(Tier::S10), [(halfway, TS - HOUR)]);
+    host.sync_s10(rows(halfway, TS - HOUR, 30.));
     assert_eq!(spans(Tier::S10), [], "the durable rows reached the head");
+}
+
+/// The head holds 10 s rows, which a read of the minutes never shows.
+#[test]
+fn a_head_does_not_cover_minutes_that_have_not_arrived() {
+    let host = hours_behind();
+    let later = TS + 5 * HOUR;
+    host.head(rows(later - HOUR, later, 20.), true, false)
+        .unwrap();
+    for tier in [Tier::M1, Tier::M15] {
+        assert_eq!(host.mirror.unsynced(tier, later).unwrap(), [(TS, later)]);
+    }
 }
 
 #[test]

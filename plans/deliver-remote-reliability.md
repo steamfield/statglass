@@ -256,7 +256,7 @@ Rust publishes the facts and `@statglass/core` words them once for both apps. No
 
 Phase 3 scaffold, inline: the Rust facts, bindings, mock scenarios and the shared wording, each with tests.
 
-- `Mirror::unsynced(tier, now_ms) -> Result<Vec<(i64, i64)>, MirrorError>`: the spans between the tier's durable watermark and now that no in-memory row covers. Empty when what is missing is no more than the tier's ordinary lag (6 minutes), and for a tier with no rows at all.
+- `Mirror::unsynced(tier, now_ms) -> Result<Vec<(i64, i64)>, MirrorError>`: the spans between the tier's durable watermark and now that no in-memory row a read of that tier merges covers. Empty when what is missing is no more than the tier's ordinary lag (6 minutes), and for a tier with no rows at all.
 - `HistoryPage.unsynced: Vec<UnsyncedSpan { from_ms, to_ms }>`, clipped to the request, for the tier the page answered from. Empty for this Mac and always on the phone, which reads the host's own history (D-154). It never enters `gaps`, the store or sync.
 - `RemoteConnection.sync_percent: Option<u8>` from `ConnectionStatus`.
 - `gapBands(..., { unsynced, agent })` in `history-state.ts`: the span becomes a band "Not synced yet"; a stored gap that overlaps it wins. `gapLabel` words: `stalled` "Sampling stalled · host out of memory or CPU"; `app_not_running` "StatGlass wasn’t running", or "Agent wasn’t running" on a Linux host (`agent: true`).
@@ -308,6 +308,7 @@ The desktop's first screens are sent to the user as one sample when lane a lands
 - 2026-12-23: lane 2/c merged. Accepted: CSV export ignores `memory_from`; M1 counts as present once it has rows.
 - 2026-12-23: lane 2/b merged after its review (opus, two blocks and two follow-ups, all held). Mixed failures keep the re-pair and update advice on the phone; the session-end line no longer blames the app when the network path went away; a route that needs attention is logged when another one connects.
 - 2026-12-23: lane 2/a merged. `source/sync/replies.rs` joined its files so `sync.rs` stays readable. A session ended by sleep now publishes a disconnected status. Accepted: the percentage estimates where M1 and M15 begin until their first page; the newest hour is asked for once per session.
+- 2026-12-23: phase 2 review (opus): one block and three follow-ups, all held and fixed. 10 s rows held in memory no longer count as cover for a minute or 15-minute read; a session replaced mid-sync drops its percentage; the CLI query reports the same unsynced stretches as the app; round steps and progress moved out of `policy.rs` into `source/sync/`.
 
 ## Follow-ups
 

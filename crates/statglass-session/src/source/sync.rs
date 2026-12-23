@@ -5,17 +5,19 @@
 //! rows go in between two pages. Replies carry no request id, so one request is
 //! outstanding at a time.
 use super::page_size::PageSize;
-use super::policy::SyncProgress;
 use super::quiesce::MirrorWork;
 use super::{Instant, Session};
 use crate::{MirrorError, MirrorSink, Result};
+use progress::SyncProgress;
 use statglass_proto::{Message, SyncRequest};
 use statglass_schema::{Cursor, SyncKinds, Tier};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+mod progress;
 mod replies;
+mod steps;
 
 /// The span asked for ahead of the rest of history, and how far behind the 10 s tier has
 /// to be before that is worth doing.
