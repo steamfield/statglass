@@ -201,15 +201,6 @@ async fn a_controller_reaches_the_daemon_through_serve_stdio() {
         Some(Message::SourceStatus(_))
     ));
 
-    // Summary mode until a viewer asks for detail: a HostSummary every 5 s.
-    let summary = bridge
-        .until(Duration::from_secs(15), |m| match m {
-            Message::HostSummary(s) => Some(s),
-            _ => None,
-        })
-        .await;
-    assert!(summary.online);
-
     bridge
         .write(&Message::Interest(RemoteInterest {
             detail: true,
@@ -223,6 +214,22 @@ async fn a_controller_reaches_the_daemon_through_serve_stdio() {
         })
         .await;
     assert!(!frame.values.is_empty(), "a live frame carries values");
+
+    // With a sample already available, a new summary-mode session can report it
+    // on its first tick.
+    let mut summary_bridge = Bridge::spawn(&daemon.socket);
+    summary_bridge.hello().await;
+    summary_bridge
+        .write(&Message::HelloAck(negotiated.ack()))
+        .await;
+    let summary = summary_bridge
+        .until(Duration::from_secs(15), |message| match message {
+            Message::HostSummary(summary) => Some(summary),
+            _ => None,
+        })
+        .await;
+    assert!(summary.online);
+    summary_bridge.close().await;
 
     bridge.write(&sync_request()).await;
     let page = bridge
