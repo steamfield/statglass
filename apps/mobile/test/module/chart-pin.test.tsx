@@ -46,7 +46,9 @@ async function openCpuChart() {
   await layoutChart("history-chart-plot");
   await waitFor(() => expect(history.replies.length).toBeGreaterThanOrEqual(1));
   await waitFor(() =>
-    expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen()
+    expect(
+      screen.getByRole("adjustable", { name: "CPU history" })
+    ).not.toBeBusy()
   );
   return { ...history, transport };
 }
@@ -129,7 +131,9 @@ test("changing the range while pinned clears the pin and draws the new range", a
     expect(screen.queryByRole("button", CLEAR_PIN)).not.toBeOnTheScreen()
   );
   await waitFor(() =>
-    expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen()
+    expect(
+      screen.getByRole("adjustable", { name: "CPU history" })
+    ).not.toBeBusy()
   );
   await layoutChart("history-chart-plot");
   expect(screen.getByText("14:58:00")).toBeOnTheScreen();
@@ -170,7 +174,9 @@ test("a long press on a chart whose history failed to load does not pin", async 
   await layoutChart("history-chart-plot");
   await act(() => jest.advanceTimersByTimeAsync(1100));
   await waitFor(() =>
-    expect(screen.queryByText("Loading history…")).not.toBeOnTheScreen()
+    expect(
+      screen.getByRole("adjustable", { name: "CPU history" })
+    ).not.toBeBusy()
   );
 
   await pinAt(0);

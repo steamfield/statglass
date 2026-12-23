@@ -5,6 +5,7 @@ import {
   HEAT_MATRIX_FIXTURE,
   RING_GAUGE_FIXTURES,
 } from "@core/widget-models/fixtures/heat-ring";
+import { gapBandsModel } from "@core/widget-models/gap-band";
 import { heatMatrixModel } from "@core/widget-models/heat-matrix";
 import {
   RING_GAUGE_DIMENSIONS,
@@ -50,6 +51,32 @@ test("paints missing buckets with hatching and a measured zero with the accent",
   );
 });
 
+test("a pending heat bucket stays plain next to a hatched gap", async () => {
+  const model = heatMatrixModel({
+    ...CORE_LOAD_FIXTURE,
+    timeline: { bucketMs: 1000, windowMs: 3000 },
+    rows: [{ key: "p0", label: "P0", current: 42, values: [null, null, 42] }],
+  });
+  const gapBands = gapBandsModel(
+    [
+      { fromMs: 0, toMs: 1000, label: "Asleep" },
+      { fromMs: 1000, toMs: 2000, label: "Loading history", pending: true },
+    ],
+    0,
+    3000
+  );
+  await renderWithProviders(
+    <HeatMatrix model={model} gapBands={gapBands} height={80} />
+  );
+  await fireEvent(screen.getByTestId("heat-gap-plot"), "layout", {
+    nativeEvent: { layout: { width: 240, height: 40 } },
+  });
+  expect(screen.getByRole("image", { name: model.spoken })).toBeBusy();
+  expect(screen.getByTestId("heat-gap")).toBeOnTheScreen();
+  expect(screen.getByTestId("heat-cell")).toBeOnTheScreen();
+  expect(screen.getByRole("note")).toHaveAccessibleName("Asleep");
+});
+
 test("hatches a pause over a bucket that still has a measured average", async () => {
   const model = heatMatrixModel({
     ...HEAT_MATRIX_FIXTURE,
@@ -66,6 +93,7 @@ test("hatches a pause over a bucket that still has a measured average", async ()
           widthFrac: 0.5,
           label: "Paused",
           paused: true,
+          pending: false,
           fromMs: 0,
           toMs: 1,
           showCaption: false,
@@ -98,17 +126,28 @@ test("keeps cells 10 pt tall as rectangular slots when history returns fewer col
 
 test("announces a loading matrix without drawing missing buckets", async () => {
   const model = heatMatrixModel({ ...HEAT_MATRIX_FIXTURE, loading: true });
-  await renderWithProviders(<HeatMatrix model={model} height={80} />);
+  const { rerender } = await renderWithProviders(
+    <HeatMatrix model={model} height={80} />
+  );
 
   expect(
     screen.getByRole("image", { name: model.spoken, busy: true })
   ).toBeOnTheScreen();
-  expect(screen.getByText("Loading history…")).toBeOnTheScreen();
-  expect(screen.getAllByTestId("heat-loading")).toHaveLength(
-    model.cells.length
-  );
+  expect(screen.queryByText("Loading history…")).toBeNull();
+  expect(
+    screen.getAllByTestId("heat-loading", { includeHiddenElements: true })
+  ).toHaveLength(model.rows.length);
   expect(screen.queryAllByTestId("heat-gap")).toHaveLength(0);
   expect(screen.queryAllByTestId("heat-cell")).toHaveLength(0);
+  const loaded = heatMatrixModel(HEAT_MATRIX_FIXTURE);
+  await rerender(<HeatMatrix model={loaded} height={80} />);
+  expect(screen.getByRole("image", { name: loaded.spoken })).not.toBeBusy();
+  expect(
+    screen.queryByTestId("heat-loading", { includeHiddenElements: true })
+  ).toBeNull();
+  expect(screen.getAllByTestId("heat-cell")).toHaveLength(
+    loaded.cells.filter((cell) => cell.alpha !== null).length
+  );
 });
 
 test("shows a visible empty state when the matrix has no rows", async () => {

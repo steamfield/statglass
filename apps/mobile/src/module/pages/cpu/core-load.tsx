@@ -171,6 +171,7 @@ export function CoreLoad({
       {(history.isPending || grid) && (
         <>
           <HeatMatrix
+            preview={preview !== null}
             model={model}
             height={0}
             gapBands={bands}

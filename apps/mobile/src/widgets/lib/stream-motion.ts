@@ -12,7 +12,7 @@ const TICK_EASING = Easing.bezier(...motionEasings.easeTick);
 
 /** Slides a consecutive live tick by one slot, resetting across jumps and resizes. */
 export function useTickScroll(
-  tEndMs: number,
+  tEndMs: number | undefined,
   intervalMs: number,
   slotWidth: number,
   loading: boolean,
@@ -20,7 +20,7 @@ export function useTickScroll(
 ) {
   const translateX = useSharedValue(0);
   const previous = useRef<{
-    tEndMs: number;
+    tEndMs: number | undefined;
     intervalMs: number;
     slotWidth: number;
     loading: boolean;
@@ -33,6 +33,8 @@ export function useTickScroll(
       !prev ||
       loading ||
       prev.loading ||
+      tEndMs === undefined ||
+      prev.tEndMs === undefined ||
       intervalMs <= 0 ||
       prev.intervalMs !== intervalMs ||
       slotWidth <= 0 ||

@@ -199,7 +199,13 @@ export const ThermalHistory = memo(function ThermalHistory({
       <Text variant="cardTitle" accessibilityRole="header">
         {title}
       </Text>
-      <HeatMatrix model={display} height={0} gapBands={gaps} sides={sides} />
+      <HeatMatrix
+        preview={preview !== null}
+        model={display}
+        height={0}
+        gapBands={gaps}
+        sides={sides}
+      />
       {width > 0 && (
         <ThermalTimeAxis
           fromMs={displayedRange.fromMs}

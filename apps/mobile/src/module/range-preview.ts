@@ -7,12 +7,18 @@ import { useWindowDimensions } from "react-native";
 import type { HistoryRange, ModuleRead, useHostHistory } from "@/data/history";
 import { useHostLive } from "@/data/live";
 import { usePhoneTransport } from "@/data/transport-context";
+import { useWipe } from "@/widgets/lib/wipe";
 
 /** Retained plot metadata. The requested range still owns events and statistics. */
 export const PreviewPlot = createContext<{
   gaps: readonly Gap[];
   nowMs: number;
 } | null>(null);
+
+/** Keep the old plot readable until the requested window arrives. */
+export function useRangeWipe(loading: boolean, preview: boolean) {
+  return useWipe(loading || preview ? 1 : 0, preview);
+}
 
 /** Only a committed, drawable range in the same visible session may stand in for a pending one. */
 export function useRangePreview<T>({

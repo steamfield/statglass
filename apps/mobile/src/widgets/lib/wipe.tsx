@@ -1,0 +1,118 @@
+import {
+  type ReactNode,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import Animated, {
+  Easing,
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withTiming,
+} from "react-native-reanimated";
+import { useMotion } from "@/ui/motion";
+
+/** A retained range stays visible while the requested range loads. */
+export function useWipe(pending: number, preview = false) {
+  const { wipe, fast, enter, easeTick } = useMotion();
+  const last = useRef<{ pending: number; since: number } | null>(null);
+  const position = useSharedValue(preview ? 0 : pending);
+  const opacity = useSharedValue(1);
+  const marks = useSharedValue(1);
+  const light = useSharedValue(0);
+  const [wiping, setWiping] = useState(false);
+
+  useLayoutEffect(() => {
+    const previous = last.current;
+    const now = performance.now();
+    const since = previous?.pending ? previous.since : now;
+    last.current = { pending, since };
+    const from = previous?.pending ?? pending;
+    const reduceMotion = ReduceMotion.Never;
+    position.set(preview ? 0 : pending);
+    opacity.set(1);
+    marks.set(1);
+    light.set(0);
+    if (!wipe || from <= pending) {
+      setWiping(false);
+      return;
+    }
+
+    const fade = { duration: enter, easing: Easing.linear, reduceMotion };
+    if (from === 1 && now - since < fast) {
+      setWiping(false);
+      opacity.set(0);
+      opacity.set(withTiming(1, fade));
+      return;
+    }
+    const timing = {
+      duration: wipe,
+      easing: Easing.bezier(...easeTick),
+      reduceMotion,
+    };
+    setWiping(true);
+    position.set(from);
+    position.set(withTiming(pending, timing));
+    light.set(1);
+    light.set(withTiming(0, timing));
+    if (from === 1) {
+      marks.set(0);
+      marks.set(withDelay(wipe / 2, withTiming(1, fade), reduceMotion));
+    }
+    // Release the gradient once the UI thread has faded it out.
+    const timer = setTimeout(() => setWiping(false), wipe);
+    return () => clearTimeout(timer);
+  }, [
+    pending,
+    preview,
+    wipe,
+    fast,
+    enter,
+    easeTick,
+    position,
+    opacity,
+    marks,
+    light,
+  ]);
+
+  const clip = useAnimatedStyle(() => ({
+    opacity: opacity.get(),
+    transform: [{ translateX: `${position.get() * 100}%` as const }],
+  }));
+  const counter = useAnimatedStyle(() => ({
+    transform: [{ translateX: `${-position.get() * 100}%` as const }],
+  }));
+  const cover = useAnimatedStyle(() => ({
+    transform: [{ translateX: `${(position.get() - 1) * 100}%` as const }],
+  }));
+  const edge = useAnimatedStyle(() => ({
+    opacity: light.get(),
+    transform: [{ translateX: `${position.get() * 100}%` as const }],
+  }));
+  const late = useAnimatedStyle(() => ({ opacity: marks.get() }));
+  // One object while nothing changes, so a memoized plot skips its parent's renders.
+  return useMemo(
+    () => ({ clip, counter, cover, edge, late, wiping, pending }),
+    [clip, counter, cover, edge, late, wiping, pending]
+  );
+}
+
+export type Wipe = ReturnType<typeof useWipe>;
+
+/** Move the clip and its contents in opposite directions so the samples stay put. */
+export function WipeData({
+  wipe,
+  children,
+}: {
+  wipe: Wipe;
+  children: ReactNode;
+}) {
+  return (
+    <Animated.View style={[{ overflow: "hidden" }, wipe.clip]}>
+      <Animated.View style={wipe.counter}>{children}</Animated.View>
+    </Animated.View>
+  );
+}
