@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { chartsReady } from "./helpers/charts-ready";
 
 for (const theme of ["dark", "light"] as const) {
   for (const width of [360, 1280]) {
@@ -220,9 +221,7 @@ test("a process checkbox at the viewport edge stays under the pointer during foc
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.clock.setFixedTime(new Date("2026-10-13T17:30:05Z"));
   await page.goto("/?window=dashboard&route=/dashboard/disk&ticks=0");
-  await expect(
-    page.getByRole("img", { name: /^Average request time:/ })
-  ).toBeVisible();
+  await chartsReady(page);
   const checkbox = page.getByRole("checkbox", {
     name: "Select Xcode",
     exact: true,

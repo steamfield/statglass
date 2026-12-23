@@ -473,8 +473,30 @@ describe("history still being copied", () => {
     expect(pendingToFirstRow(bands, firstMs).map((b) => b.toMs)).toEqual(ends);
   });
 
-  it("leaves real gaps alone", () => {
-    const bands = gapBands([], from, to, { unsynced });
-    expect(pendingToFirstRow(bands, at(12, 30))).toEqual(bands);
+  it("keeps a recorded gap's own band inside the loading part", () => {
+    const sleep = {
+      start_ms: at(10, 0),
+      end_ms: at(10, 30),
+      module: null,
+      reason: "sleep" as const,
+    };
+    const bands = gapBands([sleep], from, to, { unsynced, copying: true });
+    expect(
+      pendingToFirstRow(bands, at(12, 30)).map((b) => [
+        b.pending === true,
+        b.fromMs,
+        b.toMs,
+      ])
+    ).toEqual([
+      [true, at(9, 0), at(10, 0)],
+      [false, at(10, 0), at(10, 30)],
+      [true, at(10, 30), at(12, 30)],
+    ]);
+  });
+
+  it("leaves a hole after older data where it is", () => {
+    const hole = [{ from_ms: at(11, 0), to_ms: at(12, 0) }];
+    const bands = gapBands([], from, to, { unsynced: hole, copying: true });
+    expect(pendingToFirstRow(bands, at(9, 0))).toEqual(bands);
   });
 });

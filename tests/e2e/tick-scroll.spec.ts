@@ -164,7 +164,7 @@ for (const mode of ["chart", "bars"]) {
         const chart = document.querySelector('[role="img"]');
         const layers =
           chart instanceof SVGElement
-            ? [chart.parentElement]
+            ? [chart.closest("[class*='_layer_']")]
             : Array.from(chart?.querySelectorAll("[data-bars] > div") ?? []);
         if (layers.length === 0) throw new Error("Missing scroll layers");
         return layers.map((layer) =>

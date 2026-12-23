@@ -16,6 +16,7 @@ import type {
 } from "@core/generated/types";
 import { sizeLimitLabel } from "@core/history-projection";
 import { commandError } from "./command-error";
+import { MINUTE_MS } from "./time-grid";
 
 /**
  * How often the store's writer commits (`statglass_store::DEFAULT_COMMIT_INTERVAL`,
@@ -226,9 +227,13 @@ export function gapBands(
   return [...out, ...missing].sort((a, b) => a.fromMs - b.fromMs);
 }
 
+/** A drawn value this close before a pending band counts as its edge, not as older data. */
+const EDGE_SLACK_MS = MINUTE_MS;
+
 /**
  * Pending bands for a chart drawn from the live ring: the ring takes the copied hour in
- * one go, so loading runs to its first row, wherever the copy has got to.
+ * one go, so loading runs to its first row, wherever the copy has got to. Recorded gaps
+ * before that row keep their own bands.
  *
  * @param firstMs - The chart's first drawn value, or null when it draws none.
  */
@@ -238,10 +243,14 @@ export function pendingToFirstRow(
 ): GapBandSpec[] {
   const lead = bands.find((band) => band.pending);
   if (!lead || firstMs === null || lead.toMs === firstMs) return bands;
-  return bands.flatMap((band) => {
-    if (band !== lead) return [band];
-    return firstMs > lead.fromMs ? [{ ...lead, toMs: firstMs }] : [];
-  });
+  // Older data comes before the hole: it is not the chart's lead.
+  if (firstMs < lead.fromMs - EDGE_SLACK_MS) return bands;
+  const gaps = bands.filter((band) => !band.pending);
+  const span = { from_ms: lead.fromMs, to_ms: firstMs };
+  return [
+    ...gaps,
+    ...unsyncedBands(span, gaps, lead.fromMs, firstMs, true),
+  ].sort((a, b) => a.fromMs - b.fromMs);
 }
 
 /**
