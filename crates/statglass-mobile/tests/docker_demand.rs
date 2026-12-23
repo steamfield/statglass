@@ -398,7 +398,7 @@ async fn park_round_trip(core: &MobileCore, fixture: &mut DockerFixture, host: H
 }
 
 #[test]
-#[ignore = "runs 60-second samples against the seeded Docker fixture"]
+#[ignore = "runs 60-second samples against the seeded Docker fixture; run by hand with --ignored --nocapture"]
 fn docker_demand_records_live_rates_and_bounded_history_cost() {
     let runtime = Runtime::new().expect("create the Docker test runtime");
     runtime.block_on(measure_rates_and_history());

@@ -899,7 +899,7 @@ mod transport_tests {
         task.abort();
     }
     #[tokio::test]
-    #[ignore = "Read-only check against an explicitly installed local Docker engine"]
+    #[ignore = "reads the local Docker engine; run by hand with --ignored --nocapture"]
     async fn installed_engine_read_only_monitoring() {
         let home = std::env::var_os("HOME").unwrap();
         let engines = candidates(Path::new(&home));

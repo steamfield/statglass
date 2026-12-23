@@ -81,7 +81,7 @@ Rules in `.claude/rules/` attach automatically by path. Read one directly when y
 | `rules/frontend/styling.md` | Tailwind v4 ladder, tokens, module accents, 1 Hz rendering stability |
 | `rules/frontend/motion.md` | Motion tokens, streaming-chart motion, reduced motion, idle-CPU cost |
 | `rules/frontend/error-handling.md` | Typed command results, gaps vs errors, channel failures |
-| `rules/frontend/testing.md` | Mock transport, Playwright against the dev server, render-count tests |
+| `rules/frontend/testing.md` | Mock transport, Playwright against a production build, render-count tests |
 | `rules/shared-packages.md` | What both apps share, the seven guards (pull never push, fork not flag), pure widget models |
 | `rules/mobile/expo.md` | Expo app structure, thin routes over core hooks, one QueryClient, NativeWind tokens, safe areas, 44 pt, Dynamic Type, VoiceOver |
 | `rules/mobile/native-module.md` | Swift module is a pipe, non-blocking lifecycle, Secure Enclave and simulator signers, generated UniFFI code |
@@ -188,7 +188,7 @@ bun run typecheck          # Browser, test and Node tooling TypeScript projects
 bun run lint               # Biome lint (includes boundary rules)
 bun run format             # Biome format + import/class sorting + safe fixes
 bun run test               # Vitest (scope with: bun run test -- <path>)
-bun run test:e2e           # Playwright against the dev server + mock transport
+bun run test:e2e           # Playwright against a production build + mock transport
 bun run check              # biome check + typecheck + test
 bun run --cwd apps/mobile dev    # iPhone app: Metro for the simulator build (first build: ios-simulator skill)
 bun run --cwd apps/mobile test   # jest-expo (never bun test)
@@ -197,6 +197,7 @@ make mobile-rust-check     # statglass-mobile, -session, -ipc, -ssh cargo check 
 make check                 # Frontend + Rust: what the pre-push hook runs, with bindings-check and the path-gated perf stages
 make architecture-check    # Cargo dependency graph + Rust production file ceilings
 make architecture-test     # Positive/negative architecture-rule fixtures
+make test-layout           # Every test file has one runner (map: tests/README.md)
 make agent-hooks-test      # Approval, formatting and task-owned cleanup fixtures
 make rust-check            # cargo fmt --check + clippy -D warnings
 make bindings              # Regenerate packages/core/src/generated/types.ts and src/desktop-transport/commands.ts from Rust
@@ -234,7 +235,7 @@ Codex auto-loading mechanism.
 | `packages/core/src/generated/**`, `src/desktop-transport/commands.ts`, `crates/statglass-schema/**`, `src-tauri/src/**/*.rs` | [generated-bindings.md](.claude/rules/generated-bindings.md) |
 | `apps/mobile/src/**/*.ts`, `apps/mobile/src/**/*.tsx`, `apps/mobile/src/**/*.css`, `apps/mobile/app.config.ts`, `apps/mobile/metro.config.cjs` | [mobile/expo.md](.claude/rules/mobile/expo.md) |
 | `apps/mobile/modules/**`, `apps/mobile/src/transport/**`, `crates/statglass-mobile/**`, `scripts/mobile/build-rust-ios.sh` | [mobile/native-module.md](.claude/rules/mobile/native-module.md) |
-| `apps/mobile/test/**`, `apps/mobile/src/**/*.test.ts`, `apps/mobile/src/**/*.test.tsx`, `apps/mobile/jest.config.cjs` | [mobile/testing.md](.claude/rules/mobile/testing.md) |
+| `apps/mobile/test/**`, `apps/mobile/jest.config.cjs` | [mobile/testing.md](.claude/rules/mobile/testing.md) |
 | `crates/**/*.rs`, `crates/**/Cargo.toml`, `src-tauri/**/*.rs`, `src-tauri/Cargo.toml`, `Cargo.toml` | [rust/crates.md](.claude/rules/rust/crates.md) |
 | `crates/**/*.rs`, `src-tauri/**/*.rs` | [rust/error-handling.md](.claude/rules/rust/error-handling.md) |
 | `crates/**/*.rs`, `src-tauri/**/*.rs` | [rust/lints.md](.claude/rules/rust/lints.md) |

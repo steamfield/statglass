@@ -12,7 +12,8 @@ paths:
 
 Cross-cutting testing doctrine. Stack-specific patterns live in the area rules below.
 
-Load the `ce:writing-tests` skill before writing or reviewing tests.
+Load the `ce:writing-tests` skill before writing or reviewing tests. `tests/README.md` maps every
+suite: where its files go, what runs them, the shared helpers. `make test-layout` checks that map.
 
 ## Area-Specific Rules
 
@@ -28,9 +29,10 @@ Load the `ce:writing-tests` skill before writing or reviewing tests.
 bun run test           # Vitest
 bun run test:e2e       # Playwright (browser + mock transport)
 bun run --cwd apps/mobile test # jest-expo (mobile, never `bun test`)
-cargo test --workspace # Rust
+make rust-test         # Rust, with cargo-nextest if installed (brew install cargo-nextest), else cargo test
 make test              # Both
 make check             # Format, lint, typecheck, tests and repository-policy fixtures
+make test-layout       # Every test file has one runner and a name for what it covers; every #[ignore] says how it runs
 make architecture-check # Cargo edge policy and Rust file ceilings
 make architecture-test  # Biome import/size, Cargo edge and Rust-size positive/negative fixtures
 make agent-hooks-test   # Non-destructive hook classifier/ownership/formatting fixtures
@@ -76,12 +78,16 @@ bugs.
 
 Verify any timing regression test by reverting the fix and confirming it goes red.
 
+Never add a retry, a sleep or a longer timeout to get a test past a slow host. Playwright and nextest
+run with no retries, so a test that fails once has a cause to find.
+
 ## Flaky Test Debugging
 
 | Symptom | Likely Cause | Fix |
 |---------|--------------|-----|
 | Passes alone, fails in suite | Shared state/singletons (a module-level zustand store) | Scoped stores per test via `renderWithProviders` |
 | Random timing failures | Real timers racing the tick | Fake timers, explicit frame pushes |
+| Mock state jumps back or expires | The test left fake timers halfway; the mock reads `Date.now()` | One clock for the whole test |
 | Rust test flakes on CI only | Wall clock or real IOKit read | Fake `Ticker`/collector; gate hardware reads behind `#[ignore]` |
 
 ## Validation Layers: Prove the Checks Bite

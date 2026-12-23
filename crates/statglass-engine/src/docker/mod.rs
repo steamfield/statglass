@@ -662,7 +662,7 @@ mod tests {
         assert_eq!(total.working_set_bytes, None);
     }
     #[tokio::test]
-    #[ignore = "Read-only live worker verification against the installed local engine"]
+    #[ignore = "reads the local Docker engine; run by hand with --ignored --nocapture"]
     async fn installed_worker_normalizes_and_cancels() {
         let home = PathBuf::from(std::env::var_os("HOME").unwrap());
         let handle = DockerHandle::new(

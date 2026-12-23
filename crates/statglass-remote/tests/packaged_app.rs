@@ -66,7 +66,7 @@ impl Drop for Restore {
 }
 
 #[tokio::test]
-#[ignore = "requires isolated packaged QA app; set STATGLASS_QA_DATA_DIR and run explicitly"]
+#[ignore = "needs the packaged QA app and STATGLASS_QA_DATA_DIR; run by hand with --ignored --nocapture"]
 async fn packaged_app_streams_real_metrics_and_revokes_access_when_disabled() {
     let dir =
         PathBuf::from(std::env::var_os("STATGLASS_QA_DATA_DIR").expect("STATGLASS_QA_DATA_DIR"));

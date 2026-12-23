@@ -122,7 +122,7 @@ fn wire_len(answer: &HistoryAnswer) -> usize {
 
 // Run the seeding process separately so its allocation peak is absent from query RSS.
 #[test]
-#[ignore = "release measurement against a separately seeded database"]
+#[ignore = "release measurement against a separately seeded database; run by hand with --ignored --nocapture"]
 fn history_release_profile() {
     use std::path::PathBuf;
 

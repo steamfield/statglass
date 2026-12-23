@@ -500,7 +500,7 @@ mod tests {
     /// Hand check against `du`: `STATGLASS_SPACE_ROOT=~/Projects cargo test -p statglass-collect
     /// --release real_tree -- --ignored --nocapture`.
     #[test]
-    #[ignore = "walks a real folder named by STATGLASS_SPACE_ROOT"]
+    #[ignore = "walks a real folder named by STATGLASS_SPACE_ROOT; run by hand with --ignored --nocapture"]
     fn real_tree_matches_du() {
         use crate::disk_space::Scan;
         let root =

@@ -42,6 +42,7 @@ help:
 	@echo "  make fix           Auto-fix formatting and lint issues"
 	@echo "  make typecheck     tsc + cargo check"
 	@echo "  make check         Format check, lint, typecheck, tests, frontend + Rust (the pre-push hook runs this)"
+	@echo "  make test-layout   Every test file has one runner; every ignored Rust test says how it runs"
 	@echo "  make bindings-check  Regenerate the bindings and fail if they differ from the commit"
 	@echo "  make rust-perf     Engine allocation and call budgets (perf-budget.json engine; real macOS collectors)"
 	@echo "  make e2e-perf      Playwright frontend perf gates (perf-budget.json frontend; macOS budgets)"
@@ -131,7 +132,7 @@ typecheck: stub-dist
 	bun run typecheck
 	cargo check --workspace --all-targets
 
-check: agent-config-check agent-config-test agent-hooks-test verification-test architecture-check architecture-test rust-check appstore-check rust-test updater-patch-test
+check: agent-config-check agent-config-test agent-hooks-test verification-test architecture-check architecture-test test-layout rust-check appstore-check rust-test updater-patch-test
 	bun run check
 
 # iPhone app checks that need no Xcode (lint, typecheck, jest, JS export,

@@ -1,8 +1,6 @@
 ---
 paths:
   - "apps/mobile/test/**"
-  - "apps/mobile/src/**/*.test.ts"
-  - "apps/mobile/src/**/*.test.tsx"
   - "apps/mobile/jest.config.cjs"
 ---
 
@@ -22,6 +20,8 @@ make mobile-rust-check                         # statglass-mobile for aarch64-ap
 
 ## Rules
 
+- Every test file lives under `apps/mobile/test/<feature>/` with a name no other phone test uses; nothing under `src/` is collected.
+- Use `installTestClock` from `test/helpers/test-clock.ts` for fake timers. It disposes the transports a test tracks, so no timer outlives it.
 - Run mobile tests with jest-expo on Node, never `bun test`; Bun's runner does not load the React Native preset or Expo's module mocks.
 - Render with the real providers (the app's `QueryClient` factory, safe-area provider, router where needed) through the shared test helper, so a test exercises the same policy the app runs.
 - Feed data through the mock transport from `@core/mock-transport` and its scenarios and fixtures, the same ones the desktop suite uses; never `jest.mock` a hook, a core module or `statglass-native` in a single test.
