@@ -166,6 +166,8 @@ test("recovery inside grace holds the plot and grid through both new reads", asy
   transport.failNext("hostVitals", phoneCommandFailures.retryNetwork);
   transport.failNext("hostHistory", phoneCommandFailures.retryNetwork);
   await reconnect(transport);
+  // Held readings aren't live until the new connection delivers one.
+  expect(row()).toHaveAccessibleName(/^build, Linux, Reconnecting, CPU 18%/);
   fullReadings();
   await advance(1100);
   expect(row()).toHaveAccessibleName(live);

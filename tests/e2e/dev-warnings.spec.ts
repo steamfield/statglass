@@ -59,9 +59,18 @@ test("a process page prints no error", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test("neither onboarding step prints an error", async ({ page }) => {
+  const errors = consoleErrors(page);
+  await page.goto("/?window=onboarding&ticks=0");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Updates and privacy" })
+  ).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 for (const [name, url] of [
   ["popover", "/?window=popover&ticks=0"],
-  ["onboarding", "/?window=onboarding&ticks=0"],
   [
     "container page",
     "/?route=/dashboard/containers/mock-orbstack/container-0&scenario=docker-32&ticks=0",

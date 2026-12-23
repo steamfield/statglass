@@ -108,6 +108,7 @@ class SuiteLayoutTests(unittest.TestCase):
             ("#[ignore]", unclear),
             ('#[ignore = "requires lane c\'s codec"]', unclear),
             ('#[cfg_attr(target_os = "linux", ignore = "flaky")]', unclear),
+            ('#[cfg_attr(\n    target_os = "linux",\n    ignore = "flaky"\n)]', unclear),
             ('#[ignore = "run with `make gone`"]', "#[ignore] names make gone, which the Makefile does not have"),
             ('#[ignore = "writes 1 GB; run with `make test-fill`"]', None),
             ('#[ignore = "reads \\"live\\" counters; run by hand"]', None),

@@ -203,6 +203,7 @@ Depends on: phase 1
 ### Phase 3: speed, duplicates and layout
 
 Scaffold: a8521a3d
+Tag: deliver-test-quality-phase-3
 
 Demo: Vitest under 45 s, `make rust-test` test time under 20 s with nextest, no sidecar files.
 Depends on: phase 2
@@ -279,7 +280,7 @@ Depends on: phase 3
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | scripts/architecture/, tests/README.md, .claude/rules/, .agents/, CLAUDE.md, AGENTS.md, Makefile, plan/PROGRESS.md, plan/decisions.md, plans/README.md | | | opus | pending | | make check passes |
+| a | M | scripts/architecture/, tests/README.md, .claude/rules/, .agents/, CLAUDE.md, AGENTS.md, Makefile, plan/PROGRESS.md, plan/decisions.md, plans/README.md | | | opus | merged | | make check passes |
 
 (Inline. `scripts/architecture/suite_layout.py`, written during phase 2, checks that every test file is collected by exactly one runner, that no
 file is named for history (`-regressions`, `-edges`), that phone test basenames are unique, and that every `#[ignore]` reason
@@ -306,6 +307,8 @@ names a make target or says it is run by hand. `tests/README.md` is the map. Fix
 - Lane 3/d landed: the engine, store, remote and collect suites went from 31.3 s to 13.8 s on prod with the same 1,037 passes, and `tests/engine.rs` is five files with its 67 tests unchanged. Accepted: history seeds take a span and a tier list, old minutes are seeded already rolled down where pruning is not under test, `ssh_config::resolve` takes a deadline from its test only. Its "slowest under 3 s" target is not met: on the Mac the store growth, disk limit and history query tests take 3.5 to 4.0 s.
 - Lane 3/e landed: pairing takes its receipt grace as an argument, so the signal test takes 3 s instead of 11 s and the pipe test 1 s instead of 6 s. Paused-clock tests now pin the 11 s grace and the 5 s host summary cadence. Its review (Codex) had four findings. Two fixed: the summary reads have a deadline and compare exact durations, and the signal fixture serves as long as its parent waits. Two rejected: the production call passes the named constant whose value the paused test pins, and an exact 11 s shutdown already decides whether a poll just inside or just past it is answered.
 - Phase 3 review (Codex): six findings, all fixed. A disposed mock ends subscriptions still waiting out their latency and stops the backoff schedule; the layout check reads file names only from where a runner prints them, not from test titles; the Hosts range control checks the drawn ticks again; the quiet Docker event stream waits past the request deadline before its first event too; each app with measured buckets must have an average.
+- Phase 3 gate: `make check` on the Mac (2,365 Rust tests in 15.9 s, 3,259 Vitest); on prod 582 browser tests with no retries, `bun run check`, 945 phone tests and 1,916 portable Rust tests in 14.9 s, all passing.
+- Final review (Codex, three reviewers): twenty findings. Seventeen fixed: the bundled agent table is compared with the files on disk; the Docker fairness test counts containers that got a reply; an expired snapshot must visit no row; the history load test drops a second run that could not fail; the Expo input lists are compared both ways; the ignore check reads a `cfg_attr` broken over lines; both runner choices in the Makefile are tested; Playwright collects every functional spec in each engine and the CI command is matched whole; the dev-server check walks both onboarding steps; the perf gate asserts motion is on; disposal is checked for timers at once; the phone checks the 7-day chart, the held row status and the 50% line again; the browser checks the sticky header and gap row, and the used / limit slot. Three rejected: the client write deadline (its test hangs without the deadline on macOS, where `make check` runs), listing the docs site's tests (it is its own Bun project, not installed here or in CI), and a backoff listener that disposes the transport while being called (nothing does).
 
 ## Follow-ups
 

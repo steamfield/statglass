@@ -22,7 +22,9 @@ TEST_FILE = re.compile(
 )
 HISTORY_NAME = re.compile(r"^(?:(?P<subject>.+)_)?(?:regressions?|edges?)$")
 IGNORE = re.compile(
-    r'^[ \t]*#\[(?:cfg_attr\(.*,\s*)?ignore(?:\s*=\s*"(?P<reason>(?:[^"\\]|\\.)*)")?\s*\)?\]', re.MULTILINE
+    r"""^[ \t]*\#\[\s*(?:cfg_attr\((?:"[^"]*"|[^"\]])*?,\s*)?   # rustfmt may break a cfg_attr over lines
+    ignore(?:\s*=\s*"(?P<reason>(?:[^"\\]|\\.)*)")?\s*,?\s*\)?\s*\]""",
+    re.MULTILINE | re.VERBOSE,
 )
 MAKE_TARGET = re.compile(r"\bmake ([a-z][a-z0-9-]*)")
 # A file on its own line, or `[project] › file:line:column › title`. Never one named in a title.

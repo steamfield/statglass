@@ -24,6 +24,13 @@ def ci_inputs() -> list[str]:
     return re.findall(r"- '(.+)'", block[1])
 
 
+def script_inputs() -> list[str]:
+    """The paths the script compares with origin/main, from the repository root."""
+    block = re.search(r"^inputs=\((.+?)\)$", (ROOT / SCRIPT).read_text(), re.MULTILINE | re.DOTALL)
+    assert block, "expo-drift.sh has no inputs list"
+    return [os.path.normpath(f"apps/mobile/{path}") for path in block[1].split()]
+
+
 class ExpoDriftTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="statglass drift ")
@@ -55,6 +62,9 @@ class ExpoDriftTests(unittest.TestCase):
             ["bash", str(self.repo / SCRIPT), *args], env=self.env, check=True, stdout=subprocess.DEVNULL
         )
         return self.calls.read_text().splitlines()
+
+    def test_ci_and_the_script_watch_the_same_paths(self):
+        self.assertEqual(sorted(ci_inputs()), sorted(script_inputs()))
 
     def test_a_change_expo_does_not_read_skips_both_checks(self):
         (self.repo / "apps/mobile/src/app/index.tsx").write_text("after\n")

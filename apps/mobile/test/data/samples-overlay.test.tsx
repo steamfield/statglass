@@ -264,10 +264,14 @@ test("a 7-day CPU chart draws history and never asks for recent samples", async 
   const transport = hostWithRing();
   const asked = jest.spyOn(transport, "recentSamples");
   await openPage(transport, "cpu");
-  await selectMoreRange("Last 7 days");
   asked.mockClear();
+  await selectMoreRange("Last 7 days");
   await tick(transport);
   expect(asked).not.toHaveBeenCalled();
+  await readFromNewest("CPU history", 1);
+  expect(chart("CPU history")).toHaveAccessibilityValue({
+    text: /Total: 77%, System: 7%$/,
+  });
 });
 
 test("the Network page's mirror bars before the phone's first row average the host's samples", async () => {

@@ -395,6 +395,9 @@ mod tests {
                 "{read}: {rows:?}"
             );
         }
+        let late =
+            expired.engine_coverage(0, 900_000, |_| panic!("a row from an expired snapshot"));
+        assert!(late.is_err());
     }
 
     #[test]

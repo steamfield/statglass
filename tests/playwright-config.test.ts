@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 
 interface ListedSuite {
@@ -80,13 +80,12 @@ test(
       ...dev,
     ]);
     expect(filesOf(cases, "webkit-dev")).toEqual(dev);
-    for (const engine of ["chromium", "webkit"]) {
-      const onBuild = filesOf(cases, engine);
-      expect(onBuild).toContain("csp.spec.ts");
-      expect(onBuild).not.toContain("perf-gate.spec.ts");
-      expect(onBuild).not.toContain("dev-warnings.spec.ts");
-      expect(onBuild.filter((file) => dev.includes(file))).toEqual([]);
-    }
+    const elsewhere = ["perf-gate.spec.ts", "dev-warnings.spec.ts", ...dev];
+    const onBuild = readdirSync("tests/e2e")
+      .filter((file) => file.endsWith(".spec.ts") && !elsewhere.includes(file))
+      .sort();
+    expect(filesOf(cases, "chromium")).toEqual(onBuild);
+    expect(filesOf(cases, "webkit")).toEqual(onBuild);
     expect(config.projects.map(({ retries }) => retries)).toEqual([0, 0, 0, 0]);
   },
   CLI_TIMEOUT_MS
@@ -96,15 +95,15 @@ test(
   "the CI matrix runs every functional case",
   () => {
     const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
+    // The whole command, so an added filter can't drop cases unseen.
     const command =
-      /bun run test:e2e --project '\$\{\{ matrix\.project \}\}\*'/;
-    expect(workflow).toMatch(command);
+      /^ +run: bun run test:e2e --project '\$\{\{ matrix\.project \}\}\*' --shard \$\{\{ matrix\.shard \}\}\/(\d+)$/m;
+    const total = Number(command.exec(workflow)?.[1]);
+    expect(total).toBeGreaterThan(0);
     const inCi = list({
       projects: matrixList(workflow, "project").map((name) => `${name}*`),
     });
     expect(inCi.cases).toEqual(list().cases);
-    const shards = /--shard \$\{\{ matrix\.shard \}\}\/(\d+)$/m.exec(workflow);
-    const total = Number(shards?.[1]);
     expect(matrixList(workflow, "shard").map(Number)).toEqual(
       Array.from({ length: total }, (_, i) => i + 1)
     );

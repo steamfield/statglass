@@ -57,6 +57,7 @@ it("drops a subscription still waiting out its latency on disposal", async () =>
     const pending = t.subscribeLive(MOCK_HOST_ID, (msg) => messages.push(msg));
     await vi.advanceTimersByTimeAsync(400);
     t.dispose();
+    expect(vi.getTimerCount()).toBe(0);
     await vi.advanceTimersByTimeAsync(5000);
     await pending;
     expect(messages).toEqual([]);

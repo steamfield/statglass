@@ -58,3 +58,33 @@ test("the share meters line up down the CPU by app table", async ({ page }) => {
     tracks.map(() => ({ left: tracks[0]?.left, width: 48 }))
   );
 });
+
+test("the used / limit figures of a Linux host's containers fit their slot and line up", async ({
+  page,
+}) => {
+  await page.goto(
+    "/?window=dashboard&route=/dashboard/containers&scenario=linux-host&theme=dark&ticks=0"
+  );
+  await page.getByRole("combobox", { name: "Selected machine" }).click();
+  await page.getByRole("option", { name: "linux-tailscale" }).click();
+  const memory = page
+    .getByRole("table", { name: "Services and containers" })
+    .getByRole("cell", { name: / \/ \d/ });
+  await expect(memory.nth(1)).toBeVisible();
+  const meters = await memory.evaluateAll((cells) =>
+    cells.map((cell) => {
+      const track = cell.querySelector("[aria-hidden]");
+      const slot = track?.nextElementSibling;
+      if (!track || !slot) throw new Error("A limited cell shows a meter");
+      return {
+        left: Math.round(track.getBoundingClientRect().left),
+        overflow: slot.scrollWidth - slot.clientWidth,
+      };
+    })
+  );
+  const figures = await memory.allInnerTexts();
+  expect(new Set(figures.map((text) => text.length)).size).toBeGreaterThan(1);
+  expect(meters).toEqual(
+    meters.map(() => ({ left: meters[0]?.left, overflow: 0 }))
+  );
+});

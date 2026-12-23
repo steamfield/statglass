@@ -207,13 +207,19 @@ mod tests {
 
     #[test]
     fn compiled_table_matches_the_binaries_on_disk() {
-        if digests::AGENT_SHA256.is_empty() {
-            eprintln!("No bundled Linux agents to verify. Run `make agent-linux` to provide them.");
-            return;
-        }
         // Whatever `make agent-linux` left beside the manifest is what build.rs hashed.
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries/agent");
-        for (triple, _) in digests::AGENT_SHA256 {
+        let mut built: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|entry| {
+                let name = entry.unwrap().file_name().into_string().unwrap();
+                name.strip_prefix("statglass-agent-").map(str::to_owned)
+            })
+            .collect();
+        built.sort();
+        let compiled: Vec<_> = digests::AGENT_SHA256.iter().map(|(t, _)| *t).collect();
+        assert_eq!(compiled, built);
+        for triple in compiled {
             load(std::slice::from_ref(&dir), triple, digests::AGENT_SHA256).unwrap();
         }
     }

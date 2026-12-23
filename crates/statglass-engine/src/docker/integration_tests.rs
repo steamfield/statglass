@@ -21,6 +21,8 @@ struct FixtureState {
     active: AtomicUsize,
     maximum: AtomicUsize,
     stats: Mutex<BTreeSet<String>>,
+    /// Containers whose stats request got a reply.
+    answered: Mutex<BTreeSet<String>>,
     log_requests: AtomicUsize,
     log_follow_requests: AtomicUsize,
     event_requests: AtomicUsize,
@@ -56,6 +58,7 @@ impl Fixture {
             active: AtomicUsize::new(0),
             maximum: AtomicUsize::new(0),
             stats: Mutex::new(BTreeSet::new()),
+            answered: Mutex::new(BTreeSet::new()),
             log_requests: AtomicUsize::new(0),
             log_follow_requests: AtomicUsize::new(0),
             event_requests: AtomicUsize::new(0),
@@ -246,6 +249,7 @@ async fn serve(mut socket: UnixStream, state: Arc<FixtureState>) {
             }
         }
         let n = state.stats_served.fetch_add(1, Ordering::SeqCst);
+        state.answered.lock_ok().insert(id.clone());
         format!(
             r#"{{"cpu_stats":{{"cpu_usage":{{"total_usage":{}}},"system_cpu_usage":{},"online_cpus":8}},"memory_stats":{{"usage":1000,"limit":10000,"stats":{{"inactive_file":100}}}},"networks":{{"eth0":{{"rx_bytes":100,"tx_bytes":200}}}}}}"#,
             1000 * n,
@@ -367,10 +371,13 @@ async fn partial_cycles_never_exceed_eight_requests_and_do_not_starve_the_tail()
     let mut requests = 0;
     drive_partial_cycle(&fixture, &gate, &mut requests).await;
     settled(|| !records(&handle.snapshot(), "partial_cycle").is_empty()).await;
-    tokio::time::advance(Duration::from_millis(2)).await;
-    drive_partial_cycle(&fixture, &gate, &mut requests).await;
+    // A cycle measures 16 containers, so three have to reach all 40.
+    for _ in 0..2 {
+        tokio::time::advance(Duration::from_millis(2)).await;
+        drive_partial_cycle(&fixture, &gate, &mut requests).await;
+    }
     assert!(fixture.state.maximum.load(Ordering::SeqCst) <= 8);
-    assert_eq!(fixture.state.stats.lock_ok().len(), 40);
+    assert_eq!(fixture.state.answered.lock_ok().len(), 40);
     // Only the containers the deadline cut off lose coverage, each in its own record.
     let partial: Vec<_> = handle
         .snapshot()

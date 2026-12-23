@@ -525,7 +525,9 @@ test("the values table keeps its Time column in view while values scroll sideway
   page,
 }) => {
   await page.setViewportSize({ width: 800, height: 600 });
-  await page.goto(activity);
+  await page.goto(
+    "/?route=/dashboard/containers&scenario=docker-history-gap&ticks=0"
+  );
   await expect(
     page.getByRole("img", { name: /^CPU by container/ })
   ).toBeVisible();
@@ -539,10 +541,19 @@ test("the values table keeps its Time column in view while values scroll sideway
     .getByRole("row")
     .filter({ has: page.getByRole("cell", { name: "0%", exact: true }) })
     .first();
-  const time = row.getByRole("cell").first();
   const value = row.getByRole("cell").nth(1);
-  const x = async (cell: typeof time) => (await cell.boundingBox())?.x;
-  const [timeX, valueX] = [await x(time), await x(value)];
+  const gap = viewport
+    .getByRole("row")
+    .filter({ hasText: "StatGlass was not running" });
+  const held = [
+    viewport.locator("thead tr").first().locator("th").first(),
+    viewport.getByRole("columnheader", { name: /^Time/ }),
+    row.getByRole("cell").first(),
+    gap.getByRole("cell").first(),
+  ];
+  const x = async (cell: typeof value) => (await cell.boundingBox())?.x;
+  const heldX = () => Promise.all(held.map(x));
+  const [timeX, valueX] = [await heldX(), await x(value)];
   const scrolled = await viewport.evaluate((el) => {
     el.scrollLeft = 200;
     return el.scrollLeft;
@@ -550,8 +561,8 @@ test("the values table keeps its Time column in view while values scroll sideway
   expect(scrolled).toBe(200);
   expect(valueX).toBeDefined();
   expect(await x(value)).toBeCloseTo((valueX ?? 0) - 200, 0);
-  expect(timeX).toBeDefined();
-  expect(await x(time)).toBeCloseTo(timeX ?? 0, 0);
+  expect(timeX).not.toContain(undefined);
+  expect(await heldX()).toEqual(timeX);
 });
 
 for (const [scenario, notice, detailText] of [

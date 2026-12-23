@@ -300,7 +300,7 @@ fn memory_points(history: &HistoryStore, host: HostId, from_ms: i64, to_ms: i64)
         .sum()
 }
 
-async fn run_ticks(dir: &Path, now_ms: i64, series: &[SeriesKey], with_history: bool) -> Vec<i64> {
+async fn run_ticks(dir: &Path, now_ms: i64, series: &[SeriesKey]) {
     let history =
         history_seed::seed_by_retention(dir, series, now_ms, HISTORY_SPAN_MS, &[Tier::S10]);
     let record = history_seed::host_record();
@@ -341,19 +341,15 @@ async fn run_ticks(dir: &Path, now_ms: i64, series: &[SeriesKey], with_history: 
     });
     let (mut client, server) = connect(session.clone()).await;
     subscribe(&mut client).await;
-    let load = if with_history {
-        let selectors: Vec<_> = series
-            .iter()
-            .map(|key| SeriesSelector {
-                metric: key.metric.clone(),
-                labels: key.labels.clone(),
-            })
-            .collect();
-        Some(HistoryLoad::start(session, reads, now_ms, &selectors).await)
-    } else {
-        None
-    };
-    let mut delivered = sample_ticks(
+    let selectors: Vec<_> = series
+        .iter()
+        .map(|key| SeriesSelector {
+            metric: key.metric.clone(),
+            labels: key.labels.clone(),
+        })
+        .collect();
+    let load = HistoryLoad::start(session, reads, now_ms, &selectors).await;
+    sample_ticks(
         &mut engine,
         &clock,
         &mut client,
@@ -376,7 +372,7 @@ async fn run_ticks(dir: &Path, now_ms: i64, series: &[SeriesKey], with_history: 
         memory_points(&history, host.record.id, now_ms, now_ms + 10_000),
         1
     );
-    let after_ticks = sample_ticks(
+    sample_ticks(
         &mut engine,
         &clock,
         &mut client,
@@ -385,13 +381,9 @@ async fn run_ticks(dir: &Path, now_ms: i64, series: &[SeriesKey], with_history: 
         TICKS - 1..=TICKS,
     )
     .await;
-    delivered.extend(after_ticks);
-    if let Some(load) = load {
-        load.finish().await;
-    }
+    load.finish().await;
     drop(client);
     assert!(server.await.expect("join live session").is_err());
-    delivered
 }
 
 async fn sample_ticks(
@@ -401,27 +393,23 @@ async fn sample_ticks(
     now_ms: i64,
     period_ms: i64,
     ticks: std::ops::RangeInclusive<u32>,
-) -> Vec<i64> {
-    let mut delivered = Vec::new();
+) {
     for tick in ticks {
         assert!(clock.tick());
         assert!(engine.pump());
-        let delivered_ms = tick_frame(client).await;
-        assert_eq!(delivered_ms, now_ms + period_ms * i64::from(tick));
-        delivered.push(delivered_ms);
+        assert_eq!(
+            tick_frame(client).await,
+            now_ms + period_ms * i64::from(tick)
+        );
     }
-    delivered
 }
 
 #[tokio::test]
-async fn every_sample_reaches_the_same_deadline_with_back_to_back_history_queries() {
-    let baseline = tempfile::tempdir().expect("no-query fixture");
-    let loaded = tempfile::tempdir().expect("history fixture");
+async fn every_sample_reaches_its_deadline_with_back_to_back_history_queries() {
+    let dir = tempfile::tempdir().expect("history fixture");
     let now_ms = floor_to(statglass_engine::wall_ms(), 900_000);
     let series: Vec<_> = (0..SERIES)
         .map(|i| SeriesKey::parse(&format!("net.rx{{iface=eth{i}}}")).expect("valid fixture key"))
         .collect();
-    let baseline_ticks = run_ticks(baseline.path(), now_ms, &series, false).await;
-    let loaded_ticks = run_ticks(loaded.path(), now_ms, &series, true).await;
-    assert_eq!(loaded_ticks, baseline_ticks);
+    run_ticks(dir.path(), now_ms, &series).await;
 }

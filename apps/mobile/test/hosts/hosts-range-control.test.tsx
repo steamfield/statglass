@@ -51,6 +51,11 @@ test("the hosts header range control changes the rows' history window", async ()
   });
   expect(lastRowRead(history)).toEqual({ windowMs: 15 * MINUTE, columns: 60 });
   expect(screen.getAllByText("−15m", hidden)[0]).toBeOnTheScreen();
+  // A fixed 0 to 100 scale: the 50% line halfway down the 72 pt plot, no ceiling label.
+  const [plot] = screen.getAllByRole("image", { name: /^CPU history/ });
+  const lines = plot?.queryAll(({ type }) => type === "RNSVGLine") ?? [];
+  expect(lines.map(({ props }) => Number(props.y1))).toContain(36);
+  expect(screen.queryByText("100%", hidden)).toBeNull();
   const [hour] = screen.getAllByRole("tab", { name: "1h, History range" });
   if (!hour) throw new Error("Expected the hosts header range control");
   await fireEvent.press(hour);
