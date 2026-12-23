@@ -206,17 +206,13 @@ fn largest_files_and_reveal_paths() {
 #[test]
 fn cancel_stops_the_walk() {
     let dir = tempfile::tempdir().unwrap();
-    for i in 0..200 {
-        write(&dir.path().join(format!("d{i}/e/f/g.txt")), 10);
-    }
-    let (tx, rx) = mpsc::channel();
-    let scan = Scan::start(plan(dir.path(), 1 << 30), StdLister::default, move || {
-        let _ = tx.send(());
-    })
-    .unwrap();
+    write(&dir.path().join("nested/file"), 10);
+    let (scan, release, done) = start_blocked(plan(dir.path(), 1 << 30));
     scan.cancel();
-    rx.recv_timeout(Duration::from_secs(30)).unwrap();
+    release.send(()).unwrap();
+    done.recv_timeout(Duration::from_secs(30)).unwrap();
     assert_eq!(scan.phase(), SpacePhase::Cancelled);
+    assert_eq!(scan.progress().items, 0);
     assert!(scan.report(1, 0.0).is_none());
 }
 
@@ -225,19 +221,43 @@ fn a_running_root_is_drawn_against_used_space() {
     let (_dir, root) = fixture();
     let scan = run(plan(&root, 100 << 20));
     // A finished scan has no unmeasured region; a fresh tree does.
-    let fresh = Scan::start(plan(&root, 100 << 20), || Blocked, || {}).unwrap();
+    let (fresh, release, done) = start_blocked(plan(&root, 100 << 20));
     let top = fresh.subtree(None).unwrap();
-    assert_eq!(top.unmeasured_bytes, Some((100 << 20) as f64 - 1_000.0));
     fresh.cancel();
+    release.send(()).unwrap();
+    done.recv_timeout(Duration::from_secs(30)).unwrap();
+    assert_eq!(top.unmeasured_bytes, Some((100 << 20) as f64 - 1_000.0));
     assert!(scan.subtree(None).unwrap().unmeasured_bytes.is_none());
 }
 
-/// A lister that waits until cancelled, so a scan stays running.
-struct Blocked;
+fn start_blocked(mut plan: ScanPlan) -> (Arc<Scan>, mpsc::Sender<()>, mpsc::Receiver<()>) {
+    let (entered, entry) = mpsc::channel();
+    let (release, gate) = mpsc::channel();
+    let (finished, done) = mpsc::channel();
+    plan.threads = 1;
+    let first = std::sync::Mutex::new(Some((entered, gate)));
+    let scan = Scan::start(
+        plan,
+        move || Blocked(first.lock_ok().take()),
+        move || {
+            let _ = finished.send(());
+        },
+    )
+    .unwrap();
+    entry.recv_timeout(Duration::from_secs(30)).unwrap();
+    (scan, release, done)
+}
+
+/// Holds the root listing before the walk can reach any file entries.
+struct Blocked(Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>);
+
 impl Lister for Blocked {
-    fn list(&mut self, _: &Path, _: u64, _: &mut Listing) -> Result<(), ListError> {
-        std::thread::sleep(Duration::from_millis(50));
-        Err(ListError::Unreadable)
+    fn list(&mut self, path: &Path, dev: u64, listing: &mut Listing) -> Result<(), ListError> {
+        if let Some((entered, gate)) = self.0.take() {
+            let _ = entered.send(());
+            let _ = gate.recv();
+        }
+        StdLister::default().list(path, dev, listing)
     }
 }
 

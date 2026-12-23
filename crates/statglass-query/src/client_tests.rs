@@ -368,21 +368,19 @@ fn a_connection_closed_unanswered_is_classified_by_what_is_left() {
 
 #[test]
 fn a_write_that_runs_out_of_time_is_busy_without_waiting_to_read() {
-    let (_tmp, client) = app_data();
-    // Never accepted or read: the request below cannot fit in the socket buffer.
-    let _listener = bind(&client.paths().query_socket());
-    let big = QueryRequest::new(Op::History {
-        host: None,
-        series: vec!["x".repeat(MAX_REQUEST_BYTES / 2)],
-        from_ms: 0,
-        to_ms: 1,
-        points: None,
-    });
-    let started = std::time::Instant::now();
-    let e = client.request(&big, SHORT).unwrap_err();
-    let elapsed = started.elapsed();
-    assert!(matches!(e, ClientError::Timeout), "{e:?}");
-    // The write alone can spend two deadlines (a partial write, then one that cannot
-    // start); waiting to read after it would add a third.
-    assert!(elapsed < SHORT * 5 / 2, "took {elapsed:?}");
+    let (mut stream, _peer) = UnixStream::pair().unwrap();
+    stream.set_nonblocking(true).unwrap();
+    // WouldBlock is also how a socket reports an expired write deadline.
+    while let Ok(n) = stream.write(&[0; 4096]) {
+        assert!(n > 0);
+    }
+    while let Ok(n) = stream.write(&[0]) {
+        assert_eq!(n, 1);
+    }
+    let e = exchange(&mut stream, &hosts()).unwrap_err();
+    assert!(matches!(e, ExchangeError::WriteTimeout), "{e:?}");
+    assert_eq!(
+        e.into_client(|| panic!("the socket stayed open")).tag(),
+        ErrorTag::Busy
+    );
 }

@@ -608,6 +608,30 @@ mod tests {
 
     use super::*;
 
+    // Drive work by CPU time so descheduling the test thread cannot shorten the spin.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn spin_thread_cpu_for(ns: u64) -> u64 {
+        fn thread_cpu_ns() -> u64 {
+            let mut time = libc::timespec {
+                tv_sec: 0,
+                tv_nsec: 0,
+            };
+            // SAFETY: time is writable and the clock id refers to the calling thread.
+            let result = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut time) };
+            assert_eq!(result, 0, "reading the thread's CPU clock");
+            time.tv_sec as u64 * 1_000_000_000 + time.tv_nsec as u64
+        }
+
+        let start = thread_cpu_ns();
+        loop {
+            let consumed = thread_cpu_ns() - start;
+            if consumed >= ns {
+                return consumed;
+            }
+            std::hint::spin_loop();
+        }
+    }
+
     fn tick(at_ms: u64, interval_ms: u32) -> Tick {
         Tick {
             n: 0,

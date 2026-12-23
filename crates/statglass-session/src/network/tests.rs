@@ -124,9 +124,9 @@ fn non_network_kinds_are_never_refined() {
 }
 
 #[test]
-fn probe_reads_this_machine_without_failing() {
-    // The test machine has loopback at least; the probe must return rather than panic.
-    let _ = probe();
+fn a_probe_that_reports_lan_also_reports_online() {
+    let net = probe();
+    assert!(!net.lan_up || net.online, "{net:?}");
 }
 
 fn entry(name: &str, addr: &str) -> interfaces::InterfaceAddress {

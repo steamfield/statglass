@@ -75,7 +75,8 @@ impl Reader {
         host: HostId,
         daemon: &str,
     ) -> Result<crate::docker::DockerReadSnapshot<'_>> {
-        crate::docker::read::begin(&self.conn, host, daemon)
+        use crate::docker::read::{DEFAULT_LIFETIME, begin};
+        begin(&self.conn, host, daemon, DEFAULT_LIFETIME)
     }
     pub fn docker_catalog(
         &mut self,
