@@ -182,6 +182,7 @@ export function createMockDockerStorage(
   const reviews = new Map<string, DockerStorageReview>();
   const operations = new Map<string, DockerStorageOperation>();
   let active: string | null = null;
+  let actionTimer: ReturnType<typeof setTimeout> | null = null;
   const ready = () => {
     const snapshot = getSnapshot();
     return (
@@ -246,7 +247,8 @@ export function createMockDockerStorage(
       operations.set(operation.id, operation);
       active = operation.id;
       // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: Existing deterministic fixture scenario logic; split by scenario before removing this local exception (architecture package J).
-      setTimeout(() => {
+      actionTimer = setTimeout(() => {
+        actionTimer = null;
         const current = getSnapshot();
         const row = current.containers.find((row) => row.id === containerId);
         const eligible =
@@ -488,6 +490,10 @@ export function createMockDockerStorage(
   };
   return {
     methods,
+    dispose() {
+      if (actionTimer !== null) clearTimeout(actionTimer);
+      actionTimer = null;
+    },
     resume: () => {
       resumedGeneration = getSnapshot().generation;
     },

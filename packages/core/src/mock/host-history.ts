@@ -245,7 +245,7 @@ async function readLocalHistory(
 
 export function createMockHostHistory(
   queries: Pick<Transport, "queryHistory" | "queryEvents">,
-  now = Date.now,
+  now = () => Date.now(),
   remotes?: MockRemotes["remotes"]
 ): PhoneQueries["hostHistory"] {
   return async (request) => {

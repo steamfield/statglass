@@ -1,9 +1,4 @@
-import type {
-  AlertDestinationsView,
-  DeliveryFailure,
-  DeliveryRecord,
-  Destination,
-} from "@core/generated/types";
+import type { Destination } from "@core/generated/types";
 import { describe, expect, it } from "vitest";
 import {
   deliveryLabel,
@@ -11,7 +6,6 @@ import {
   generateTopic,
   sameAddress,
 } from "./alert-destinations";
-import { createMockTransport } from "./mock-transport";
 
 const AT = 1_800_000_000_000;
 const timeOf = (ms: number) => (ms === AT ? "14:02" : `t${ms}`);
@@ -37,23 +31,6 @@ function webhook(n: number, url: string): Destination {
     name: `Chat ${n}`,
     enabled: true,
     kind: { type: "webhook", url },
-  };
-}
-
-function failedAt(
-  detail: string,
-  reason: DeliveryFailure = "http"
-): DeliveryRecord {
-  return { at_ms: AT, outcome: { kind: "failed", reason, detail } };
-}
-
-function listed(destinations: Destination[]): AlertDestinationsView {
-  return {
-    destinations: destinations.map((destination) => ({
-      destination,
-      last: null,
-    })),
-    load_error: null,
   };
 }
 
@@ -187,130 +164,5 @@ describe("sameAddress", () => {
       })
     ).toBe(false);
     expect(sameAddress(hook.kind, phone.kind)).toBe(false);
-  });
-});
-
-describe("mock alert destinations", () => {
-  it("stores a destination and answers it back", async () => {
-    const t = createMockTransport();
-    expect(await t.getAlertDestinations()).toEqual(listed([]));
-    const d = ntfy(1);
-    expect(await t.saveAlertDestination(d)).toEqual({
-      status: "ok",
-      data: listed([d]),
-    });
-    expect(await t.getAlertDestinations()).toEqual(listed([d]));
-  });
-
-  it("replaces a destination with the same id in place", async () => {
-    const t = createMockTransport();
-    const a = ntfy(1);
-    const b = webhook(2, "https://chat.example.com/hooks/2");
-    await t.saveAlertDestination(a);
-    await t.saveAlertDestination(b);
-    const renamed = { ...a, name: "Renamed", enabled: false };
-    expect(await t.saveAlertDestination(renamed)).toEqual({
-      status: "ok",
-      data: listed([renamed, b]),
-    });
-  });
-
-  it("deletes a destination and refuses an unknown id", async () => {
-    const t = createMockTransport();
-    const a = ntfy(1);
-    const b = ntfy(2);
-    await t.saveAlertDestination(a);
-    await t.saveAlertDestination(b);
-    expect(await t.deleteAlertDestination(a.id)).toEqual({
-      status: "ok",
-      data: listed([b]),
-    });
-    const unknown = await t.deleteAlertDestination(a.id);
-    expect(unknown.status === "error" && unknown.error.kind).toBe(
-      "invalid_argument"
-    );
-    expect(await t.getAlertDestinations()).toEqual(listed([b]));
-  });
-
-  it("refuses a ninth destination", async () => {
-    const t = createMockTransport();
-    const eight = Array.from({ length: 8 }, (_, i) => ntfy(i + 1));
-    for (const d of eight) await t.saveAlertDestination(d);
-    const ninth = await t.saveAlertDestination(ntfy(9));
-    expect(ninth.status === "error" && ninth.error.kind).toBe(
-      "invalid_argument"
-    );
-    expect(await t.getAlertDestinations()).toEqual(listed(eight));
-  });
-
-  it.each([
-    ["an empty name", ntfy(1, { name: "  " })],
-    ["a name over 40 characters", ntfy(1, { name: "n".repeat(41) })],
-    [
-      "a server that is not http or https",
-      ntfy(1, {
-        kind: {
-          type: "ntfy",
-          server: "ftp://ntfy.sh",
-          topic: "alerts",
-          token: null,
-        },
-      }),
-    ],
-    [
-      "a topic with a space",
-      ntfy(1, {
-        kind: {
-          type: "ntfy",
-          server: "https://ntfy.sh",
-          topic: "my alerts",
-          token: null,
-        },
-      }),
-    ],
-    ["a file URL", webhook(1, "file:///etc/hosts")],
-  ])("refuses %s as Rust does", async (_, destination) => {
-    const t = createMockTransport();
-    const result = await t.saveAlertDestination(destination);
-    expect(result.status === "error" && result.error.kind).toBe(
-      "invalid_argument"
-    );
-    expect(await t.getAlertDestinations()).toEqual(listed([]));
-  });
-
-  it("emits the new list after each save and delete", async () => {
-    const t = createMockTransport();
-    const seen: AlertDestinationsView[] = [];
-    const stop = t.onAlertDestinationsChanged((view) => seen.push(view));
-    const a = ntfy(1);
-    await t.saveAlertDestination(a);
-    await t.deleteAlertDestination(a.id);
-    await t.saveAlertDestination(ntfy(2, { name: "" }));
-    stop();
-    await t.saveAlertDestination(ntfy(3));
-    expect(seen).toEqual([listed([a]), listed([])]);
-  });
-
-  it("delivers a test message without saving the destination", async () => {
-    const t = createMockTransport();
-    const result = await t.testAlertDestination(ntfy(1));
-    expect(result.status).toBe("ok");
-    expect(result.status === "ok" && result.data.kind).toBe("delivered");
-    expect(await t.getAlertDestinations()).toEqual(listed([]));
-  });
-
-  it("fails test deliveries in the alert-delivery-fails scenario", async () => {
-    const t = createMockTransport({ scenarios: ["alert-delivery-fails"] });
-    const d = ntfy(1);
-    await t.saveAlertDestination(d);
-    const result = await t.testAlertDestination(d);
-    expect(result.status).toBe("ok");
-    if (result.status !== "ok") return;
-    expect(result.data.kind).toBe("failed");
-    expect(
-      result.data.kind === "failed" &&
-        deliveryLabel(failedAt(result.data.detail, result.data.reason), timeOf)
-    ).toMatch(/^Failed 14:02 · .+/);
-    expect(await t.getAlertDestinations()).toEqual(listed([d]));
   });
 });

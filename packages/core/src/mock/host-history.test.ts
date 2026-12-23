@@ -298,3 +298,16 @@ describe("mock host history clock and connection", () => {
     });
   });
 });
+
+it("uses the current clock when a default history read leaves the end open", async () => {
+  const t = createMockTransport({ autoTick: false, historyRows: 1 });
+  const history = createMockHostHistory(t);
+  const current = vi.spyOn(Date, "now").mockReturnValue(now + 60_000);
+  try {
+    const page = await unwrap(history({ ...request, to_ms: null }));
+    expect(page.complete_to_ms).toBe(now + 50_000);
+  } finally {
+    current.mockRestore();
+    t.dispose();
+  }
+});

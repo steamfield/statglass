@@ -25,3 +25,24 @@ it("reports native window visibility independently of display-idle stream delive
     transport.dispose();
   }
 });
+
+it("cancels a pending window resume on disposal", async () => {
+  vi.useFakeTimers();
+  const t = createMockTransport({
+    scenarios: ["hidden-resume"],
+    autoTick: false,
+    historyRows: 1,
+  });
+  try {
+    for (let i = 0; i < 11; i++) t.tick();
+    expect(await t.windowVisible()).toBe(false);
+    expect(vi.getTimerCount()).toBe(1);
+    t.dispose();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(await t.windowVisible()).toBe(false);
+  } finally {
+    t.dispose();
+    vi.useRealTimers();
+  }
+});

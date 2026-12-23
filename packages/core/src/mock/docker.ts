@@ -460,6 +460,7 @@ class MockDocker {
   }
   dispose() {
     if (this.launchTimer) clearTimeout(this.launchTimer);
+    this.storage.dispose();
     this.listeners.clear();
     this.logs.clear();
   }

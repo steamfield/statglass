@@ -54,7 +54,7 @@ const unavailableHosts: HandoverOffer["unavailable"] = [
 
 export function createMockHandover(
   commands: MockCommands,
-  now: () => number = Date.now
+  now: () => number = () => Date.now()
 ): Pick<
   Transport,
   "handoverBundleStart" | "deviceIntents" | "retryDeviceIntents"

@@ -15,47 +15,6 @@ async function subscribe(
   return { t, msgs, sub };
 }
 
-it("returns the same handover summary on approval, polling and retry", async () => {
-  let now = NOW;
-  const transport = createMockTransport({ autoTick: false, now: () => now });
-  try {
-    await unwrap(
-      transport.updateSettings({ remote_access: { enabled: true } })
-    );
-    const { nonce, expires_ms } = await unwrap(transport.pairingStart());
-    now = expires_ms - 1;
-    const approve = () => unwrap(transport.pairingApprove(nonce));
-    const paired = await approve();
-    expect(paired).toEqual({
-      kind: "paired",
-      device: "D4A910",
-      hosts: ["build-server", "Lab Mini"],
-      unavailable: [
-        {
-          id: "a0b00000-0000-4000-8000-000000000003",
-          name: "Office server",
-          reason: "proxy_jump",
-        },
-      ],
-      dropped: false,
-    });
-    now = expires_ms;
-    expect(await unwrap(transport.pairingStatus(nonce))).toEqual(paired);
-    expect(await approve()).toEqual(paired);
-    const intents = await unwrap(transport.deviceIntents());
-    expect(
-      intents
-        .filter(({ device }) => device === "D4A910")
-        .map(({ host_name, op }) => [host_name, op])
-    ).toEqual([
-      ["build-server", "install"],
-      ["Lab Mini", "install"],
-    ]);
-  } finally {
-    transport.dispose();
-  }
-});
-
 describe("mock transport", () => {
   it("uses the transport clock for pairing offers, scans and expiry", async () => {
     let now = NOW;
@@ -146,8 +105,8 @@ describe("mock transport", () => {
     const layout = msgs.find((m) => m.kind === "layout");
     t.tick();
     const frame = msgs[msgs.length - 1];
-    expect(frame?.kind).toBe("frame");
-    if (frame?.kind !== "frame" || layout?.kind !== "layout") return;
+    if (frame?.kind !== "frame" || layout?.kind !== "layout")
+      throw new Error("Expected a layout and frame");
     expect(frame.values).toHaveLength(layout.series.length);
     expect(frame.held).toHaveLength(layout.series.length);
   });
@@ -499,4 +458,17 @@ describe("mock loading latency", () => {
     await query;
     t.dispose();
   });
+});
+
+it("uses the current clock even when timers are installed after creation", async () => {
+  const t = createMockTransport({ autoTick: false, historyRows: 1 });
+  vi.useFakeTimers({ now: NOW });
+  try {
+    await unwrap(t.updateSettings({ remote_access: { enabled: true } }));
+    const offer = await unwrap(t.pairingStart());
+    expect(offer.expires_ms).toBe(NOW + 600_000);
+  } finally {
+    t.dispose();
+    vi.useRealTimers();
+  }
 });

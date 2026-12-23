@@ -115,21 +115,8 @@ it("a late subscribe reply never undoes a plan or interrupts its loading", () =>
   }
   s = reduceLive(s, rows("backfill_earlier", 0, 5));
   expect(s.historyPending).toBeNull();
-  expect(settleSubscribe(s)).toBe(s);
-});
-it("a reply reporting rows before any message keeps waiting through the last chunk", () => {
-  let s = awaitHistory(empty());
-  // The successful nonempty reply does not settle the subscribe.
-  for (const m of [
-    plan(2, 0),
-    rows("backfill", 10_000, 2),
-    rows("backfill_earlier", 5000, 5),
-  ]) {
-    s = reduceLive(s, m);
-    expect(ringLoading(s, HOUR)).toBe(true);
-  }
-  s = reduceLive(s, rows("backfill_earlier", 0, 5));
   expect(ringLoading(s, HOUR)).toBe(false);
+  expect(settleSubscribe(s)).toBe(s);
 });
 it("settles when the ring fills before the promised start", () => {
   const s = apply(

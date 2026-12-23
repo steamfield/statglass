@@ -171,6 +171,7 @@ function destinationProblem(destination: Destination): string | null {
 /** Why Rust would refuse a destination's address, topic or token, or null. */
 function kindProblem(kind: DestinationKind): string | null {
   if (kind.type === "webhook") return validUrl(kind.url) ? null : MESSAGES.url;
+  if (kind.type !== "ntfy") return "Unknown destination kind";
   if (!validNtfyServer(kind.server)) return MESSAGES.url;
   if (!validTopic(kind.topic)) return MESSAGES.topic;
   return validToken(kind.token) ? null : MESSAGES.token;

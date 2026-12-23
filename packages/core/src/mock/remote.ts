@@ -60,6 +60,8 @@ export class MockRemotes {
     demo.seedDemoRing(ring, this.remotes, options);
   }
 
+  readonly now = () => this.ring.now();
+
   /** `call` on a remote host's peer, as its session forwards it; null for any other host. */
   readonly forward = <T>(host: string, call: (peer: MockTransport) => T) => {
     const remote = this.remotes.get(host);

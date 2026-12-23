@@ -1,4 +1,3 @@
-import { formatClock } from "@core/format";
 import {
   type LiveMsg,
   RING_SPAN_MS,
@@ -133,8 +132,9 @@ describe("readFailureText", () => {
   });
 
   it("names the last good reading's clock time when there is one", () => {
-    expect(readFailureText(1000)).toBe(
-      `Sensor read failed · last value ${formatClock(1000)}`
+    const lastGoodMs = new Date(2026, 9, 5, 14, 2).getTime();
+    expect(readFailureText(lastGoodMs)).toBe(
+      "Sensor read failed · last value 14:02"
     );
   });
 
