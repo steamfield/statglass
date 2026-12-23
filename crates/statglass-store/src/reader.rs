@@ -26,6 +26,7 @@ mod growth;
 mod heatmap;
 mod inventory;
 mod net;
+mod page;
 mod stats;
 mod summary;
 mod tiers;

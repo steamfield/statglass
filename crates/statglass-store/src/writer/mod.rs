@@ -811,6 +811,50 @@ mod tests {
     const T: i64 = 1_788_220_800_000;
     const MIN: i64 = 60_000;
 
+    /// A write that arrives while a prune's last roll-down runs is handled between its
+    /// transactions, which leaves a batch open. The prune's checkpoint must not fail on it
+    /// ("database table is locked"), and the write is kept.
+    #[test]
+    fn a_write_queued_during_the_last_roll_down_does_not_fail_the_prune() {
+        let (_dir, mut s, _fail, host) = failing_state("prune-queued-write");
+        let (tx, rx) = mpsc::channel();
+        s.rx = rx;
+        // Network minutes are rolled down last, and nothing after them commits.
+        s.handle(Op::NetBucket {
+            host,
+            bucket_ts: T,
+            bucket: NetBucket {
+                measured_ms: 10_000,
+                iface_rx_bytes: 5,
+                ..NetBucket::default()
+            },
+        });
+        flush(&mut s).unwrap();
+        tx.send(Op::WriteGap(
+            host,
+            Gap::host(T, Some(T + MIN), GapReason::Sleep).unwrap(),
+        ))
+        .unwrap();
+
+        let report = s
+            .prune(T + 10 * Retention::DAY_MS, Retention::with_days(30))
+            .unwrap();
+
+        assert_eq!(report.net_rolled, 1, "the last roll-down had work");
+        assert_eq!(
+            gap_rows(&s),
+            [(T, Some(T + MIN), "sleep".to_string())],
+            "the queued write is stored"
+        );
+        assert_eq!(
+            std::fs::metadata(s.path.with_extension("sqlite-wal"))
+                .unwrap()
+                .len(),
+            0,
+            "the checkpoint ran"
+        );
+    }
+
     /// D-064: a batch whose COMMIT fails is lost. The next commit that succeeds records
     /// a `write_failed` gap over the span the lost buckets covered, so the chart shows a
     /// gap there instead of a line drawn across it.
