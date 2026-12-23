@@ -100,6 +100,9 @@ Helpers used by one area belong to that area's lane:
 
 ### Phase 1: the runners
 
+Scaffold: 67b6f59c
+Tag: deliver-test-quality-phase-1
+
 Demo: `make rust-test`, `bun run --cwd apps/mobile test` and `bun run test:e2e` each pass once, with no retries.
 Test cases:
 
@@ -133,21 +136,24 @@ Done inline in the landing checkout.
 
 ### Phase 2: flakes and tests that cannot fail
 
+Scaffold: da8a7c27
+
 Demo: each suite three times in a row under load with no failure; the disk space route file under 6 s.
 Depends on: phase 1
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | tests/e2e/ | audit E, playwright.config.ts | | opus | pending | | both engines pass three times |
-| b | M | src/app/, tests/poll-clock.ts, tests/live-frames.ts, tests/fixtures/processes.ts, tests/test-utils.tsx | audit D | | opus | pending | | findings D1 to D15 and D17 to D23 and D26 to D28 closed |
-| c | M | apps/mobile/test/, apps/mobile/src/hosts/host-loading.test.tsx, apps/mobile/jest.config.cjs | audit M | | opus | pending | | findings M1, M3, M4, M7 to M17 closed |
-| d | M | crates/, src-tauri/src/handover/tests.rs, src-tauri/src/remote/agent_bundle.rs, src-tauri/src/bench.rs, .config/nextest.toml | audit R | | opus | pending | | findings R1 to R4, R6 to R11, R13, R27 to R29 closed |
+| a | M | tests/e2e/ | audit E, playwright.config.ts | | opus | running | deliver/test-quality-2a | both engines pass three times |
+| b | M | src/app/, tests/poll-clock.ts, tests/live-frames.ts, tests/fixtures/processes.ts, tests/test-utils.tsx | audit D | | opus | running | deliver/test-quality-2b | findings D1 to D15 and D17 to D23 and D26 to D28 closed |
+| c | M | apps/mobile/test/, apps/mobile/src/hosts/host-loading.test.tsx, apps/mobile/jest.config.cjs | audit M | | opus | running | deliver/test-quality-2c | findings M1, M3, M4, M7 to M17 closed |
+| d | M | crates/, src-tauri/src/handover/tests.rs, src-tauri/src/remote/agent_bundle.rs, src-tauri/src/bench.rs, .config/nextest.toml | audit R | | opus | running | deliver/test-quality-2d | findings R1 to R4, R6 to R11, R13, R27 to R29 closed |
 
 #### Lane a brief
 
 - Goal: every functional spec passes on the first attempt in both engines, and each asserts something only a browser can show.
 - Behavior, from E: motion opt-outs (the performance-mode case at `timeline-investigation:109` and `popover-render-counts` set `no-preference`; drop the now redundant per-test `reduce` calls); every race in table B with the fix named there. `chooseTimelinePreset` already waits for the picker to get its focus back (phase 1): without that wait, `timeline-events` failed in three of three local runs on the production build.
 - `disk-space.spec.ts:34` failed once in WebKit in a full local run: the map's tooltip ("Folder · click to open riley") stayed up for 5 s after the pointer moved to a table row. Find out whether the tooltip misses a leave event when the tiles are redrawn. That would be a product bug: report it with the evidence and don't work around it in the spec.
+- `hosts-dashboard.spec.ts:180` fails on prod in both engines and themes: the long host name fits there because the fallback font is narrower, so no tooltip opens. Give the card a width at which the name is cut off in any font.
 - Trims, from E: route every review screenshot through `shot()`; the theme-duplicated behavior flows run in one theme; `docker-containers:55` keeps its row-count and fifth-row checks once per size; the Vitest duplicates go once the surviving Vitest test is seen failing under the matching break; journeys split at `timeline-settings-onboarding:72`, `settings-pairing:45` and `remote-hosts:63` (its Settings and gallery visits only took pictures); fixed dates at `timeline-heatmap:27` and `timeline-long-range:29`; `shell-screens:198` steps an installed clock.
 - Entry points: every spec under `tests/e2e` that opens an overlay, takes a screenshot or reads the clock. `perf-gate.spec.ts` stays as it is.
 - Invalid inputs: none; these are tests.
@@ -183,7 +189,7 @@ Depends on: phase 1
 #### Lane d brief
 
 - Goal: no Rust test depends on how fast the machine is, and no ignored test hides a result.
-- Behavior: R3 records a request before replying. R6, R7 and R8 use a lister that blocks on a channel until the test has checked `Busy` or called `cancel()`. R4 and R11 drop the time limit and keep the functional assertion. R9 shows which stage timed out instead of how long it took. R10 compares against the CPU time the spinning thread got. R13 makes the snapshot lifetime injectable inside the crate, with one test for expiry; `comparison_ranks_before_truncating_to_500_stored_identities` failed once under nextest with "history snapshot expired", so the risk is real. R27 prints that it checked nothing when the digest table is empty; find out whether the release build refuses an empty table, and report it if it does not. R28 asserts something true on any host. R29 stops setting a variable in the test process.
+- Behavior: R3 records a request before replying. R6, R7 and R8 use a lister that blocks on a channel until the test has checked `Busy` or called `cancel()`. R4 and R11 drop the time limit and keep the functional assertion. R9 shows which stage timed out instead of how long it took. R10 compares against the CPU time the spinning thread got. R13 makes the snapshot lifetime injectable inside the crate, with one test for expiry; `comparison_ranks_before_truncating_to_500_stored_identities` failed once under nextest with "history snapshot expired", so the risk is real. `linux::space::tests::volumes_are_the_reported_filesystems_and_plan_walks_their_mount` failed on prod because it reads the live disk twice and expects the same used bytes: compare the fields that don't move. R27 prints that it checked nothing when the digest table is empty; find out whether the release build refuses an empty table, and report it if it does not. R28 asserts something true on any host. R29 stops setting a variable in the test process.
 - R1 and R2: remove both `#[ignore]`s in `handover/tests.rs`. The first loses its size line and its name says what it checks (`update_carries_ten_hosts_and_no_paired_phones`).
 - Then take each fixed test out of the exclusive list in `.config/nextest.toml`. The list should end up empty or hold only tests whose subject is elapsed time.
 - Entry points: search for `Instant::now`, `elapsed()` and `thread::sleep` in test code and report any other threshold on wall time you find, fixing it if it is in the same file.
@@ -191,7 +197,7 @@ Depends on: phase 1
 - Mutations: make the notifier drop a retry; make `cancel` a no-op; make an expired snapshot readable; reply before recording and show the notify test fail under a delay.
 - Decisions already made: production changes are limited to seams the tests need (the lister, the snapshot lifetime, the named timeout stage). No public API changes, no wire or schema change.
 - Out of scope: slow tests (lane 3/d) and the `READERS` cap.
-- Done when: the touched tests pass ten times in a row under `cargo nextest run` and three times under plain `cargo test`, clippy is clean, and the Linux-only tests (R10, R11) pass in Docker the way `make rust-linux-test` runs them, scoped to `-p statglass-collect`.
+- Done when: the touched tests pass ten times in a row under `cargo nextest run` and three times under plain `cargo test`, clippy is clean, and the Linux-only tests (R10, R11) pass on prod: `rr run "cargo nextest run -p statglass-collect"`.
 
 ### Phase 3: speed, duplicates and layout
 
@@ -216,7 +222,7 @@ Depends on: phase 2
 - Mutations: the audit's own for each "cannot fail" finding; make `dispose()` leave the action timer; accept a URL with credentials in Rust only and see the Rust test fail.
 - Decisions already made: `burst.test.ts` and `burst-consistency.test.ts` stay apart.
 - Out of scope: `generated/`, the transport contract, `src/app`.
-- Done when: `bun run test -- packages/core src/desktop-transport` passes with no test over 300 ms on an idle machine, `cargo nextest run -p statglass-schema`, the phone suite, `bun run typecheck` and Biome pass.
+- Done when: `python3 scripts/architecture/suite_layout.py` names no file of this lane (`chart-buckets-regressions.test.ts` folds into the chart-buckets test), `bun run test -- packages/core src/desktop-transport` passes with no test over 300 ms on an idle machine, `cargo nextest run -p statglass-schema`, the phone suite, `bun run typecheck` and Biome pass.
 
 #### Lane b brief
 
@@ -227,7 +233,7 @@ Depends on: phase 2
 - Mutations: for each test deleted in D16 and D24, break the comparator, the tie rule, the flip or the status announcement it covered and name the surviving test that fails.
 - Decisions already made: a moved test keeps its name and body. The count of tests before and after, less the named deletions, matches.
 - Out of scope: new cases and product code.
-- Done when: `bun run test -- src/app` passes, and typecheck and Biome pass.
+- Done when: `python3 scripts/architecture/suite_layout.py` names no file of this lane, `bun run test -- src/app` passes, and typecheck and Biome pass.
 
 #### Lane c brief
 
@@ -238,7 +244,7 @@ Depends on: phase 2
 - Mutations: for every deleted duplicate, break the behavior and name the surviving test that fails: a status-only redial revives an old frame; a failed refresh drops the last reply; a late reply lands after the app went to the background; the 15-minute default range changes.
 - Decisions already made: moved tests keep their names and bodies.
 - Out of scope: new cases, app code, `testTimeout`.
-- Done when: `bun run --cwd apps/mobile test`, its typecheck and Biome pass, and no test file is over 700 lines.
+- Done when: `python3 scripts/architecture/suite_layout.py` names no file of this lane (it knows only `test/` as jest's folder), `bun run --cwd apps/mobile test`, its typecheck and Biome pass, and no test file is over 700 lines.
 
 #### Lane d brief
 
@@ -272,14 +278,18 @@ Depends on: phase 3
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | a | M | scripts/architecture/, tests/README.md, .claude/rules/, .agents/, CLAUDE.md, AGENTS.md, Makefile, plan/PROGRESS.md, plan/decisions.md, plans/README.md | | | opus | pending | | make check passes |
 
-(Inline. `scripts/architecture/test_layout.py` checks that every test file is collected by exactly one runner, that no
+(Inline. `scripts/architecture/suite_layout.py`, written during phase 2, checks that every test file is collected by exactly one runner, that no
 file is named for history (`-regressions`, `-edges`), that phone test basenames are unique, and that every `#[ignore]` reason
 names a make target or says it is run by hand. `tests/README.md` is the map. Fixtures prove a bad and a good input per rule.)
 
 ## Log
 
 - Plan critique (2026-12-23), all eight findings held and are in the plan: dev projects named in CI, the stall listed as unproven, plain `cargo test` also required, `dev-warnings` in place of `shell-screens`, the two-port contract, Expo drift blocking on dependency changes, Linux tests run in Docker, pairing grace as its own reviewed lane.
+- Reduced motion fixes the WebKit stall (2026-12-23, prod, WebKit, two workers, the overlay specs): motion on, 12 of 147 runs died with "Target page, context or browser has been closed" while an overlay opened; reduced motion, 0 of 294.
+- Phase 1 gate: `make check` and two full browser runs on the Mac, `bun run check` (3,326 tests), the phone checks (958 tests) and nextest (1,917 of 1,918 portable tests) on prod. The two prod-only failures, in `hosts-dashboard.spec.ts` and `linux/space.rs`, are old weaknesses that lanes 2/a and 2/d fix.
+- From phase 2 on, lanes and reviews run on Codex (gpt-6.2-sol, high effort), at the maintainer's request. The Model column records the routing by difficulty.
 - Phase 1 review: three findings fixed (the CI matrix test could compare the full list with itself and ignored shards; the Expo check never failed locally and missed config inputs; `dev-warnings` skipped the Settings tabs and the process page). Not taken: comparing the visited pages with `appRoutes()`, which would need the app's module graph inside Playwright. The sidebar crawl finds new sections.
+- `suite_layout.py` found that `scripts/test-rename-statglass.py` (16 tests, all passing) was run by nothing; `make verification-test` now runs it. The unclear `#[ignore]` reasons are rewritten in phase 4, after the Rust lanes land.
 
 ## Follow-ups
 

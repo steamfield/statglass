@@ -1,6 +1,6 @@
 .PHONY: help install dev dev-web build test test-e2e test-fill test-read-perf lint format fix typecheck check rust-fmt rust-check rust-test nextest-hint rust-perf rust-linux-check rust-linux-test remote-scripts-test ssh-docker-test rust-portable-check rust-portable-test appstore-check agent-linux agent-linux-tools check-deps deny perf bench bench-perf-mode bench-vs-stats bindings bindings-check e2e-perf hooks clean stub-dist
 .PHONY: agent-config agent-config-check agent-config-test agent-hooks-test architecture-check architecture-test
-.PHONY: verification-test updater-patch-test mobile-check mobile-rust-check mobile-native-check mobile-archive mobile-release-check mobile-release-check-test
+.PHONY: test-layout verification-test updater-patch-test mobile-check mobile-rust-check mobile-native-check mobile-archive mobile-release-check mobile-release-check-test
 
 # All library crates are portable by default. New workspace crates enter this gate
 # automatically; only the macOS shell and separately checked helper are excluded.
@@ -78,10 +78,15 @@ agent-hooks-test:
 
 verification-test:
 	python3 -B -m unittest discover -s scripts/verification -p 'test_*.py' -v
+	python3 -B scripts/test-rename-statglass.py
 
 architecture-check:
 	python3 scripts/architecture/rust_size.py
 	bash -o pipefail -c 'cargo metadata --no-deps --format-version 1 | jq -e --slurpfile allowed scripts/architecture/crate-edges.json -f scripts/architecture/crate-edges.jq'
+
+# Every test file has a runner, a name for what it covers, and a way to run it if ignored.
+test-layout:
+	python3 scripts/architecture/suite_layout.py
 
 architecture-test:
 	python3 -B -m unittest discover -s scripts/architecture -p 'test_*.py' -v
