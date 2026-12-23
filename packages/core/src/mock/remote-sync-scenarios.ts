@@ -34,6 +34,10 @@ function seedLinuxHost(
   );
 }
 
+/**
+ * Adds one saved Linux host for each long-link scenario asked for. `remote-gaps`
+ * adds none with `linux`: that transport is the host's own peer.
+ */
 export function seedSyncHosts(
   remotes: MockRemotes,
   scenarios: readonly ScenarioName[]
@@ -102,14 +106,18 @@ export function agentGaps(nowMs: number): Gap[] {
  * range it is missing (`unsynced`). A host that is still syncing has everything
  * up to `synced_through_ms` and, copied first, the newest hour. A host that
  * isn't connected has nothing after it was last seen.
+ *
+ * @param seenBy - Whose clock `last_seen_ms` is on. Rust stamps the desktop's
+ *   records with this Mac's time and the phone's with the host's.
  */
 export function mirroredPage(
   status: RemoteHostStatus | undefined,
   request: Pick<HistoryRequest, "from_ms" | "to_ms">,
   page: HistoryPage,
-  nowMs: number
+  nowMs: number,
+  seenBy: "viewer" | "host"
 ): HistoryPage {
-  const missing = status && missingSpan(status, nowMs);
+  const missing = status && missingSpan(status, nowMs, seenBy);
   if (!missing) return page;
   const [from, to] = missing;
   const clipped = {
@@ -130,15 +138,19 @@ export function mirroredPage(
 }
 
 /** Rust marks nothing for a shorter wait (`mirror/unsynced.rs`). */
-const ORDINARY_LAG_MS = 6 * MINUTE_MS;
+const ORDINARY_LAG_MS = 12 * MINUTE_MS;
 
 function missingSpan(
   status: RemoteHostStatus,
-  nowMs: number
+  nowMs: number,
+  seenBy: "viewer" | "host"
 ): [from: number, to: number] | null {
-  const hostNow = nowMs + (status.clock_offset_ms ?? 0);
-  if (status.state !== "connected")
-    return [status.last_seen_ms ?? Number.NEGATIVE_INFINITY, hostNow];
+  const offset = status.clock_offset_ms ?? 0;
+  const hostNow = nowMs + offset;
+  if (status.state !== "connected") {
+    const seen = status.last_seen_ms ?? Number.NEGATIVE_INFINITY;
+    return [seenBy === "viewer" ? seen + offset : seen, hostNow];
+  }
   if (status.sync_percent === null || status.synced_through_ms === null)
     return null;
   return [status.synced_through_ms, hostNow - HOUR_MS];

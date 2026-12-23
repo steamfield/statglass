@@ -20,6 +20,7 @@ import { useHost, useHostId } from "~/stores/host-store";
 import { useSampling } from "~/stores/live-selectors";
 import { useSettings } from "~/stores/settings-store";
 import { StatusPill } from "~/widgets/status-pill";
+import { briefDropEndsMs, useBriefDrop } from "../_components/use-brief-drop";
 import { samplingStatus } from "../_lib/sampling-status";
 import { CardsMenu } from "./_components/cards-menu";
 import { LiveMachineHeader } from "./_components/live-machine-header";
@@ -74,11 +75,16 @@ export default function OverviewRoute() {
   const activeRemote = useRemoteHosts((hosts) =>
     hosts.find((h) => h.config.id === hostId)
   ).data;
+  const reconnecting = useBriefDrop(
+    activeRemote ? briefDropEndsMs(activeRemote) : null
+  );
   const pillStatus =
     activeRemote && activeRemote.status.state !== "connected"
       ? {
           state: "stale" as const,
-          label: remoteConnectionView(activeRemote).pillLabel,
+          label: reconnecting
+            ? "Reconnecting"
+            : remoteConnectionView(activeRemote).pillLabel,
         }
       : samplingStatus(sampling);
   const unknownChip = useHost((s) => isUnknownChip(s.capabilities));

@@ -444,13 +444,16 @@ fn a_host_out_of_reach_is_unsynced_from_its_last_row_on() {
     let host = hours_behind();
     host.head(rows(TS - HOUR, TS, 20.), true, false).unwrap();
     let hole = (DURABLE_TO + S10, TS - HOUR);
-    let at = |now| host.mirror.unsynced(Tier::S10, now).unwrap();
-    assert_eq!(
-        at(TS + 6 * MIN),
-        [hole],
-        "no longer than a sync round's lag"
-    );
-    assert_eq!(at(TS + 7 * MIN), [hole, (TS, TS + 7 * MIN)]);
+    let at = |tier, minutes| {
+        let now = TS + minutes * MIN;
+        host.mirror.unsynced(tier, now).unwrap()
+    };
+    // Rows committed every 5 minutes, copied every 5 on battery, and an open minute.
+    assert_eq!(at(Tier::S10, 11), [hole], "a current mirror's lag");
+    assert_eq!(at(Tier::M1, 11), [], "a current mirror's lag");
+    let away = (TS, TS + 13 * MIN);
+    assert_eq!(at(Tier::S10, 13), [hole, away]);
+    assert_eq!(at(Tier::M1, 13), [away]);
 }
 
 /// Hosts write 15-minute rows only for minutes about to be dropped, so that tier always

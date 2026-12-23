@@ -3,6 +3,7 @@ import { historyKeys } from "@core/query-keys";
 import { act, waitFor } from "@testing-library/react";
 import { FrequencyCard } from "~/routes/dashboard/gpu/_components/frequency-card";
 import { ChartRangeProvider } from "~/stores/chart-range";
+import { HostStoreProvider } from "~/stores/host-store";
 import { renderWithProviders } from "../../../tests/test-utils";
 import { useChartWindow } from "./use-chart-window";
 import { useModuleSeries } from "./use-module-series";
@@ -205,4 +206,40 @@ it("keeps fixed chart samples and summary bounds fixed when new live frames arri
   );
   await waitFor(() => expect(latest.intervalMs).toBe(1000));
   expect(scope.range?.toMs).toBe(NOW + 120_000);
+});
+
+it("draws history copied into a fixed range within a minute", async () => {
+  vi.useFakeTimers({ now: NOW });
+  const transport = createMockTransport({
+    scenarios: ["remote-syncing"],
+    autoTick: false,
+    historyRows: 1,
+    chartWindow: { absolute: { from_ms: NOW - 24 * HOUR, to_ms: NOW } },
+  });
+  const view = renderWithProviders(
+    <HostStoreProvider hostId="remote-syncing">
+      <ChartRangeProvider>
+        <Probe />
+      </ChartRangeProvider>
+    </HostStoreProvider>,
+    { transport }
+  );
+  onTestFinished(() => {
+    view.unmount();
+    transport.dispose();
+    vi.useRealTimers();
+  });
+  const drawn = () =>
+    latest.values["cpu.total"]?.filter((value) => value !== null).length ?? 0;
+  await act(() => vi.advanceTimersByTimeAsync(100));
+  const before = drawn();
+  expect(before).toBeGreaterThan(0);
+  act(() =>
+    transport.pushRemoteStatus("remote-syncing", {
+      sync: "current",
+      sync_percent: null,
+    })
+  );
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
+  expect(drawn()).toBeGreaterThan(before);
 });

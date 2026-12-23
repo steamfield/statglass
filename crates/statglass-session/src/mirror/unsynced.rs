@@ -9,9 +9,10 @@ use statglass_schema::Tier;
 use super::{Mirror, SyncWatermark};
 use crate::MirrorError;
 
-/// How far a current mirror may trail the host. A round runs once a minute, or every five
-/// minutes while this Mac is on battery, and the host commits its own rows in batches.
-const ORDINARY_LAG_MS: i64 = 6 * 60_000;
+/// How far a current mirror may trail the host: the host commits its rows every five
+/// minutes, a round runs up to five minutes later while this Mac is on battery, and the
+/// newest minute is still open. One more minute covers the reads themselves.
+const ORDINARY_LAG_MS: i64 = 12 * 60_000;
 
 /// The tier whose rows a read of `tier` takes from memory, as the store merges them: a
 /// 15-minute read continues into the minutes, since hosts roll up only the minutes they

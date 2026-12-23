@@ -693,3 +693,36 @@ async fn the_ring_refills_again_once_the_newest_hour_has_landed() {
         assert_eq!(mirror.ring_reads.load(Ordering::SeqCst), 2);
     }
 }
+
+/// Ring reads after each of three recent snapshots, the first before the opening round
+/// and the others after it, for a mirror `behind_ms` behind.
+async fn ring_reads_around_a_round(behind_ms: i64) -> [u32; 3] {
+    let mirror = Arc::new(FarMirror::synced(behind_ms));
+    let mut phone = Phone::new(Route::Lan, Some(mirror.clone()));
+    let handle = phone.start();
+    handle.control().set_detail_interest(true);
+    let mut host = Host::connect(&mut phone).await;
+    let mut reads = [0; 3];
+    for reads in &mut reads {
+        loop {
+            match host.asked().await {
+                Message::SyncRequest(request) => {
+                    let seq = request.after.unwrap().seq + 1;
+                    host.reply(page(request.tier, seq, false, vec![])).await;
+                }
+                Message::RecentRequest { .. } => break,
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+        host.reply(no_recent_rows()).await;
+        sleep(Duration::from_secs(1)).await;
+        *reads = mirror.ring_reads.load(Ordering::SeqCst);
+    }
+    reads
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_ring_refills_again_once_minutes_older_than_the_snapshot_have_landed() {
+    assert_eq!(ring_reads_around_a_round(40 * MINUTE).await, [1, 2, 2]);
+    assert_eq!(ring_reads_around_a_round(4 * MINUTE).await, [1, 1, 1]);
+}

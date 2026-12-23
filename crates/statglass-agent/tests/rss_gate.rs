@@ -9,6 +9,7 @@
 #![cfg(target_os = "linux")]
 #![allow(clippy::unwrap_used, clippy::print_stdout)]
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
@@ -120,8 +121,8 @@ impl Viewer {
         .expect("the agent must keep serving")
     }
 
-    /// Syncs the whole 10 s tier. Returns the rows received and the live frames that came
-    /// in between.
+    /// Syncs the whole 10 s tier, then reads on until two live frames have come in all.
+    /// Returns the rows received and the live frames that came during the sync.
     async fn sync(mut self) -> (usize, usize) {
         let interest = RemoteInterest {
             detail: true,
@@ -129,7 +130,8 @@ impl Viewer {
             ..RemoteInterest::default()
         };
         self.write(&Message::Interest(interest)).await;
-        let (mut rows, mut frames, mut after) = (0, 0, None);
+        let (mut rows, mut after) = (0, None);
+        let mut frames = BTreeSet::new();
         loop {
             let request = SyncRequest {
                 tier: Tier::S10,
@@ -142,14 +144,20 @@ impl Viewer {
             let page = loop {
                 match self.read().await {
                     Message::SyncPage(page) => break page,
-                    Message::Live(_) => frames += 1,
+                    Message::Live(frame) => drop(frames.insert(frame.ts_ms)),
                     Message::Error { message, .. } => panic!("sync failed: {message}"),
                     _ => {}
                 }
             };
             rows += page.rows.len();
             if !page.more {
-                return (rows, frames);
+                let during_sync = frames.len();
+                while frames.len() < 2 {
+                    if let Message::Live(frame) = self.read().await {
+                        frames.insert(frame.ts_ms);
+                    }
+                }
+                return (rows, during_sync);
             }
             after = Some(Cursor {
                 epoch: page.epoch,

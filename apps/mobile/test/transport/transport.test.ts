@@ -374,6 +374,7 @@ test("maps the phone's complete remote record to the shared phone shape", () => 
       state: connection.state,
       route: connection.route,
       sync: connection.sync,
+      sync_percent: connection.sync_percent,
       error: connection.message,
       failure_kind: connection.failure,
       incompatible_side: connection.incompatible_side,

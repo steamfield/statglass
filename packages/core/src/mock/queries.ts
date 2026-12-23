@@ -8,6 +8,7 @@ import type { createMockDocker } from "./docker";
 import { hostRecord, MOCK_HOST_ID } from "./fixtures";
 import { mockHeatmap } from "./heatmap";
 import {
+  demoHostOf,
   mockGaps,
   mockHistory,
   mockRecentHistory,
@@ -102,7 +103,9 @@ export class MockQueries {
             this.remote.remotes.get(request.host)?.record.status,
             request,
             result.data,
-            this.ring.now()
+            this.ring.now(),
+            // The phone's records already carry it on the host's clock.
+            demoHostOf(this.remote.remotes) === null ? "viewer" : "host"
           )
         );
       }) ??

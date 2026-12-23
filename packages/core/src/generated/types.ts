@@ -2991,7 +2991,7 @@ export type RemoteConnection = {
 	route: RemoteRoute | null,
 	sync: RemoteSync,
 	/**
-	 *  How much of the host's history has arrived, 0 to 99, while it is catching up. `None`
+	 *  How much of the host's history has arrived, 0 to 100, while it is catching up. `None`
 	 *  before the amount is known, and always on a client that keeps no copy (D-154).
 	 */
 	sync_percent: number | null,
@@ -3085,7 +3085,7 @@ export type RemoteHostStatus = {
 	waiting_for_network: boolean,
 	sync: RemoteSync,
 	/**
-	 *  How much of the host's history has arrived, 0 to 99, while it is catching up;
+	 *  How much of the host's history has arrived, 0 to 100, while it is catching up;
 	 *  `None` before the amount is known.
 	 */
 	sync_percent: number | null,

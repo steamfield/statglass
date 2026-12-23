@@ -17,6 +17,10 @@ impl Session<'_> {
                 self.status.history_error = None;
                 if let (Step::Tier(place), false) = (self.sync.step, more) {
                     self.sync.go_to_tier(place + 1);
+                    // The 10 s tier comes last.
+                    if self.sync.step == Step::Idle && self.sync.ring_caught_up() {
+                        self.want_ring_refill();
+                    }
                 }
             }
             (MirrorWork::Page { .. } | MirrorWork::Truncated, Err(error)) => {
@@ -25,6 +29,7 @@ impl Session<'_> {
             (MirrorWork::Head { next: Some(page) }, Ok(())) => self.sync.step = Step::Head(page),
             (MirrorWork::Head { next: None }, Ok(())) => {
                 self.sync.go_to_tier(0);
+                self.sync.ring_caught_up();
                 self.want_ring_refill();
             }
             (MirrorWork::Head { .. }, Err(error)) => self.abandon_head(error.to_string()),

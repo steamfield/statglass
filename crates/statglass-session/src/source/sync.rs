@@ -22,6 +22,8 @@ mod steps;
 /// The span asked for ahead of the rest of history, and how far behind the 10 s tier has
 /// to be before that is worth doing.
 const HEAD_MS: i64 = 60 * 60_000;
+/// What a recent snapshot covers. The live ring gets anything older from the 10 s tier.
+const RECENT_MS: i64 = 5 * 60_000;
 const MAX_PAGE_ROWS: u32 = 2000;
 
 /// What a session knows about its history sync.
@@ -36,6 +38,8 @@ pub(super) struct HistorySync<'a> {
     progress: SyncProgress,
     /// The newest hour is asked for once per session.
     head_asked: bool,
+    /// Whether the live ring still misses stored minutes that this session has to copy.
+    ring: RingCatchUp,
     /// The mirror has seen this host's epoch. It refuses recent rows until then.
     pub(super) epoch_known: bool,
     /// The earliest row the host still had for a tier it truncated.
@@ -43,6 +47,16 @@ pub(super) struct HistorySync<'a> {
     restart_cursor: HashSet<Tier>,
     unpruned_bytes: usize,
     unpruned_pages: usize,
+}
+
+/// Whether the live ring waits for a session's first sync. The recent snapshot fills only
+/// its last minutes, so after a longer absence it is refilled once the rest has landed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RingCatchUp {
+    /// The round under way began this far behind, or not.
+    Waiting { behind: bool },
+    /// A round has finished. Later ones trail by the host's commit period, never more.
+    Done,
 }
 
 /// Where a round is.
@@ -137,6 +151,12 @@ impl Survey {
         })
     }
 
+    /// Whether 10 s rows from before the recent snapshot are still to be copied.
+    fn beyond_recent(&self, now: i64) -> bool {
+        self.s10_through
+            .is_none_or(|through| now.saturating_sub(through) > RECENT_MS)
+    }
+
     /// Where each tier's missing rows begin. The mirror only says so for the 10 s tier.
     /// The others were synced in the same rounds, so its end stands in for theirs until
     /// their first page tells.
@@ -166,6 +186,7 @@ impl<'a> HistorySync<'a> {
             page_size: PageSize::new(),
             progress: SyncProgress::default(),
             head_asked: false,
+            ring: RingCatchUp::Waiting { behind: false },
             epoch_known: tiers.is_empty(),
             floors: HashMap::new(),
             restart_cursor: HashSet::new(),
@@ -192,6 +213,13 @@ impl<'a> HistorySync<'a> {
         } else {
             Step::Idle
         };
+    }
+
+    /// Notes that the 10 s rows the live ring reads have landed. Returns true when the
+    /// ring was filled without them.
+    fn ring_caught_up(&mut self) -> bool {
+        std::mem::replace(&mut self.ring, RingCatchUp::Done)
+            == RingCatchUp::Waiting { behind: true }
     }
 
     pub(super) fn sent(&mut self, asked: Asked) {
@@ -271,6 +299,11 @@ impl Session<'_> {
         self.sync.epoch_known = true;
         self.sync.round_at = Instant::now();
         self.sync.progress = SyncProgress::begin(now, survey.missing_from());
+        if self.sync.ring != RingCatchUp::Done {
+            self.sync.ring = RingCatchUp::Waiting {
+                behind: survey.beyond_recent(now),
+            };
+        }
         if !self.sync.head_asked && survey.wants_head(now) {
             self.sync.head_asked = true;
             self.sync.step = Step::Head(HeadPage {

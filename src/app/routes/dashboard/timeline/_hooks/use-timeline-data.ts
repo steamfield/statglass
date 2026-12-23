@@ -110,10 +110,14 @@ export function useTimelineData(
     );
   }, [lanes, hostId, view.windowMs, view.endMs, requestBucket]);
 
+  // When each page was last read whole. A tail merge moves `dataUpdatedAt`.
+  const wholeReadAt = useRef(new WeakMap<QueryKey, number>());
   const queries = useQueries({
     queries: lanes.map((lane, i) => ({
       queryKey: keys[i] as (typeof keys)[number],
       queryFn: () => {
+        const key = keys[i];
+        if (key) wholeReadAt.current.set(key, Date.now());
         const w = historyWindow(
           view.windowMs,
           view.endMs ?? clock(),
@@ -137,7 +141,9 @@ export function useTimelineData(
       // 7d and 30d wait for the plot's width so they are read once, at it.
       enabled: !long || plotPx > 0,
       // Copied history lands in the middle of the page, where a tail read
-      // never looks: read the whole page again until none is missing.
+      // never looks: read the whole page again until none is missing. Each
+      // tail merge restarts this timer, so while following Live the
+      // bucket-close effect below does it.
       refetchInterval: ({ state }: Query<HistoryPage>) =>
         state.data?.unsynced.length ? MINUTE_POLL_MS : false,
     })),
@@ -183,11 +189,17 @@ export function useTimelineData(
       const state = queryClient.getQueryState<HistoryPage>(queryKey);
       // Not read yet, or being read: that read is through now.
       if (!state?.data || state.fetchStatus === "fetching") return;
-      const tail = tailRange(
-        state.data,
-        state.dataUpdatedAt + nowMs - requestedAt,
-        nowMs
-      );
+      const wholeAt = wholeReadAt.current.get(queryKey) ?? 0;
+      const copied =
+        state.data.unsynced.length > 0 &&
+        requestedAt - wholeAt >= MINUTE_POLL_MS;
+      const tail = copied
+        ? null
+        : tailRange(
+            state.data,
+            state.dataUpdatedAt + nowMs - requestedAt,
+            nowMs
+          );
       if (!tail) {
         void queryClient.refetchQueries({ queryKey, exact: true });
         return;

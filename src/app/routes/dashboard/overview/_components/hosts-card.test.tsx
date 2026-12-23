@@ -1,7 +1,7 @@
 import type { HostRecord, RemoteHostRecord } from "@core/generated/types";
 import type { ScenarioName } from "@core/mock/fixtures";
 import { createMockTransport } from "@core/mock-transport";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { renderWithProviders } from "@tests/test-utils";
 import { HostSelectionContext } from "~/lib/host-selection";
 import { OverviewHostsCard } from "./hosts-card";
@@ -45,7 +45,7 @@ async function setup(
     within(list)
       .getAllByRole("listitem")
       .map((row) => row.textContent);
-  return { rows, list, select };
+  return { rows, list, select, transport };
 }
 
 it("lists each saved host with its live load, or its connection state", async () => {
@@ -86,4 +86,21 @@ it("lists six hosts and links to the rest", async () => {
     "href",
     "/dashboard/hosts"
   );
+});
+
+it("keeps a host's readings for 30 seconds after its link drops", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  onTestFinished(() => void vi.useRealTimers());
+  const { rows, transport } = await setup(null, ["multi-host"]);
+  const reading = "Studio MacCPU 18% · Mem 42%";
+  expect(rows()).toEqual([reading]);
+  transport.pushRemoteStatus("remote-studio", {
+    state: "connecting",
+    failure_kind: "unreachable",
+    last_seen_ms: Date.now(),
+  });
+  expect(await screen.findByText("0 of 1 connected")).toBeVisible();
+  expect(rows()).toEqual([reading]);
+  await act(() => vi.advanceTimersByTimeAsync(31_000));
+  expect(rows()).not.toEqual([reading]);
 });

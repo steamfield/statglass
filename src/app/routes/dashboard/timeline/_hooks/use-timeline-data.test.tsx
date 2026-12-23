@@ -578,3 +578,44 @@ it("reads a page again each minute until its missing span is copied", async () =
   await act(() => vi.advanceTimersByTimeAsync(5 * MIN));
   expect(read).toHaveBeenCalledTimes(2);
 });
+
+it("draws copied history while following Live, whose tail reads never reach it", async () => {
+  vi.useFakeTimers({ now: NOW });
+  const transport = createMockTransport({
+    scenarios: ["remote-syncing"],
+    historyRows: 1,
+    autoTick: false,
+  });
+  // The scenario's own span ends an hour ago, outside this window.
+  const span = { from_ms: NOW - 40 * MIN, to_ms: NOW - 20 * MIN };
+  let copied = false;
+  const read = transport.queryHistory.bind(transport);
+  vi.spyOn(transport, "queryHistory").mockImplementation(async (request) => {
+    const page = await read(request);
+    if (page.status === "error" || copied || request.from_ms >= span.to_ms)
+      return page;
+    const series = page.data.series.map((s) => ({
+      ...s,
+      points: s.points.filter((p) => p.t < span.from_ms || p.t >= span.to_ms),
+    }));
+    return { ...page, data: { ...page.data, series, unsynced: [span] } };
+  });
+  const view = renderWithProviders(<TimelineProbe />, { transport });
+  onTestFinished(() => {
+    view.unmount();
+    transport.dispose();
+  });
+  const live = async (seconds: number) => {
+    for (let i = 0; i < seconds; i++) {
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+      act(() => transport.tick());
+    }
+  };
+  await live(15);
+  expect(latest?.unsynced).toHaveLength(1);
+  expect(hasBucket(NOW - 30 * MIN)).toBe(false);
+  copied = true;
+  await live(75);
+  expect(latest?.unsynced).toEqual([]);
+  expect(hasBucket(NOW - 30 * MIN)).toBe(true);
+});

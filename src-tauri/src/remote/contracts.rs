@@ -35,7 +35,7 @@ pub struct RemoteHostStatus {
     /// This Mac is offline; the host reconnects when the network changes.
     pub waiting_for_network: bool,
     pub sync: RemoteSync,
-    /// How much of the host's history has arrived, 0 to 99, while it is catching up;
+    /// How much of the host's history has arrived, 0 to 100, while it is catching up;
     /// `None` before the amount is known.
     pub sync_percent: Option<u8>,
     pub clock_offset_ms: f64,

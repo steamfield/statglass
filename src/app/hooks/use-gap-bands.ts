@@ -47,7 +47,9 @@ function useRingGaps(windowMs: number, endMs: number | null): MissingSpans {
       const { gaps, unsynced } = await probeHistory(transport, {
         host: hostId,
         metric: "cpu.total",
-        fromMs: now - windowMs - REFRESH_MS,
+        // Exactly the chart's range: an earlier start could be answered from a
+        // coarser tier, which has other spans still to be copied.
+        fromMs: now - windowMs,
         toMs: now,
         maxPoints: 1,
       });

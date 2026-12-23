@@ -8,6 +8,7 @@ import { HostSelectionContext } from "~/lib/host-selection";
 import { HostStoreProvider } from "~/stores/host-store";
 import { renderWithProviders } from "../../../../tests/test-utils";
 import ContainersRoute from "./containers/route";
+import DiskSpaceRoute from "./disk-space/route";
 import { RemoteHostCard } from "./hosts/_components/host-cards";
 import ProcessesRoute from "./processes/route";
 import DashboardLayout from "./route";
@@ -200,56 +201,60 @@ it("refreshes host status on a mock push and derives updating from Rust status",
   }
 });
 
+const REMOTE_HOST = "remote-linux";
+const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+const card = () => screen.queryByRole("region", { name: "Host connection" });
+/** The page below its header and banners. */
+const body = () => document.querySelector("[data-enter-group]");
+
+/** Opens a page of a connected remote host. `push` changes the host's status. */
+async function openPage(path: string, title: string) {
+  vi.useFakeTimers({ now: 1_795_000_000_000 });
+  const transport = createMockTransport({
+    scenarios: ["linux-host"],
+    autoTick: false,
+    historyRows: 60,
+  });
+  const hosts = await transport.listHosts();
+  const view = renderWithProviders(
+    <HostSelectionContext
+      value={{ hosts, selected: REMOTE_HOST, select: () => {} }}
+    >
+      <HostStoreProvider hostId={REMOTE_HOST}>
+        <Routes>
+          <Route path="/dashboard" element={<DashboardLayout />}>
+            <Route path="processes" element={<ProcessesRoute />} />
+            <Route path="containers" element={<ContainersRoute />} />
+            <Route path="disk-space" element={<DiskSpaceRoute />} />
+          </Route>
+        </Routes>
+      </HostStoreProvider>
+    </HostSelectionContext>,
+    { transport, route: `/dashboard/${path}` }
+  );
+  onTestFinished(() => {
+    view.unmount();
+    transport.dispose();
+    vi.useRealTimers();
+  });
+  await advance(1_000);
+  expect(screen.getByRole("heading", { name: title })).toBeVisible();
+  expect(body()).not.toBeEmptyDOMElement();
+  const push = async (
+    status: Parameters<typeof transport.pushRemoteStatus>[1]
+  ) => {
+    transport.pushRemoteStatus(REMOTE_HOST, status);
+    await advance(0);
+  };
+  return { push };
+}
+
 describe.each([
   ["processes", "Processes"],
   ["containers", "Containers"],
 ])("a remote host's %s page through a drop", (path, title) => {
-  const HOST = "remote-linux";
-  const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
-  const card = () => screen.queryByRole("region", { name: "Host connection" });
-  /** The page below its header and banners. */
-  const body = () => document.querySelector("[data-enter-group]");
-
-  async function openPage() {
-    vi.useFakeTimers({ now: 1_795_000_000_000 });
-    const transport = createMockTransport({
-      scenarios: ["linux-host"],
-      autoTick: false,
-      historyRows: 60,
-    });
-    const hosts = await transport.listHosts();
-    const view = renderWithProviders(
-      <HostSelectionContext value={{ hosts, selected: HOST, select: () => {} }}>
-        <HostStoreProvider hostId={HOST}>
-          <Routes>
-            <Route path="/dashboard" element={<DashboardLayout />}>
-              <Route path="processes" element={<ProcessesRoute />} />
-              <Route path="containers" element={<ContainersRoute />} />
-            </Route>
-          </Routes>
-        </HostStoreProvider>
-      </HostSelectionContext>,
-      { transport, route: `/dashboard/${path}` }
-    );
-    onTestFinished(() => {
-      view.unmount();
-      transport.dispose();
-      vi.useRealTimers();
-    });
-    await advance(1_000);
-    expect(screen.getByRole("heading", { name: title })).toBeVisible();
-    expect(body()).not.toBeEmptyDOMElement();
-    const push = async (
-      status: Parameters<typeof transport.pushRemoteStatus>[1]
-    ) => {
-      transport.pushRemoteStatus(HOST, status);
-      await advance(0);
-    };
-    return { push };
-  }
-
   it("keeps the page under one status line for 30 seconds, then shows the card", async () => {
-    const { push } = await openPage();
+    const { push } = await openPage(path, title);
     const page = body();
     await push({ state: "connecting", route: null, last_seen_ms: Date.now() });
     await advance(5_000);
@@ -262,7 +267,7 @@ describe.each([
   });
 
   it("goes straight to the card when the host key fails", async () => {
-    const { push } = await openPage();
+    const { push } = await openPage(path, title);
     await push({
       state: "connecting",
       failure_kind: "host_key",
@@ -271,4 +276,11 @@ describe.each([
     expect(card()).toHaveTextContent("Verify linux-tailscale’s SSH host key");
     expect(body()).toBeNull();
   });
+});
+
+it("shows the card at once on Disk space, whose report goes with the connection", async () => {
+  const { push } = await openPage("disk-space", "Disk space");
+  await push({ state: "connecting", route: null, last_seen_ms: Date.now() });
+  expect(card()).toBeVisible();
+  expect(body()).toBeNull();
 });

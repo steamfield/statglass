@@ -63,7 +63,7 @@ it("remote-syncing leaves out the span it has not copied and says so", async () 
 });
 
 it("remote-reconnecting has no failure and keeps the last readings", async () => {
-  const { status, page } = await dayPage(
+  const { status, page, request, points } = await dayPage(
     "remote-reconnecting",
     "remote-reconnecting"
   );
@@ -74,6 +74,10 @@ it("remote-reconnecting has no failure and keeps the last readings", async () =>
     dialing: true,
   });
   expect(status.vitals.cpu_pct).not.toBeNull();
+  // Last read 12 s ago, so the newest point is the last bucket before that.
+  const age = request.to_ms - (points.at(-1)?.t ?? 0);
+  expect(age).toBeGreaterThan(12_000);
+  expect(age).toBeLessThanOrEqual(12_000 + 2 * page.bucket_ms);
   expect(page.unsynced).toEqual([]);
 });
 

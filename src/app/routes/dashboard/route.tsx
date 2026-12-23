@@ -120,10 +120,13 @@ function isLinuxAlertsPage(
   return (os ?? saved?.info.os) === "linux";
 }
 
+/** Its report goes with the connection (D-117), so even a brief drop empties it. */
+const DISK_SPACE_PAGE = "/dashboard/disk-space";
+
 const LIVE_ONLY_PAGES: readonly string[] = [
   "/dashboard/processes",
   "/dashboard/containers",
-  "/dashboard/disk-space",
+  DISK_SPACE_PAGE,
 ];
 
 /** A disconnected host leaves this page empty: it has no saved history, or the page shows none. */
@@ -180,7 +183,7 @@ export default function DashboardLayout() {
   const useFocal =
     metricPage &&
     remoteDisconnected &&
-    !briefDrop &&
+    (!briefDrop || pathname === DISK_SPACE_PAGE) &&
     hasNothingToShow(remote.status, pathname);
   // A page opens on a new route, or another host on a host-scoped page.
   // Range, filter and Containers' view params keep the same header and

@@ -154,7 +154,16 @@ describe("bands over a day of a remote host's history", () => {
   }
 
   it("marks the span still to be copied", async () => {
-    await showDay(["remote-syncing"], "remote-syncing", []);
+    const { requests } = await showDay(
+      ["remote-syncing"],
+      "remote-syncing",
+      []
+    );
+    // The chart's own range, so both are answered from the same tier.
+    expect(requests.mock.calls[0]?.[0]).toMatchObject({
+      from_ms: HOST_NOW - DAY_MS,
+      to_ms: HOST_NOW,
+    });
     expect(bands()).toEqual(["Not synced yet: 10 h to 1 h ago"]);
   });
 

@@ -84,7 +84,9 @@ export function HostConnectionNotice({
   remote: RemoteHostRecord;
   variant?: ErrorStateVariant;
 }) {
-  const reconnecting = useBriefDrop(briefDropEndsMs(remote));
+  const briefDrop = useBriefDrop(briefDropEndsMs(remote));
+  // The focal state stands in for a page with nothing left to read.
+  const reconnecting = briefDrop && variant === "banner";
   if (remote.status.state === "connected" || reconnecting)
     return <ConnectionLine remote={remote} reconnecting={reconnecting} />;
   return <ConnectionCard remote={remote} variant={variant} />;

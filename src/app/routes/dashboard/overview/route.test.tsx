@@ -3,6 +3,7 @@ import { createMockTransport } from "@core/mock-transport";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { renderWithProviders } from "@tests/test-utils";
 import { HostSelectionContext } from "~/lib/host-selection";
+import { HostStoreProvider } from "~/stores/host-store";
 import OverviewRoute from "./route";
 
 const interest = (calls: { command: string; args: unknown[] }[]) =>
@@ -291,4 +292,32 @@ describe("Overview cards menu (D-132)", () => {
       true
     );
   });
+});
+
+it("says a host is reconnecting for 30 seconds after its link drops", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const transport = createMockTransport({
+    autoTick: false,
+    scenarios: ["multi-host"],
+  });
+  const view = renderWithProviders(
+    <HostStoreProvider hostId="remote-studio">
+      <OverviewRoute />
+    </HostStoreProvider>,
+    { transport }
+  );
+  onTestFinished(() => {
+    view.unmount();
+    transport.dispose();
+    vi.useRealTimers();
+  });
+  await screen.findByRole("heading", { name: "Overview" });
+  transport.pushRemoteStatus("remote-studio", {
+    state: "connecting",
+    failure_kind: "unreachable",
+    last_seen_ms: Date.now(),
+  });
+  expect(await screen.findByText("Reconnecting")).toBeVisible();
+  await act(() => vi.advanceTimersByTimeAsync(31_000));
+  expect(screen.queryByText("Reconnecting")).toBeNull();
 });
