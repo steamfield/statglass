@@ -5,6 +5,7 @@ import { MOCK_HIGHLIGHTS } from "@core/mock/disk-space-fixture";
 import type { ScenarioName } from "@core/mock/fixtures";
 import { createMockTransport } from "@core/mock-transport";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { usePollClock } from "@tests/poll-clock";
 import { renderWithProviders } from "@tests/test-utils";
 import { splitPath } from "~/components/largest-folders";
 import { OverviewFoldersCard } from "./folders-card";
@@ -48,6 +49,7 @@ it("shows a row's folder in Finder by its path", async () => {
 });
 
 it("runs the first report only when asked, then shows its folders", async () => {
+  const poll = usePollClock();
   let clock = Date.now();
   const { transport } = setup(["disk-space-unscanned"], () => clock);
   const start = vi.spyOn(transport, "diskSpaceStart");
@@ -63,11 +65,8 @@ it("runs the first report only when asked, then shows its folders", async () => 
   ).toBeVisible();
   expect(start).toHaveBeenCalledWith(expect.anything(), "/", []);
   clock += MOCK_SCAN_MS;
-  const list = await screen.findByRole(
-    "list",
-    { name: "Largest folders" },
-    { timeout: 3000 }
-  );
+  await poll();
+  const list = await screen.findByRole("list", { name: "Largest folders" });
   expect(within(list).getAllByRole("button")).toHaveLength(5);
   expect(screen.getByText("Scanned just now")).toBeVisible();
 });

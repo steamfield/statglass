@@ -1,5 +1,10 @@
 import type { ScenarioName } from "@core/mock/fixtures";
 import { act, screen, waitFor } from "@testing-library/react";
+import {
+  captureLiveStore,
+  expectIdleAcrossTicks,
+  tickingTransport,
+} from "@tests/live-frames";
 import { renderWithProviders } from "@tests/test-utils";
 import PowerRoute from "./route";
 
@@ -36,14 +41,18 @@ describe("Power page at 1 Hz", () => {
         renders.n++;
         return PowerRoute();
       }
-      const r = renderWithProviders(<Spy />, {
-        transportOptions: { now: () => NOW, chartWindow: "1h", scenarios },
-      });
+      const live = captureLiveStore();
+      const transport = tickingTransport({ chartWindow: "1h", scenarios });
+      renderWithProviders(
+        <>
+          <live.Capture />
+          <Spy />
+        </>,
+        { transport }
+      );
       expect(await screen.findByText(title)).toBeInTheDocument();
-      act(() => r.transport.tick());
-      const settled = renders.n;
-      for (let i = 0; i < 5; i++) act(() => r.transport.tick());
-      expect(renders.n).toBe(settled);
+      await act(async () => transport.tick());
+      await expectIdleAcrossTicks(transport, live, () => renders.n, 5);
     }
   );
 });

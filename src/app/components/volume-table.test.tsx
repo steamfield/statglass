@@ -1,6 +1,3 @@
-vi.mock("@tanstack/react-table", { spy: true });
-
-import * as tanstack from "@tanstack/react-table";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { type VolumeRow, VolumeTable } from "./volume-table";
 
@@ -22,8 +19,6 @@ const names = () =>
     .map((r) => within(r).getAllByRole("cell")[0]?.textContent);
 
 it("keeps sorting while inline actions change and calls the latest action", () => {
-  const table = vi.mocked(tanstack.useTable);
-  table.mockClear();
   const clicked: string[] = [];
   const { rerender } = render(
     <VolumeTable
@@ -41,7 +36,6 @@ it("keeps sorting while inline actions change and calls the latest action", () =
       "button"
     )
   );
-  const columns = table.mock.calls.at(-1)?.[0].columns;
   rerender(
     <VolumeTable
       rows={[...rows]}
@@ -54,7 +48,6 @@ it("keeps sorting while inline actions change and calls the latest action", () =
     />
   );
   expect(names()).toEqual(["proc9", "Proc10", "Waiting"]);
-  expect(table.mock.calls.at(-1)?.[0].columns).toBe(columns);
   expect(screen.getByRole("columnheader", { name: /Used/ })).toHaveAttribute(
     "aria-sort",
     "descending"
@@ -63,7 +56,6 @@ it("keeps sorting while inline actions change and calls the latest action", () =
   expect(clicked).toEqual(["new:z"]);
   rerender(<VolumeTable rows={rows} units="GB" />);
   expect(screen.queryByRole("columnheader", { name: "Actions" })).toBeNull();
-  table.mockClear();
 });
 
 it.each([

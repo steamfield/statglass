@@ -9,6 +9,11 @@ import { createMockTransport, type MockTransport } from "@core/mock-transport";
 import { MINUTE_MS } from "@core/time-grid";
 import type { CommandResult } from "@core/transport";
 import { act, screen, waitFor } from "@testing-library/react";
+import {
+  captureLiveStore,
+  expectIdleAcrossTicks,
+  tickingTransport,
+} from "@tests/live-frames";
 import { renderWithProviders } from "@tests/test-utils";
 import { Profiler } from "react";
 import { vi } from "vitest";
@@ -26,11 +31,10 @@ function customRule(metricId: string, id: string, name: string): AlertRule {
 const PRESSURE = customRule("mem.pressure", PRESSURE_ID, "Pressure watch");
 const CPU = customRule("cpu.total", CPU_ID, "Busy Mac");
 
-async function seeded(rules: AlertRule[]): Promise<MockTransport> {
-  const transport = createMockTransport({
-    scenarios: ["alerts"],
-    autoTick: false,
-  });
+async function seeded(
+  rules: AlertRule[],
+  transport = createMockTransport({ scenarios: ["alerts"], autoTick: false })
+): Promise<MockTransport> {
   const saved = await transport.updateSettings({ alerts: { rules } });
   if (saved.status === "error") throw new Error(JSON.stringify(saved.error));
   return transport;
@@ -86,7 +90,7 @@ describe("Rules panel edges", () => {
 
   it("moves the last-fired time on as the minutes pass", async () => {
     vi.useFakeTimers({
-      shouldAdvanceTime: true,
+      now: new Date(2026, 9, 5, 14, 20),
       toFake: ["Date", "setInterval", "clearInterval"],
     });
     const transport = await seeded([PRESSURE]);
@@ -126,21 +130,24 @@ describe("Rules panel edges", () => {
   });
 
   it("does not re-render on a live tick", async () => {
-    const transport = await seeded([PRESSURE, CPU]);
+    const transport = await seeded(
+      [PRESSURE, CPU],
+      tickingTransport({ scenarios: ["alerts"] })
+    );
     let renders = 0;
+    const live = captureLiveStore();
     renderWithProviders(
-      <Profiler id="rules" onRender={() => (renders += 1)}>
-        <RulesPanel onEdit={vi.fn()} />
-      </Profiler>,
+      <>
+        <live.Capture />
+        <Profiler id="rules" onRender={() => (renders += 1)}>
+          <RulesPanel onEdit={vi.fn()} />
+        </Profiler>
+      </>,
       { transport }
     );
     await screen.findByText("Last fired 1 h ago");
     await act(async () => {});
-    const settled = renders;
-    for (let tick = 0; tick < 3; tick++) {
-      await act(async () => transport.tick());
-    }
-    expect(renders).toBe(settled);
+    await expectIdleAcrossTicks(transport, live, () => renders);
   });
 
   it("shows no last-fired line when the alerts could not be read", async () => {

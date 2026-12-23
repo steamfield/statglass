@@ -1,10 +1,12 @@
 import { MOCK_SCAN_MS } from "@core/mock/disk-space";
 import { unwrap } from "@core/transport";
 import { screen, waitFor } from "@testing-library/react";
+import { usePollClock } from "@tests/poll-clock";
 import { renderWithProviders } from "@tests/test-utils";
 import { useState } from "react";
 import { expect, it, vi } from "vitest";
 import {
+  currentSpaceStatus,
   useSpaceHighlights,
   useSpaceScan,
   useSpaceStatus,
@@ -22,7 +24,14 @@ function Status({ name }: { name: string }) {
       : status.data
         ? "idle"
         : "loading";
-  return <p>{`${name}: ${phase}`}</p>;
+  return (
+    <>
+      <p>{`${name}: ${phase}`}</p>
+      {currentSpaceStatus(status)?.phase === "scanning" && (
+        <p>{name} scan active</p>
+      )}
+    </>
+  );
 }
 
 function StartScan() {
@@ -35,6 +44,7 @@ function StartScan() {
 }
 
 it("stops polling and reports no running scan once the status read fails", async () => {
+  const poll = usePollClock();
   const { transport, user } = renderWithProviders(
     <>
       <Status name="status" />
@@ -45,15 +55,18 @@ it("stops polling and reports no running scan once the status read fails", async
   await screen.findByText("status: idle");
   await user.click(screen.getByRole("button", { name: "Start scan" }));
   await screen.findByText("status: scanning");
+  expect(screen.getByText("status scan active")).toBeVisible();
 
   const read = vi
     .spyOn(transport, "diskSpaceStatus")
     .mockRejectedValue(new Error("connection lost"));
-  await screen.findByText("status: error", {}, { timeout: 3000 });
+  await poll();
+  await screen.findByText("status: error");
+  expect(screen.queryByText("status scan active")).toBeNull();
   const calls = read.mock.calls.length;
-  await new Promise((resolve) => setTimeout(resolve, 2500));
+  await poll(5);
   expect(read.mock.calls.length).toBe(calls);
-}, 10_000);
+});
 
 function StartBehindTheCache() {
   const transport = useTransport();
@@ -98,6 +111,7 @@ function Highlights() {
 }
 
 it("reads the kept summary once when a scan ends under several observers", async () => {
+  const poll = usePollClock();
   let now = 1_700_000_000_000;
   const { transport, user } = renderWithProviders(
     <>
@@ -115,9 +129,10 @@ it("reads the kept summary once when a scan ends under several observers", async
   await waitFor(() => expect(reads).toHaveBeenCalledTimes(0));
 
   now += MOCK_SCAN_MS;
-  await screen.findByText("sidebar: idle", {}, { timeout: 3000 });
+  await poll();
+  await screen.findByText("sidebar: idle");
   await screen.findByText("page: idle");
   await waitFor(() => expect(reads).toHaveBeenCalledTimes(1));
-  await new Promise((resolve) => setTimeout(resolve, 200));
+  await poll(5);
   expect(reads).toHaveBeenCalledTimes(1);
-}, 10_000);
+});

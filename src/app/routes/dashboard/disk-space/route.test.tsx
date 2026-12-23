@@ -5,6 +5,7 @@ import { createMockTransport } from "@core/mock-transport";
 import { diskSpaceKeys, hostKeys } from "@core/query-keys";
 import { unwrap } from "@core/transport";
 import { act, screen, waitFor, within } from "@testing-library/react";
+import { usePollClock as installPollClock } from "@tests/poll-clock";
 import { createTestQueryClient, renderWithProviders } from "@tests/test-utils";
 import { Profiler, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -12,14 +13,8 @@ import { HostSelectionContext } from "~/lib/host-selection";
 import { HostStoreProvider } from "~/stores/host-store";
 import DiskSpaceRoute from "./route";
 
-// A scan polls once a second; give a poll room to land.
-const POLL = { timeout: 3000 };
-
-function scanTest(name: string, run: () => Promise<void>) {
-  it(name, { timeout: 15_000 }, run);
-}
-
 function setup(route = "/", scenarios: ScenarioName[] = []) {
+  const poll = installPollClock();
   let t = Date.now();
   const transport = createMockTransport({
     now: () => t,
@@ -30,8 +25,9 @@ function setup(route = "/", scenarios: ScenarioName[] = []) {
   return {
     ...result,
     /** Moves the mock scan's clock; the next poll sees it. */
-    advance: (ms: number) => {
+    advance: async (ms: number) => {
       t += ms;
+      await poll();
     },
   };
 }
@@ -50,65 +46,60 @@ async function scanBoot(r: ReturnType<typeof setup>) {
 }
 
 async function finish(r: ReturnType<typeof setup>) {
-  r.advance(MOCK_SCAN_MS);
-  await screen.findByRole("button", { name: "Scan again" }, POLL);
+  await r.advance(MOCK_SCAN_MS);
+  await screen.findByRole("button", { name: "Scan again" });
 }
 
 describe("Disk space landing", () => {
-  scanTest(
-    "shows every kept folder and rescans the boot volume with the selected includes",
-    async () => {
-      const r = setup();
-      const { user } = r;
+  it("shows every kept folder and rescans the boot volume with the selected includes", async () => {
+    const r = setup();
+    const { user } = r;
 
-      const card = await screen.findByRole("region", {
-        name: "Largest folders",
-      });
-      expect(within(card).getByText("Scanned 3 days ago")).toBeVisible();
-      expect(
-        within(card).getByText(
-          "From the last scan of Macintosh HD. Scanning again rebuilds the full breakdown."
-        )
-      ).toBeVisible();
-      const list = within(card).getByRole("list", { name: "Largest folders" });
-      expect(
-        within(list)
-          .getAllByRole("button")
-          .map((row) => row.title)
-      ).toEqual(MOCK_HIGHLIGHTS.folders.map((folder) => folder.path));
-      expect(
-        screen.getByRole("button", { name: "Scan Macintosh HD" })
-      ).toHaveAttribute("data-variant", "outline");
-      expect(
-        screen.getByRole("button", { name: "Scan SanDisk Extreme" })
-      ).toHaveAttribute("data-variant", "outline");
-      expect(
-        within(card).getByRole("button", { name: "Scan again" })
-      ).toHaveAttribute("data-variant", "default");
+    const card = await screen.findByRole("region", {
+      name: "Largest folders",
+    });
+    expect(within(card).getByText("Scanned 3 days ago")).toBeVisible();
+    expect(
+      within(card).getByText(
+        "From the last scan of Macintosh HD. Scanning again rebuilds the full breakdown."
+      )
+    ).toBeVisible();
+    const list = within(card).getByRole("list", { name: "Largest folders" });
+    expect(
+      within(list)
+        .getAllByRole("button")
+        .map((row) => row.title)
+    ).toEqual(MOCK_HIGHLIGHTS.folders.map((folder) => folder.path));
+    expect(
+      screen.getByRole("button", { name: "Scan Macintosh HD" })
+    ).toHaveAttribute("data-variant", "outline");
+    expect(
+      screen.getByRole("button", { name: "Scan SanDisk Extreme" })
+    ).toHaveAttribute("data-variant", "outline");
+    expect(
+      within(card).getByRole("button", { name: "Scan again" })
+    ).toHaveAttribute("data-variant", "default");
 
-      await user.click(
-        screen.getByText("Protected locations · 7 of 7 skipped")
-      );
-      await user.click(screen.getByRole("checkbox", { name: "Downloads" }));
-      await user.click(screen.getByRole("button", { name: "Scan again" }));
-      await screen.findByText(/Scanning · about/);
-      expect(
-        screen.queryByRole("region", { name: "Largest folders" })
-      ).toBeNull();
+    await user.click(screen.getByText("Protected locations · 7 of 7 skipped"));
+    await user.click(screen.getByRole("checkbox", { name: "Downloads" }));
+    await user.click(screen.getByRole("button", { name: "Scan again" }));
+    await screen.findByText(/Scanning · about/);
+    expect(
+      screen.queryByRole("region", { name: "Largest folders" })
+    ).toBeNull();
 
-      r.advance(MOCK_SCAN_MS);
-      expect(
-        await screen.findByText(/6 locations protected by macOS/, {}, POLL)
-      ).toBeVisible();
-      expect(
-        screen.getByRole("heading", { name: "In Macintosh HD" })
-      ).toBeVisible();
-      await user.click(screen.getByText("Skipped folders"));
-      expect(screen.getByText(/Protected by macOS:/)).not.toHaveTextContent(
-        "Downloads"
-      );
-    }
-  );
+    await r.advance(MOCK_SCAN_MS);
+    expect(
+      await screen.findByText(/6 locations protected by macOS/)
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "In Macintosh HD" })
+    ).toBeVisible();
+    await user.click(screen.getByText("Skipped folders"));
+    expect(screen.getByText(/Protected by macOS:/)).not.toHaveTextContent(
+      "Downloads"
+    );
+  });
 
   it("shows the summary and keeps every picker scan secondary on a boot link", async () => {
     setup("/?vol=/");
@@ -249,90 +240,81 @@ describe("Disk space landing states", () => {
     }
   );
 
-  scanTest(
-    "preserves the open picker and its focus while a finished scan refreshes highlights",
-    async () => {
-      const r = setup();
-      await scanBoot(r);
+  it("preserves the open picker and its focus while a finished scan refreshes highlights", async () => {
+    const r = setup();
+    await scanBoot(r);
+    await r.user.click(
+      within(screen.getByRole("navigation", { name: "Folder path" })).getByRole(
+        "button",
+        { name: "Volumes" }
+      )
+    );
+    await r.user.click(
+      await screen.findByText("Protected locations · 7 of 7 skipped")
+    );
+    expect(screen.getByRole("button", { name: "Scan again" })).toBeDisabled();
+    await r.user.click(screen.getByRole("checkbox", { name: "Downloads" }));
+    expect(screen.getByRole("checkbox", { name: "Downloads" })).toHaveFocus();
+
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const highlights = r.transport.diskSpaceHighlights;
+    vi.spyOn(r.transport, "diskSpaceHighlights").mockImplementation(
+      async (host) => {
+        await held;
+        return highlights(host);
+      }
+    );
+    try {
+      await r.advance(MOCK_SCAN_MS);
+      expect(
+        await screen.findByRole("button", { name: "Open report" })
+      ).toBeVisible();
+      expect(screen.getByRole("checkbox", { name: "Downloads" })).toHaveFocus();
+      expect(screen.getByRole("checkbox", { name: "Downloads" })).toBeChecked();
+    } finally {
+      release();
+    }
+  });
+
+  it("keeps the picker visible on return from a report while highlights refresh", async () => {
+    const r = setup();
+    await scanBoot(r);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const highlights = r.transport.diskSpaceHighlights;
+    vi.spyOn(r.transport, "diskSpaceHighlights").mockImplementation(
+      async (host) => {
+        await held;
+        return highlights(host);
+      }
+    );
+    try {
+      await finish(r);
+      await waitFor(() =>
+        expect(
+          r.queryClient.isFetching({
+            queryKey: diskSpaceKeys.highlights(MOCK_HOST_ID),
+          })
+        ).toBe(1)
+      );
       await r.user.click(
         within(
           screen.getByRole("navigation", { name: "Folder path" })
         ).getByRole("button", { name: "Volumes" })
       );
-      await r.user.click(
-        await screen.findByText("Protected locations · 7 of 7 skipped")
-      );
-      expect(screen.getByRole("button", { name: "Scan again" })).toBeDisabled();
-      await r.user.click(screen.getByRole("checkbox", { name: "Downloads" }));
-      expect(screen.getByRole("checkbox", { name: "Downloads" })).toHaveFocus();
-
-      let release = () => {};
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      const highlights = r.transport.diskSpaceHighlights;
-      vi.spyOn(r.transport, "diskSpaceHighlights").mockImplementation(
-        async (host) => {
-          await held;
-          return highlights(host);
-        }
-      );
-      try {
-        r.advance(MOCK_SCAN_MS);
-        expect(
-          await screen.findByRole("button", { name: "Open report" }, POLL)
-        ).toBeVisible();
-        expect(
-          screen.getByRole("checkbox", { name: "Downloads" })
-        ).toHaveFocus();
-        expect(
-          screen.getByRole("checkbox", { name: "Downloads" })
-        ).toBeChecked();
-      } finally {
-        release();
-      }
+      expect(
+        screen.getByRole("region", { name: "Volumes to scan" })
+      ).toBeVisible();
+      expect(screen.queryByText("Loading volumes…")).toBeNull();
+    } finally {
+      release();
     }
-  );
-
-  scanTest(
-    "keeps the picker visible on return from a report while highlights refresh",
-    async () => {
-      const r = setup();
-      await scanBoot(r);
-      let release = () => {};
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      const highlights = r.transport.diskSpaceHighlights;
-      vi.spyOn(r.transport, "diskSpaceHighlights").mockImplementation(
-        async (host) => {
-          await held;
-          return highlights(host);
-        }
-      );
-      try {
-        await finish(r);
-        await waitFor(() =>
-          expect(
-            r.queryClient.isFetching({
-              queryKey: diskSpaceKeys.highlights(MOCK_HOST_ID),
-            })
-          ).toBe(1)
-        );
-        await r.user.click(
-          within(
-            screen.getByRole("navigation", { name: "Folder path" })
-          ).getByRole("button", { name: "Volumes" })
-        );
-        expect(
-          screen.getByRole("region", { name: "Volumes to scan" })
-        ).toBeVisible();
-        expect(screen.queryByText("Loading volumes…")).toBeNull();
-      } finally {
-        release();
-      }
-    }
-  );
+  });
 
   it("keeps a shown summary when refreshing it fails", async () => {
     const r = setup();
@@ -426,84 +408,78 @@ describe("Disk space landing states", () => {
 });
 
 describe("Disk space", () => {
-  scanTest(
-    "restores the named folder and sort when its old ID names another folder",
-    async () => {
-      const r = setup();
-      await scanBoot(r);
-      await finish(r);
-      await r.user.click(row(/^Users, /));
-      await screen.findByRole("heading", { name: "In Users" });
-      await r.user.click(
-        within(contents()).getByRole("button", { name: "Name" })
-      );
-      act(() => row(/^riley, /).focus());
-      const read = r.transport.diskSpaceSubtree;
-      const locate = r.transport.diskSpaceLocate;
-      r.transport.diskSpaceLocate = async (host, report, parts, largest) => {
-        const result = await locate(host, report, parts, largest);
-        if (result.status === "ok" && parts.join("/") === "Users")
-          return {
-            status: "ok",
-            data: { ...result.data, node: 99999, previous_bytes: 240000000000 },
-          };
-        return result;
-      };
-      r.transport.diskSpaceSubtree = async (host, report, node) => {
-        const users = await locate(host, report, ["Users"], null);
-        if (users.status === "ok") {
-          if (node === 99999) return read(host, report, users.data.node);
-          if (node === users.data.node) return read(host, report, null);
-        }
-        return read(host, report, node);
-      };
-      await r.user.click(screen.getByRole("button", { name: "Scan again" }));
-      await screen.findByText(/Scanning · about/);
-      await finish(r);
-      await waitFor(() => expect(row(/^riley, /)).toHaveFocus());
-      expect(
-        within(contents()).getByRole("columnheader", { name: "Name" })
-      ).toHaveAttribute("aria-sort", "ascending");
-      expect(screen.getByText(/This folder.*down/)).toBeVisible();
-      await r.user.click(row(/^riley, /));
-      await screen.findByRole("heading", { name: "In riley" });
-      expect(await screen.findByText(/This folder.*unchanged/)).toBeVisible();
-    }
-  );
+  it("restores the named folder and sort when its old ID names another folder", async () => {
+    const r = setup();
+    await scanBoot(r);
+    await finish(r);
+    await r.user.click(row(/^Users, /));
+    await screen.findByRole("heading", { name: "In Users" });
+    await r.user.click(
+      within(contents()).getByRole("button", { name: "Name" })
+    );
+    act(() => row(/^riley, /).focus());
+    const read = r.transport.diskSpaceSubtree;
+    const locate = r.transport.diskSpaceLocate;
+    r.transport.diskSpaceLocate = async (host, report, parts, largest) => {
+      const result = await locate(host, report, parts, largest);
+      if (result.status === "ok" && parts.join("/") === "Users")
+        return {
+          status: "ok",
+          data: { ...result.data, node: 99999, previous_bytes: 240000000000 },
+        };
+      return result;
+    };
+    r.transport.diskSpaceSubtree = async (host, report, node) => {
+      const users = await locate(host, report, ["Users"], null);
+      if (users.status === "ok") {
+        if (node === 99999) return read(host, report, users.data.node);
+        if (node === users.data.node) return read(host, report, null);
+      }
+      return read(host, report, node);
+    };
+    await r.user.click(screen.getByRole("button", { name: "Scan again" }));
+    await screen.findByText(/Scanning · about/);
+    await finish(r);
+    await waitFor(() => expect(row(/^riley, /)).toHaveFocus());
+    expect(
+      within(contents()).getByRole("columnheader", { name: "Name" })
+    ).toHaveAttribute("aria-sort", "ascending");
+    expect(screen.getByText(/This folder.*down/)).toBeVisible();
+    await r.user.click(row(/^riley, /));
+    await screen.findByRole("heading", { name: "In riley" });
+    expect(await screen.findByText(/This folder.*unchanged/)).toBeVisible();
+  });
 
-  scanTest(
-    "returns to the nearest retained folder without claiming deletion",
-    async () => {
-      const r = setup();
-      await scanBoot(r);
-      await finish(r);
-      await r.user.click(row(/^Users, /));
-      await r.user.click(await screen.findByRole("row", { name: /^riley, / }));
-      await screen.findByRole("heading", { name: "In riley" });
-      const locate = r.transport.diskSpaceLocate;
-      r.transport.diskSpaceLocate = async (host, id, parts, index) =>
-        locate(host, id, [...parts.slice(0, 1), "gone"], index);
-      await r.user.click(screen.getByRole("button", { name: "Scan again" }));
-      await screen.findByText(/Scanning · about/);
-      await finish(r);
-      expect(
-        await screen.findByText("Folder no longer shown. Returned to Users.")
-      ).toBeVisible();
-      expect(screen.getByRole("heading", { name: "In Users" })).toHaveFocus();
-      expect(screen.queryByText(/This folder ·/)).toBeNull();
-    }
-  );
+  it("returns to the nearest retained folder without claiming deletion", async () => {
+    const r = setup();
+    await scanBoot(r);
+    await finish(r);
+    await r.user.click(row(/^Users, /));
+    await r.user.click(await screen.findByRole("row", { name: /^riley, / }));
+    await screen.findByRole("heading", { name: "In riley" });
+    const locate = r.transport.diskSpaceLocate;
+    r.transport.diskSpaceLocate = async (host, id, parts, index) =>
+      locate(host, id, [...parts.slice(0, 1), "gone"], index);
+    await r.user.click(screen.getByRole("button", { name: "Scan again" }));
+    await screen.findByText(/Scanning · about/);
+    await finish(r);
+    expect(
+      await screen.findByText("Folder no longer shown. Returned to Users.")
+    ).toBeVisible();
+    expect(screen.getByRole("heading", { name: "In Users" })).toHaveFocus();
+    expect(screen.queryByText(/This folder ·/)).toBeNull();
+  });
 
-  scanTest("keeps independent navigation during a rescan", async () => {
+  it("keeps independent navigation during a rescan", async () => {
     const r = setup();
     await scanBoot(r);
     await finish(r);
     await r.user.click(screen.getByRole("radio", { name: "Largest files" }));
     await r.user.click(screen.getByRole("button", { name: "Scan again" }));
     await screen.findByText(/Scanning · about/);
-    r.advance(MOCK_SCAN_MS - 100);
+    await r.advance(MOCK_SCAN_MS - 100);
     await r.user.click(
-      await screen.findByRole("row", { name: /^Users, .*folder$/ }, POLL)
+      await screen.findByRole("row", { name: /^Users, .*folder$/ })
     );
     await screen.findByRole("heading", { name: "In Users" });
     await finish(r);
@@ -514,41 +490,36 @@ describe("Disk space", () => {
   });
 });
 describe("Disk space report", () => {
-  scanTest(
-    "fills the report in while scanning, then shows the finished breakdown",
-    async () => {
-      const r = setup();
-      await scanBoot(r);
-      expect(search(r).get("vol")).toBe("/");
-      // Top-level folders are listed at once: a running one with what it has
-      // so far, one the scan has not reached yet as waiting.
-      expect(row(/^Users, scanning/)).toHaveTextContent(/MB so far/);
-      expect(row(/^Applications, scanning, Waiting/)).toHaveTextContent(
-        "Waiting"
-      );
-      expect(
-        screen.getByRole("radio", { name: "Largest files" })
-      ).toBeDisabled();
-      await finish(r);
-      // The finished tree replaces the last in-progress poll.
-      await waitFor(() =>
-        expect(within(contents()).queryByText(/so far|Waiting/)).toBeNull()
-      );
-      expect(row(/^Other/)).toBeVisible();
-      expect(row(/^Users, 234 GB, folder/)).toHaveTextContent("1,434");
-      expect(
-        screen.getByRole("img", { name: /^Treemap of Macintosh HD/ })
-      ).toBeVisible();
-      expect(screen.queryByText(/Scanning · about/)).toBeNull();
-      expect(
-        screen.getByText(/7 locations protected by macOS and 312 folders/)
-      ).toBeVisible();
-      await r.user.click(screen.getByText("Skipped folders"));
-      expect(screen.getByText(/Protected by macOS: Desktop/)).toBeVisible();
-    }
-  );
+  it("fills the report in while scanning, then shows the finished breakdown", async () => {
+    const r = setup();
+    await scanBoot(r);
+    expect(search(r).get("vol")).toBe("/");
+    // Top-level folders are listed at once: a running one with what it has
+    // so far, one the scan has not reached yet as waiting.
+    expect(row(/^Users, scanning/)).toHaveTextContent(/MB so far/);
+    expect(row(/^Applications, scanning, Waiting/)).toHaveTextContent(
+      "Waiting"
+    );
+    expect(screen.getByRole("radio", { name: "Largest files" })).toBeDisabled();
+    await finish(r);
+    // The finished tree replaces the last in-progress poll.
+    await waitFor(() =>
+      expect(within(contents()).queryByText(/so far|Waiting/)).toBeNull()
+    );
+    expect(row(/^Other/)).toBeVisible();
+    expect(row(/^Users, 234 GB, folder/)).toHaveTextContent("1,434");
+    expect(
+      screen.getByRole("img", { name: /^Treemap of Macintosh HD/ })
+    ).toBeVisible();
+    expect(screen.queryByText(/Scanning · about/)).toBeNull();
+    expect(
+      screen.getByText(/7 locations protected by macOS and 312 folders/)
+    ).toBeVisible();
+    await r.user.click(screen.getByText("Skipped folders"));
+    expect(screen.getByText(/Protected by macOS: Desktop/)).toBeVisible();
+  });
 
-  scanTest("does not open a folder that is still scanning", async () => {
+  it("does not open a folder that is still scanning", async () => {
     const r = setup();
     await scanBoot(r);
     act(() => row(/^Users, scanning/).focus());
@@ -558,46 +529,38 @@ describe("Disk space report", () => {
     ).not.toHaveTextContent("Users");
   });
 
-  scanTest(
-    "drills down and back up with Finder's keys and the breadcrumb",
-    async () => {
-      const r = setup();
-      await scanBoot(r);
-      await finish(r);
-      const path = () =>
-        screen.getByRole("navigation", { name: "Folder path" });
-      act(() => row(/^Users, /).focus());
-      await r.user.keyboard("{Enter}");
-      await waitFor(() =>
-        expect(path()).toHaveTextContent(/Macintosh HDUsers$/)
-      );
-      act(() => row(/^riley, /).focus());
-      await r.user.keyboard("{Meta>}{ArrowDown}{/Meta}");
-      await waitFor(() => expect(path()).toHaveTextContent(/Usersriley$/));
-      expect(row(/^Projects, /)).toBeVisible();
-      act(() => row(/^Projects, /).focus());
-      await r.user.keyboard("{Meta>}{ArrowUp}{/Meta}");
-      await waitFor(() => expect(path()).not.toHaveTextContent("riley"));
-      act(() => row(/^riley, /).focus());
-      await r.user.keyboard("{Escape}");
-      await waitFor(() =>
-        expect(
-          screen.getByRole("heading", { name: "In Macintosh HD" })
-        ).toBeVisible()
-      );
-      await r.user.click(
-        within(path()).getByRole("button", { name: "Volumes" })
-      );
+  it("drills down and back up with Finder's keys and the breadcrumb", async () => {
+    const r = setup();
+    await scanBoot(r);
+    await finish(r);
+    const path = () => screen.getByRole("navigation", { name: "Folder path" });
+    act(() => row(/^Users, /).focus());
+    await r.user.keyboard("{Enter}");
+    await waitFor(() => expect(path()).toHaveTextContent(/Macintosh HDUsers$/));
+    act(() => row(/^riley, /).focus());
+    await r.user.keyboard("{Meta>}{ArrowDown}{/Meta}");
+    await waitFor(() => expect(path()).toHaveTextContent(/Usersriley$/));
+    expect(row(/^Projects, /)).toBeVisible();
+    act(() => row(/^Projects, /).focus());
+    await r.user.keyboard("{Meta>}{ArrowUp}{/Meta}");
+    await waitFor(() => expect(path()).not.toHaveTextContent("riley"));
+    act(() => row(/^riley, /).focus());
+    await r.user.keyboard("{Escape}");
+    await waitFor(() =>
       expect(
-        await screen.findByRole("button", { name: "Open report" })
-      ).toBeVisible();
-      expect(search(r).get("vol")).toBeNull();
-      await r.user.click(screen.getByRole("button", { name: "Open report" }));
-      expect(await screen.findByText("Used")).toBeVisible();
-    }
-  );
+        screen.getByRole("heading", { name: "In Macintosh HD" })
+      ).toBeVisible()
+    );
+    await r.user.click(within(path()).getByRole("button", { name: "Volumes" }));
+    expect(
+      await screen.findByRole("button", { name: "Open report" })
+    ).toBeVisible();
+    expect(search(r).get("vol")).toBeNull();
+    await r.user.click(screen.getByRole("button", { name: "Open report" }));
+    expect(await screen.findByText("Used")).toBeVisible();
+  });
 
-  scanTest("enters protected locations only when included", async () => {
+  it("enters protected locations only when included", async () => {
     const r = setup();
     await r.user.click(
       await screen.findByText("Protected locations · 7 of 7 skipped")
@@ -615,54 +578,48 @@ describe("Disk space report", () => {
     expect(note).toHaveTextContent("Documents");
   });
 
-  scanTest(
-    "lists the largest files and copies a path as Finder shows it",
-    async () => {
-      const r = setup();
-      await scanBoot(r);
-      await finish(r);
-      await r.user.click(screen.getByRole("radio", { name: "Largest files" }));
-      const table = await screen.findByRole("table", { name: "Largest files" });
-      const first = within(table).getAllByRole("row")[1] as HTMLElement;
-      expect(first).toHaveTextContent("census.parquet");
-      expect(first).toHaveTextContent("Users/riley/Projects/opendata/data");
-      await r.user.click(
-        within(first).getByRole("button", {
-          name: "Copy the path of census.parquet",
-        })
-      );
-      await waitFor(async () =>
-        expect(await navigator.clipboard.readText()).toBe(
-          "/Users/riley/Projects/opendata/data/census.parquet"
-        )
-      );
-      expect(screen.getByText("Path copied")).toBeVisible();
-    }
-  );
+  it("lists the largest files and copies a path as Finder shows it", async () => {
+    const r = setup();
+    await scanBoot(r);
+    await finish(r);
+    await r.user.click(screen.getByRole("radio", { name: "Largest files" }));
+    const table = await screen.findByRole("table", { name: "Largest files" });
+    const first = within(table).getAllByRole("row")[1] as HTMLElement;
+    expect(first).toHaveTextContent("census.parquet");
+    expect(first).toHaveTextContent("Users/riley/Projects/opendata/data");
+    await r.user.click(
+      within(first).getByRole("button", {
+        name: "Copy the path of census.parquet",
+      })
+    );
+    await waitFor(async () =>
+      expect(await navigator.clipboard.readText()).toBe(
+        "/Users/riley/Projects/opendata/data/census.parquet"
+      )
+    );
+    expect(screen.getByText("Path copied")).toBeVisible();
+  });
 
-  scanTest(
-    "marks the volume being scanned and leads back to its scan",
-    async () => {
-      const r = setup();
-      await scanBoot(r);
-      const path = screen.getByRole("navigation", { name: "Folder path" });
-      await r.user.click(within(path).getByRole("button", { name: "Volumes" }));
-      // Another volume can't start while this one runs.
-      expect(
-        await screen.findByRole("button", { name: "Scan SanDisk Extreme" })
-      ).toBeDisabled();
-      expect(
-        screen.queryByRole("button", { name: "Scan Macintosh HD" })
-      ).toBeNull();
-      await r.user.click(
-        screen.getByRole("button", { name: "Show the scan of Macintosh HD" })
-      );
-      expect(await screen.findByText(/Scanning · about/)).toBeVisible();
-      expect(search(r).get("vol")).toBe("/");
-    }
-  );
+  it("marks the volume being scanned and leads back to its scan", async () => {
+    const r = setup();
+    await scanBoot(r);
+    const path = screen.getByRole("navigation", { name: "Folder path" });
+    await r.user.click(within(path).getByRole("button", { name: "Volumes" }));
+    // Another volume can't start while this one runs.
+    expect(
+      await screen.findByRole("button", { name: "Scan SanDisk Extreme" })
+    ).toBeDisabled();
+    expect(
+      screen.queryByRole("button", { name: "Scan Macintosh HD" })
+    ).toBeNull();
+    await r.user.click(
+      screen.getByRole("button", { name: "Show the scan of Macintosh HD" })
+    );
+    expect(await screen.findByText(/Scanning · about/)).toBeVisible();
+    expect(search(r).get("vol")).toBe("/");
+  });
 
-  scanTest("keeps the previous report when a rescan is cancelled", async () => {
+  it("keeps the previous report when a rescan is cancelled", async () => {
     const r = setup();
     await scanBoot(r);
     await finish(r);
@@ -682,18 +639,16 @@ describe("Disk space report", () => {
     ).toBeVisible();
   });
 
-  scanTest("says why a scan failed when its volume disconnects", async () => {
+  it("says why a scan failed when its volume disconnects", async () => {
     const r = setup("/", ["disk-space-eject"]);
     await r.user.click(
       await screen.findByRole("button", { name: "Scan SanDisk Extreme" })
     );
     await screen.findByText(/Scanning · about/);
-    r.advance(MOCK_SCAN_MS);
+    await r.advance(MOCK_SCAN_MS);
     expect(
       await screen.findByText(
-        "Couldn't finish scanning SanDisk Extreme: the volume was disconnected.",
-        {},
-        POLL
+        "Couldn't finish scanning SanDisk Extreme: the volume was disconnected."
       )
     ).toBeVisible();
     expect(
@@ -703,37 +658,38 @@ describe("Disk space report", () => {
 });
 
 describe("Disk space outside a local scan", () => {
-  scanTest(
-    "does not re-render a finished report on the 1 Hz tick",
-    async () => {
-      let commits = 0;
-      let t = 1_700_000_000_000;
-      const transport = createMockTransport({ now: () => t, autoTick: false });
-      const r = renderWithProviders(
-        <Profiler id="space" onRender={() => commits++}>
-          <DiskSpaceRoute />
-        </Profiler>,
-        { transport, route: "/" }
-      );
-      await r.user.click(
-        await screen.findByRole("button", { name: "Scan Macintosh HD" })
-      );
-      t += MOCK_SCAN_MS;
-      await screen.findByRole("button", { name: "Scan again" }, POLL);
-      await waitFor(() =>
-        expect(within(contents()).queryByText("Scanning…")).toBeNull()
-      );
-      const before = commits;
-      act(() => {
-        for (let i = 0; i < 3; i++) transport.tick();
-      });
-      expect(commits).toBe(before);
-    }
-  );
+  it("does not re-render a finished report on the 1 Hz tick", async () => {
+    let commits = 0;
+    const poll = installPollClock();
+    let t = 1_700_000_000_000;
+    const transport = createMockTransport({ now: () => t, autoTick: false });
+    const r = renderWithProviders(
+      <Profiler id="space" onRender={() => commits++}>
+        <DiskSpaceRoute />
+      </Profiler>,
+      { transport, route: "/" }
+    );
+    await r.user.click(
+      await screen.findByRole("button", { name: "Scan Macintosh HD" })
+    );
+    await screen.findByText(/Scanning · about/);
+    t += MOCK_SCAN_MS;
+    await poll();
+    await screen.findByRole("button", { name: "Scan again" });
+    await waitFor(() =>
+      expect(within(contents()).queryByText("Scanning…")).toBeNull()
+    );
+    const before = commits;
+    act(() => {
+      for (let i = 0; i < 3; i++) transport.tick();
+    });
+    expect(commits).toBe(before);
+  });
 });
 
 /** Disk › Space on the `linux-host` peer, linux-tailscale (D-117). */
 function remoteSetup() {
+  const poll = installPollClock();
   let t = 1_700_000_000_000;
   const transport = createMockTransport({
     now: () => t,
@@ -748,56 +704,53 @@ function remoteSetup() {
   );
   return {
     ...result,
-    advance: (ms: number) => {
+    advance: async (ms: number) => {
       t += ms;
+      await poll();
     },
   };
 }
 
 describe("Disk › Space on a remote Linux host (D-117)", () => {
-  scanTest(
-    "scans the host's mounts and copies its paths, with no Reveal in Finder",
-    async () => {
-      const r = remoteSetup();
-      const volumes = await screen.findByRole("region", {
-        name: "Volumes to scan",
-      });
-      for (const mount of ["/", "/boot", "/boot/efi"])
-        expect(
-          within(volumes).getByRole("button", { name: `Scan ${mount}` })
-        ).toBeEnabled();
-      // Nothing on Linux is protected the way macOS protects folders.
-      expect(screen.queryByText(/Protected locations/)).toBeNull();
-      expect(screen.queryByText(/macOS/)).toBeNull();
-      await r.user.click(screen.getByRole("button", { name: "Scan /" }));
-      await screen.findByText(/Scanning · about/);
-      r.advance(MOCK_SCAN_MS);
-      await screen.findByRole("button", { name: "Scan again" }, POLL);
-      expect(screen.getByText("/ · 141 GB of 155 GB used")).toBeVisible();
+  it("scans the host's mounts and copies its paths, with no Reveal in Finder", async () => {
+    const r = remoteSetup();
+    const volumes = await screen.findByRole("region", {
+      name: "Volumes to scan",
+    });
+    for (const mount of ["/", "/boot", "/boot/efi"])
       expect(
-        screen.getByText(
-          /no file accounts for: snapshots and filesystem metadata\./
-        )
-      ).toBeVisible();
-      const path = () =>
-        screen.getByRole("navigation", { name: "Folder path" });
-      act(() => row(/^var, /).focus());
-      await r.user.keyboard("{Enter}");
-      await waitFor(() => expect(path()).toHaveTextContent(/\/var$/));
-      expect(screen.queryByRole("button", { name: /in Finder$/ })).toBeNull();
-      await r.user.click(
-        within(row(/^lib, /)).getByRole("button", {
-          name: "Copy the path of lib",
-        })
-      );
-      await waitFor(async () =>
-        expect(await navigator.clipboard.readText()).toBe("/var/lib")
-      );
-      // The host's scan is its own: this Mac's stays idle.
-      const local = await r.transport.diskSpaceStatus(MOCK_HOST_ID);
-      expect(local.status === "ok" && local.data.phase).toBe("idle");
-    }
-  );
+        within(volumes).getByRole("button", { name: `Scan ${mount}` })
+      ).toBeEnabled();
+    // Nothing on Linux is protected the way macOS protects folders.
+    expect(screen.queryByText(/Protected locations/)).toBeNull();
+    expect(screen.queryByText(/macOS/)).toBeNull();
+    await r.user.click(screen.getByRole("button", { name: "Scan /" }));
+    await screen.findByText(/Scanning · about/);
+    await r.advance(MOCK_SCAN_MS);
+    await screen.findByRole("button", { name: "Scan again" });
+    expect(screen.getByText("/ · 141 GB of 155 GB used")).toBeVisible();
+    expect(
+      screen.getByText(
+        /no file accounts for: snapshots and filesystem metadata\./
+      )
+    ).toBeVisible();
+    const path = () => screen.getByRole("navigation", { name: "Folder path" });
+    act(() => row(/^var, /).focus());
+    await r.user.keyboard("{Enter}");
+    await waitFor(() => expect(path()).toHaveTextContent(/\/var$/));
+    expect(screen.queryByRole("button", { name: /in Finder$/ })).toBeNull();
+    await r.user.click(
+      within(row(/^lib, /)).getByRole("button", {
+        name: "Copy the path of lib",
+      })
+    );
+    await waitFor(async () =>
+      expect(await navigator.clipboard.readText()).toBe("/var/lib")
+    );
+    // The host's scan is its own: this Mac's stays idle.
+    const local = await r.transport.diskSpaceStatus(MOCK_HOST_ID);
+    expect(local.status === "ok" && local.data.phase).toBe("idle");
+  });
 
   it("says when the host's StatGlass is too old to answer", async () => {
     const transport = createMockTransport({
@@ -850,63 +803,59 @@ describe("Disk › Space on a remote Linux host (D-117)", () => {
     ).toBeVisible();
   });
 
-  scanTest(
-    "says the report was dropped when the connection to the host ended",
-    async () => {
-      const r = remoteSetup();
-      await r.user.click(await screen.findByRole("button", { name: "Scan /" }));
-      r.advance(MOCK_SCAN_MS);
-      await screen.findByRole("button", { name: "Scan again" }, POLL);
-      const [linux] = await r.transport.listRemoteHosts();
-      if (!linux) throw new Error("no remote host");
-      // The session ends: the host drops its report, and the view hears of
-      // the connection change on its next read of the host list.
-      const reconnect = async (enabled: boolean) => {
-        await r.transport.updateRemoteHost({ ...linux.config, enabled });
-        await act(() =>
-          r.queryClient.invalidateQueries({ queryKey: hostKeys.remote() })
-        );
-      };
-      await reconnect(false);
-      expect(
-        await screen.findByText(
-          "This host isn't connected, so its space reports can't be read now."
-        )
-      ).toBeVisible();
-      await reconnect(true);
-      expect(
-        await screen.findByText(
-          "The report was dropped when the connection to linux-tailscale ended."
-        )
-      ).toBeVisible();
-      expect(
-        screen.getByRole("region", { name: "Volumes to scan" })
-      ).toBeVisible();
-    }
-  );
+  it("says the report was dropped when the connection to the host ended", async () => {
+    const r = remoteSetup();
+    await r.user.click(await screen.findByRole("button", { name: "Scan /" }));
+    await screen.findByText(/Scanning · about/);
+    await r.advance(MOCK_SCAN_MS);
+    await screen.findByRole("button", { name: "Scan again" });
+    const [linux] = await r.transport.listRemoteHosts();
+    if (!linux) throw new Error("no remote host");
+    // The session ends: the host drops its report, and the view hears of
+    // the connection change on its next read of the host list.
+    const reconnect = async (enabled: boolean) => {
+      await r.transport.updateRemoteHost({ ...linux.config, enabled });
+      await act(() =>
+        r.queryClient.invalidateQueries({ queryKey: hostKeys.remote() })
+      );
+    };
+    await reconnect(false);
+    expect(
+      await screen.findByText(
+        "This host isn't connected, so its space reports can't be read now."
+      )
+    ).toBeVisible();
+    await reconnect(true);
+    expect(
+      await screen.findByText(
+        "The report was dropped when the connection to linux-tailscale ended."
+      )
+    ).toBeVisible();
+    expect(
+      screen.getByRole("region", { name: "Volumes to scan" })
+    ).toBeVisible();
+  });
 
-  scanTest(
-    "says the report was dropped when a folder of it no longer loads",
-    async () => {
-      const r = remoteSetup();
-      await r.user.click(await screen.findByRole("button", { name: "Scan /" }));
-      r.advance(MOCK_SCAN_MS);
-      await screen.findByRole("button", { name: "Scan again" }, POLL);
-      // A reconnect too quick for the host list to show it.
-      const [linux] = await r.transport.listRemoteHosts();
-      if (!linux) throw new Error("no remote host");
-      await r.transport.updateRemoteHost({ ...linux.config, enabled: false });
-      await r.transport.updateRemoteHost({ ...linux.config, enabled: true });
-      act(() => row(/^var, /).focus());
-      await r.user.keyboard("{Enter}");
-      expect(
-        await screen.findByText(
-          "The report was dropped when the connection to linux-tailscale ended."
-        )
-      ).toBeVisible();
-      expect(screen.queryByText(/Couldn't load this folder/)).toBeNull();
-    }
-  );
+  it("says the report was dropped when a folder of it no longer loads", async () => {
+    const r = remoteSetup();
+    await r.user.click(await screen.findByRole("button", { name: "Scan /" }));
+    await screen.findByText(/Scanning · about/);
+    await r.advance(MOCK_SCAN_MS);
+    await screen.findByRole("button", { name: "Scan again" });
+    // A reconnect too quick for the host list to show it.
+    const [linux] = await r.transport.listRemoteHosts();
+    if (!linux) throw new Error("no remote host");
+    await r.transport.updateRemoteHost({ ...linux.config, enabled: false });
+    await r.transport.updateRemoteHost({ ...linux.config, enabled: true });
+    act(() => row(/^var, /).focus());
+    await r.user.keyboard("{Enter}");
+    expect(
+      await screen.findByText(
+        "The report was dropped when the connection to linux-tailscale ended."
+      )
+    ).toBeVisible();
+    expect(screen.queryByText(/Couldn't load this folder/)).toBeNull();
+  });
 
   it("starts over on the other host's own volumes when switching hosts", async () => {
     const transport = createMockTransport({

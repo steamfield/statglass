@@ -127,20 +127,18 @@ describe("Settings focus links", () => {
   });
 
   it("holds the flash for a while when no fade runs", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       renderAt("/monitoring?focus=sample-interval");
-      const row = await waitFor(() => {
-        const el = document.querySelector(
-          '[data-settings-row="sample-interval"]'
-        );
-        expect(el).toHaveAttribute("data-flash");
-        return el as HTMLElement;
-      });
-      act(() => vi.advanceTimersByTime(1000));
-      expect(row).toHaveAttribute("data-flash");
-      act(() => vi.advanceTimersByTime(500));
-      expect(row).not.toHaveAttribute("data-flash");
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      const row = () =>
+        document.querySelector('[data-settings-row="sample-interval"]');
+      expect(row()).toHaveAttribute("data-flash");
+      act(() => vi.advanceTimersByTime(1398));
+      expect(row()).toHaveAttribute("data-flash");
+      act(() => vi.advanceTimersByTime(2));
+      expect(row()).not.toHaveAttribute("data-flash");
     } finally {
       vi.useRealTimers();
     }
@@ -189,14 +187,17 @@ describe("Settings focus links", () => {
   });
 
   it("ignores a focus id that is not on the page", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       const { router } = renderAt("/history?focus=nope");
-      await screen.findByRole("heading", { name: "Clear history" });
+      await act(() => vi.advanceTimersByTimeAsync(2999));
+      expect(
+        screen.getByRole("heading", { name: "Clear history" })
+      ).toBeVisible();
       expect(router.state.location.search).toBe("?focus=nope");
       // An unknown id is dropped at the 3 s search deadline.
-      act(() => vi.advanceTimersByTime(3000));
-      await waitFor(() => expect(router.state.location.search).toBe(""));
+      act(() => vi.advanceTimersByTime(1));
+      expect(router.state.location.search).toBe("");
       expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();

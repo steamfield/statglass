@@ -3,10 +3,14 @@ import type { AlertRule, Event } from "@core/generated/types";
 import { MOCK_HOST_ID, type ScenarioName } from "@core/mock/fixtures";
 import { createMockTransport, type MockTransport } from "@core/mock-transport";
 import { act, screen, waitFor, within } from "@testing-library/react";
+import {
+  captureLiveStore,
+  expectIdleAcrossTicks,
+  tickingTransport,
+} from "@tests/live-frames";
 import { renderWithProviders } from "@tests/test-utils";
 import { Profiler } from "react";
 import { vi } from "vitest";
-import { useHost } from "~/stores/host-store";
 import { RulesPanel } from "./rules-panel";
 
 /** The `alerts` scenario's seeded memory pressure alert fires this rule. */
@@ -38,9 +42,9 @@ const BATTERY = customRule("battery.charge", BATTERY_ID, {
 
 async function seeded(
   rules: AlertRule[],
-  scenarios: ScenarioName[] = ["alerts"]
+  scenarios: ScenarioName[] = ["alerts"],
+  transport = createMockTransport({ scenarios, autoTick: false })
 ): Promise<MockTransport> {
-  const transport = createMockTransport({ scenarios, autoTick: false });
   const saved = await transport.updateSettings({ alerts: { rules } });
   if (saved.status === "error") {
     throw new Error(`seeding rules failed: ${JSON.stringify(saved.error)}`);
@@ -200,14 +204,16 @@ describe("Rules panel", () => {
   });
 
   it("does not re-render on a live tick", async () => {
-    const transport = await seeded([PRESSURE, CPU]);
+    const transport = await seeded(
+      [PRESSURE, CPU],
+      ["alerts"],
+      tickingTransport({ scenarios: ["alerts"] })
+    );
     let renders = 0;
-    function LayoutReady() {
-      return useHost((s) => s.layoutNo) === null ? null : <span>layout</span>;
-    }
+    const live = captureLiveStore();
     renderWithProviders(
       <>
-        <LayoutReady />
+        <live.Capture />
         <Profiler
           id="rules"
           onRender={() => {
@@ -219,15 +225,10 @@ describe("Rules panel", () => {
       </>,
       { transport }
     );
-    await screen.findByText("layout");
     await screen.findByText(/Last fired 1 h ago/);
     await screen.findAllByText(/Never fired/);
     // Drain subscription, settings and query startup before counting.
     await act(async () => {});
-    const settled = renders;
-    for (let tick = 0; tick < 3; tick++) {
-      await act(async () => transport.tick());
-    }
-    expect(renders).toBe(settled);
+    await expectIdleAcrossTicks(transport, live, () => renders);
   });
 });
