@@ -52,14 +52,18 @@ test("a silent foreground stream goes stale and recovers on a fresh frame", asyn
       await advance(2999);
       expect(screen.queryByText("Reconnecting")).not.toBeOnTheScreen();
       await advance(1);
-      expect(screen.getByText("Reconnecting")).toBeOnTheScreen();
+      expect(
+        screen.getByText(/^Reconnecting · last reading /)
+      ).toBeOnTheScreen();
       expect(screen.getByLabelText("Module cards")).toHaveStyle({
         opacity: 0.5,
       });
       expect(subscribe).toHaveBeenCalledTimes(1);
       await advance(3000);
       expect(subscribe).toHaveBeenCalledTimes(2);
-      expect(screen.getByText("Reconnecting")).toBeOnTheScreen();
+      expect(
+        screen.getByText(/^Reconnecting · last reading /)
+      ).toBeOnTheScreen();
 
       await act(() => transport.tick());
       expect(screen.getByText("Live · 1s")).toBeOnTheScreen();
@@ -112,7 +116,9 @@ test("background and blur release the stream until the focused app is active", a
       await act(() => router.back());
       await waitFor(() => expect(transport.subscriberCount()).toBe(1));
       expect(subscribe).toHaveBeenCalledTimes(2);
-      expect(screen.getByText("Reconnecting")).toBeOnTheScreen();
+      expect(
+        screen.getByText(/^Reconnecting · last reading /)
+      ).toBeOnTheScreen();
       await act(() => transport.tick());
       expect(screen.getByText("Live · 1s")).toBeOnTheScreen();
     } finally {
@@ -362,7 +368,9 @@ test.each([0, 1])(
         });
       });
       await advance(3000);
-      expect(screen.getByText("Reconnecting")).toBeOnTheScreen();
+      expect(
+        screen.getByText(/^Reconnecting · last reading /)
+      ).toBeOnTheScreen();
       const summary = "Last update 14:00 · CPU 42% · Memory 25%";
       expect(screen.getByText(summary)).toBeOnTheScreen();
       await advance(3000);
@@ -509,7 +517,9 @@ test.each(["background", "blur", "duplicate", "backfill", "older"])(
         await send(scenario === "older" ? ts - 1000 : ts);
         if (scenario === "duplicate" || scenario === "older")
           await advance(1000);
-        expect(screen.getByText("Reconnecting")).toBeOnTheScreen();
+        expect(
+          screen.getByText(/^Reconnecting · last reading /)
+        ).toBeOnTheScreen();
       }
       const cpu = screen.getByRole("button", { name: "CPU, —" });
       expect(cpu).toBeOnTheScreen();

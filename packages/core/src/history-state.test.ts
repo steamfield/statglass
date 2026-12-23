@@ -63,9 +63,7 @@ describe("gapLabel", () => {
     const newer = (reason: string) => gap({ reason: reason as Gap["reason"] });
     expect(gapLabel(newer("clock_changed"))).toBe("Clock changed");
     expect(gapLabel(newer("write_failed"))).toBe("History write failed");
-    expect(gapLabel(newer("stalled"))).toBe(
-      "Sampling stalled · host out of memory or CPU"
-    );
+    expect(gapLabel(newer("stalled"))).toBe("Too busy to sample");
     expect(gapLabel(gap({ reason: "unknown" }))).toBe("No samples");
     expect(gapLabel(newer("from_a_future_build"))).toBe("No samples");
   });
@@ -185,7 +183,7 @@ describe("gapBands with history still to arrive", () => {
       ])
     ).toEqual([
       ["Recording paused here", at(9, 30), at(10, 20)],
-      ["Sampling stalled · host out of memory or CPU", at(9, 45), at(10, 40)],
+      ["Too busy to sample", at(9, 45), at(10, 40)],
       ["Not synced yet", at(10, 40), at(11, 50)],
       ["Host offline", at(11, 50), at(13, 0)],
     ]);

@@ -263,7 +263,9 @@ test("an acknowledged Retry shows the attempt in progress before recovery", asyn
         last_seen_ms: PHONE_LAST_SEEN_MS,
       })
     );
-    expect(await screen.findByText("Reconnecting")).toBeOnTheScreen();
+    expect(
+      await screen.findByText(/^Reconnecting · last reading /)
+    ).toBeOnTheScreen();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   } finally {
     await unmount();

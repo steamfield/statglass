@@ -261,7 +261,7 @@ Phase 3 scaffold, inline: the Rust facts, bindings, mock scenarios and the share
 - `Mirror::unsynced(tier, now_ms) -> Result<Vec<(i64, i64)>, MirrorError>`: the spans between the tier's durable watermark and now that no in-memory row a read of that tier merges covers. Empty when what is missing is no more than the tier's ordinary lag (6 minutes), and for a tier with no rows at all.
 - `HistoryPage.unsynced: Vec<UnsyncedSpan { from_ms, to_ms }>`, clipped to the request, for the tier the page answered from. Empty for this Mac and always on the phone, which reads the host's own history (D-154). It never enters `gaps`, the store or sync.
 - `RemoteConnection.sync_percent: Option<u8>` from `ConnectionStatus`.
-- `gapBands(..., { unsynced, agent })` in `history-state.ts`: the span becomes a band "Not synced yet"; a stored gap that overlaps it wins. `gapLabel` words: `stalled` "Sampling stalled · host out of memory or CPU"; `app_not_running` "StatGlass wasn’t running", or "Agent wasn’t running" on a Linux host (`agent: true`).
+- `gapBands(..., { unsynced, agent })` in `history-state.ts`: the span becomes a band "Not synced yet"; a stored gap that overlaps it wins. `gapLabel` words: `stalled` "Too busy to sample"; `app_not_running` "StatGlass wasn’t running", or "Agent wasn’t running" on a Linux host (`agent: true`).
 - `remote-hosts.ts` `routeLabel`: "LAN · syncing history 40%", or "syncing history" without a percent, in place of "catching up history".
 - `lastReadingText(lastSeenMs, nowMs)`: "last reading 12 s ago", then minutes, hours and days.
 - Mock scenarios: `remote-syncing` (connected, 40%, a 24 h page with an unsynced span), `remote-reconnecting` (connecting, no failure yet, last reading 12 s ago, readings retained), `remote-gaps` (a Linux host with stalled, agent-not-running and offline gaps).
@@ -311,6 +311,8 @@ The desktop's first screens are sent to the user as one sample when lane a lands
 - 2026-12-23: lane 2/b merged after its review (opus, two blocks and two follow-ups, all held). Mixed failures keep the re-pair and update advice on the phone; the session-end line no longer blames the app when the network path went away; a route that needs attention is logged when another one connects.
 - 2026-12-23: lane 2/a merged. `source/sync/replies.rs` joined its files so `sync.rs` stays readable. A session ended by sleep now publishes a disconnected status. Accepted: the percentage estimates where M1 and M15 begin until their first page; the newest hour is asked for once per session.
 - 2026-12-23: phase 2 review (opus): one block and three follow-ups, all held and fixed. 10 s rows held in memory no longer count as cover for a minute or 15-minute read; a session replaced mid-sync drops its percentage; the CLI query reports the same unsynced stretches as the app; round steps and progress moved out of `policy.rs` into `source/sync/`.
+- 2026-12-23: lane 3/a merged. A stream closed without a known cause arrives as `unreachable`, so it counts as unclassified for the first 30 s. The stall caption became "Too busy to sample": the longer one covered its neighbour and ran off the card. Accepted: Timeline hides captions on bands under 12% of the range, as before; a stored gap for one module also cuts the unsynced band in Timeline's other lanes.
+- 2026-12-23: lane 3/b merged with its test and fixture updates outside its files. Accepted: module pages still swap charts for the notice while connecting, as an existing test requires.
 
 ## Follow-ups
 

@@ -33,6 +33,7 @@ const CONNECTED: MobileRemoteHost = {
     state: "connected",
     route: "tailscale",
     sync: "current",
+    sync_percent: null,
     failure: null,
     incompatible_side: null,
     message: null,

@@ -78,7 +78,7 @@ export function gapLabel(
     case "write_failed":
       return "History write failed";
     case "stalled":
-      return "Sampling stalled · host out of memory or CPU";
+      return "Too busy to sample";
     case "truncated":
       return "History pruned";
     case "source_offline":

@@ -36,6 +36,7 @@ const handedOver: MobileRemoteHost = {
     state: "error",
     route: null,
     sync: "idle",
+    sync_percent: null,
     failure: "authentication",
     incompatible_side: null,
     message: "key refused",

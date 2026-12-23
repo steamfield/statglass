@@ -16,6 +16,7 @@ export const REMOTE: MobileRemoteHost = {
     state: "offline",
     route: "tailscale",
     sync: "idle",
+    sync_percent: null,
     failure: "timeout",
     incompatible_side: null,
     message: "Timed out",

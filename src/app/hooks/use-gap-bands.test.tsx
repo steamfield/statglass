@@ -169,7 +169,7 @@ describe("bands over a day of a remote host's history", () => {
     ]);
     expect(bands()).toEqual([
       "Not synced yet: 10 h to 6 h ago",
-      "Sampling stalled · host out of memory or CPU: 6 h to 4 h ago",
+      "Too busy to sample: 6 h to 4 h ago",
       "Not synced yet: 4 h to 1 h ago",
     ]);
   });
@@ -177,10 +177,10 @@ describe("bands over a day of a remote host's history", () => {
   it("names the agent in a Linux host's gaps", async () => {
     await showDay(["remote-gaps"], "remote-gaps");
     expect(bands().map((band) => band?.split(":")[0])).toEqual([
-      "Sampling stalled · host out of memory or CPU",
+      "Too busy to sample",
       "Agent wasn’t running",
       "Host offline",
-      "Sampling stalled · host out of memory or CPU",
+      "Too busy to sample",
     ]);
   });
 

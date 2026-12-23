@@ -61,7 +61,7 @@ it("names the agent, the stall and the outage in a Linux host's gaps", async () 
   for (const name of [
     "Agent wasn’t running",
     "Host offline",
-    "Sampling stalled · host out of memory or CPU",
+    "Too busy to sample",
   ])
     expect(
       (await screen.findAllByRole("note", { name })).length
