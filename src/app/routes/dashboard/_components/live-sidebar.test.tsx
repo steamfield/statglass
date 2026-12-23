@@ -6,7 +6,11 @@ import { expect, it } from "vitest";
 import type { SidebarEntry } from "~/components/sidebar";
 import { useSpaceScan } from "~/hooks/use-disk-space";
 import { useEdition } from "~/hooks/use-edition";
-import { type HostStore, useHostStore } from "~/stores/host-store";
+import {
+  type HostStore,
+  HostStoreProvider,
+  useHostStore,
+} from "~/stores/host-store";
 import { useCpu } from "~/stores/live-selectors";
 import { LiveSidebar, useUtilityEntries } from "./live-sidebar";
 
@@ -130,4 +134,27 @@ it("keeps the busy Utilities entries the same across live CPU frames", async () 
   const during = seen.filter((s) => s.cpu !== null && s.cpu >= 61);
   expect(during.length).toBeGreaterThanOrEqual(3);
   for (const s of during) expect(s.entries).toBe(busy);
+});
+
+it("reads Reconnecting through a brief drop and the cause once there is one", async () => {
+  const { transport } = renderWithProviders(
+    <HostStoreProvider hostId="remote-studio">
+      <LiveSidebar />
+    </HostStoreProvider>,
+    { transportOptions: { scenarios: ["multi-host"], historyRows: 1 } }
+  );
+  onTestFinished(() => transport.dispose());
+  await screen.findByRole("link", { name: /^CPU \d/ });
+  act(() =>
+    transport.pushRemoteStatus("remote-studio", {
+      state: "connecting",
+      last_seen_ms: Date.now(),
+    })
+  );
+  expect(await screen.findByText("Reconnecting…")).toBeVisible();
+  act(() =>
+    transport.pushRemoteStatus("remote-studio", { failure_kind: "host_key" })
+  );
+  expect(await screen.findByText("Verify host key")).toBeVisible();
+  expect(screen.queryByText("Reconnecting…")).toBeNull();
 });

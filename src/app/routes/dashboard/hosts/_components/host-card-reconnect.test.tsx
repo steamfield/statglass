@@ -10,6 +10,7 @@ import {
 } from "../_lib/host-card-model";
 import HostsRoute from "../route";
 import { HostCardReconnect } from "./host-card-reconnect";
+import { RemoteHostCard } from "./host-cards";
 
 const NOW = 1_795_000_000_000;
 
@@ -142,6 +143,64 @@ describe("host card reconnect panel", () => {
       route_failures: [],
     });
     expect(remoteHostCardModel(live, units).reconnect).toBeNull();
+  });
+});
+
+describe("host card through a drop", () => {
+  const sources: MockTransport[] = [];
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW });
+  });
+  afterEach(() => {
+    cleanup();
+    for (const source of sources.splice(0)) source.dispose();
+    vi.useRealTimers();
+  });
+
+  async function showCard() {
+    const source = createMockTransport({
+      scenarios: ["multi-host"],
+      autoTick: false,
+      historyRows: 1,
+    });
+    sources.push(source);
+    renderWithProviders(<RemoteHostCard id="remote-studio" origin="tl" />, {
+      transport: source,
+    });
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    const card = screen.getByRole("region", { name: "Studio Mac" });
+    const drop = async (status: Partial<RemoteHostRecord["status"]>) => {
+      source.pushRemoteStatus("remote-studio", {
+        state: "connecting",
+        route: null,
+        ...status,
+      });
+      await act(() => vi.advanceTimersByTimeAsync(0));
+    };
+    return { card, drop };
+  }
+  const panel = (card: HTMLElement) =>
+    within(card).queryByRole("region", { name: "Connection" });
+
+  it("keeps the readings and says how old they are, until 30 seconds pass", async () => {
+    const { card, drop } = await showCard();
+    expect(within(card).getByText("18%")).toBeVisible();
+    await drop({});
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(within(card).getByText("Reconnecting")).toBeVisible();
+    expect(within(card).getByText("last reading 5 s ago")).toBeVisible();
+    expect(within(card).getByText("18%")).toBeVisible();
+    expect(panel(card)).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(24_900));
+    expect(panel(card)).toHaveTextContent("Connecting to Studio Mac");
+    expect(within(card).queryByText("18%")).toBeNull();
+  });
+
+  it("replaces the readings at once when the host key fails", async () => {
+    const { card, drop } = await showCard();
+    await drop({ failure_kind: "host_key" });
+    expect(panel(card)).toBeVisible();
+    expect(within(card).queryByText(/^last reading/)).toBeNull();
   });
 });
 

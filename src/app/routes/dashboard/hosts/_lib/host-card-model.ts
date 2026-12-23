@@ -25,13 +25,15 @@ export interface HostCardModel {
   status: string;
   mark: "live" | "idle" | "paused" | "error" | "warn";
   route: string;
+  /** When the kept readings were taken, during a brief drop; null otherwise. */
+  lastReadingMs: number | null;
   message: { text: string; tone: "note" | "error" } | null;
   version: HostVersionState;
   stateAction: "Retry" | "Turn on" | "Re-pair…" | null;
   isLive: boolean;
   /** Automatic retry state for a failing remote card; null for live, local or paused cards. */
   retry: { nextAttemptMs: number | null; dialing: boolean } | null;
-  /** The panel that replaces the metric lanes on a remote card that isn't live; null otherwise. */
+  /** The panel that replaces the metric lanes once a remote card has no readings to show. */
   reconnect: HostCardReconnectModel | null;
   system: string;
   cpu: string;
@@ -106,12 +108,11 @@ function reconnectFacts(remote: RemoteHostRecord): string[] {
   return facts;
 }
 
-/** The reconnect panel for a remote card that isn't live; null for a live one. */
+/** The reconnect panel for a remote card with no readings to show. */
 function reconnectPanel(
   remote: RemoteHostRecord,
-  state: Pick<HostCardModel, "isLive" | "status" | "message">
-): HostCardReconnectModel | null {
-  if (state.isLive) return null;
+  state: Pick<HostCardModel, "status" | "message">
+): HostCardReconnectModel {
   const view = remoteConnectionView(remote);
   return {
     ...reconnectHeadline(remote, state.status),
@@ -316,24 +317,47 @@ function rrBand(
 /** The Units defaults, for callers that show no readings (alerts, host settings). */
 export const DEFAULT_READING_UNITS: HostReadingUnits = displayUnits(null);
 
+/** A card whose host just dropped: still its readings, marked as not live. */
+function briefDropState({
+  status,
+}: RemoteHostRecord): ReturnType<typeof connection> &
+  Pick<HostCardModel, "lastReadingMs"> {
+  return {
+    status: "Reconnecting",
+    mark: "idle",
+    route: "",
+    message: null,
+    stateAction: null,
+    isLive: false,
+    lastReadingMs: status.last_seen_ms,
+  };
+}
+
 /**
  * A remote host's card. `units` is the Units setting (`useUnits()`) the disk and
  * network readings format in.
+ *
+ * @param briefDrop - The host dropped moments ago (`useBriefDrop`): keep its readings.
  */
 export function remoteHostCardModel(
   remote: RemoteHostRecord,
   units: HostReadingUnits,
   host?: HostRecord,
-  hosts: readonly HostRecord[] = []
+  hosts: readonly HostRecord[] = [],
+  briefDrop = false
 ): HostCardModel {
-  const state = connection(remote);
+  const state = briefDrop
+    ? briefDropState(remote)
+    : { ...connection(remote), lastReadingMs: null };
+  const showsReadings = state.isLive || briefDrop;
+  const { vitals } = remote.status;
   return {
     ...state,
     retry: retrySchedule(remote, state.stateAction),
-    reconnect: reconnectPanel(remote, state),
+    reconnect: showsReadings ? null : reconnectPanel(remote, state),
     rr: rrBand(
       remote.status.rr,
-      state.isLive,
+      showsReadings,
       hosts,
       remote.status.clock_offset_ms ?? 0
     ),
@@ -341,14 +365,10 @@ export function remoteHostCardModel(
     name: remote.config.name,
     system: system(host),
     version: agentVersionState(remote),
-    cpu: formatPercent(state.isLive ? remote.status.vitals.cpu_pct : null),
-    memory: formatPercent(
-      state.isLive ? remote.status.vitals.memory_pct : null
-    ),
-    memoryFraction: percentFraction(
-      state.isLive ? remote.status.vitals.memory_pct : null
-    ),
-    ...hostReadings(remote.status.vitals, state.isLive, units),
+    cpu: formatPercent(showsReadings ? vitals.cpu_pct : null),
+    memory: formatPercent(showsReadings ? vitals.memory_pct : null),
+    memoryFraction: percentFraction(showsReadings ? vitals.memory_pct : null),
+    ...hostReadings(vitals, showsReadings, units),
   };
 }
 
@@ -372,6 +392,7 @@ export function localHostCardModel(
     status: "Live",
     mark: "live",
     route: "This Mac",
+    lastReadingMs: null,
     message: null,
     stateAction: null,
     isLive: true,

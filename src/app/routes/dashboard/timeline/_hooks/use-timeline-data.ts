@@ -5,12 +5,14 @@ import type {
   ProcessesAt,
   Tier,
   TierRequest,
+  UnsyncedSpan,
 } from "@core/generated/types";
 import { HISTORY_COMMIT_MS } from "@core/history-state";
 import { historyKeys, type RangeSpec, sameHost } from "@core/query-keys";
 import { DAY_MS, floorTo } from "@core/time-grid";
 import { unwrap } from "@core/transport";
 import {
+  type Query,
   type QueryKey,
   useQueries,
   useQuery,
@@ -21,6 +23,7 @@ import { useIsLocalHost } from "~/hooks/use-is-local-host";
 import { useOpenEdge } from "~/hooks/use-range-scope";
 import { useHostClock } from "~/lib/host-clock";
 import { holdWhile } from "~/lib/queries/hold";
+import { MINUTE_POLL_MS } from "~/lib/queries/timing";
 import { useTransport } from "~/lib/transport-context";
 import { useHostId } from "~/stores/host-store";
 import { type Bucket, combineSeries } from "../_lib/buckets";
@@ -52,6 +55,8 @@ export interface TimelineData {
   resolution: string;
   lanes: LaneData[];
   gaps: Gap[];
+  /** Spans of a remote host's history this Mac has not copied yet, from every lane's page. */
+  unsynced: UnsyncedSpan[];
   loading: boolean;
   /** A typed `CommandFailure` or a rejected call; both show as a failure. */
   error: Error | null;
@@ -131,6 +136,10 @@ export function useTimelineData(
       },
       // 7d and 30d wait for the plot's width so they are read once, at it.
       enabled: !long || plotPx > 0,
+      // Copied history lands in the middle of the page, where a tail read
+      // never looks: read the whole page again until none is missing.
+      refetchInterval: ({ state }: Query<HistoryPage>) =>
+        state.data?.unsynced.length ? MINUTE_POLL_MS : false,
     })),
   });
 
@@ -256,7 +265,8 @@ export function useTimelineData(
       return { def, series, holds };
     });
     const gaps = pages.flatMap((p: HistoryPage | undefined) => p?.gaps ?? []);
-    return { laneData, gaps };
+    const unsynced = pages.flatMap((p) => p?.unsynced ?? []);
+    return { laneData, gaps, unsynced };
   }, [lanes, bucketMs, fromMs, toMs, dataStamp]);
 
   const failed = queries.find((q) => q.error);
@@ -268,6 +278,7 @@ export function useTimelineData(
     resolution: resolutionLabel(bucketMs),
     lanes: data.laneData,
     gaps: data.gaps,
+    unsynced: data.unsynced,
     loading: queries.some((q) => q.isPending || (q.isError && q.isFetching)),
     retry: () => {
       for (const query of queries) if (query.isError) void query.refetch();

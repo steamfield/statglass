@@ -13,6 +13,7 @@ import {
   useChartWindow,
 } from "~/hooks/use-chart-window";
 import { useHostSelection } from "~/lib/host-selection";
+import { MINUTE_POLL_MS } from "~/lib/queries/timing";
 import { useTransport } from "~/lib/transport-context";
 
 const KEYS = ["cpu.total", "mem.used"];
@@ -69,26 +70,43 @@ function useCardClock(
   return clock;
 }
 
-function cardHistory({
-  page,
-  fromMs,
-  toMs,
-}: {
-  page: HistoryPage;
-  fromMs: number;
-  toMs: number;
-}) {
+function cardHistory(
+  {
+    page,
+    fromMs,
+    toMs,
+  }: {
+    page: HistoryPage;
+    fromMs: number;
+    toMs: number;
+  },
+  agent: boolean
+) {
   const grid = historyGrid(page, KEYS, fromMs, toMs);
   const gaps = (module: "cpu" | "memory") =>
-    gapBands(page.gaps, fromMs, toMs, { module }).map((gap) => ({
+    gapBands(page.gaps, fromMs, toMs, {
+      module,
+      agent,
+      unsynced: page.unsynced,
+    }).map((gap) => ({
       ...gap,
       showCaption: false,
     }));
   return { ...grid, toMs, cpuGaps: gaps("cpu"), memoryGaps: gaps("memory") };
 }
 
-/** Read the dashboard range from the host's mirror without opening a detail subscription. */
-export function useHostRecentHistory(hostId: string, offsetMs = 0) {
+/**
+ * Read the dashboard range from the host's mirror without opening a detail subscription.
+ * A fixed range is read once, or every minute while part of it is still to be copied.
+ *
+ * @param offsetMs - The host's clock minus this Mac's.
+ * @param agent - The host records with the headless agent (Linux), for its gap labels.
+ */
+export function useHostRecentHistory(
+  hostId: string,
+  offsetMs = 0,
+  agent = false
+) {
   const transport = useTransport();
   const range = useChartWindow();
   const { windowMs, endMs, bucketMs, points, queryKey } = cardRange(
@@ -121,12 +139,13 @@ export function useHostRecentHistory(hostId: string, offsetMs = 0) {
     refetchInterval:
       endMs === null
         ? () => bucketMs - (Math.floor(clock.current()) % bucketMs)
-        : false,
+        : ({ state }) =>
+            state.data?.page.unsynced.length ? MINUTE_POLL_MS : false,
     ...(endMs === null ? {} : { staleTime: "static" }),
   });
   const history = useMemo(
-    () => (query.data ? cardHistory(query.data) : null),
-    [query.data]
+    () => (query.data ? cardHistory(query.data, agent) : null),
+    [query.data, agent]
   );
   return { history, query, window: range?.window ?? null };
 }

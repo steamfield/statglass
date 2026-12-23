@@ -320,6 +320,35 @@ it("uses Rust's local memory percentage independently of local byte readings", (
   ).toBe("—");
 });
 
+describe("host card model while syncing or reconnecting", () => {
+  it("names how much history has arrived beside the route", () => {
+    const remote = remoteFixture();
+    remote.status.sync = "catching_up";
+    remote.status.sync_percent = 40;
+    expect(remoteHostCardModel(remote, units).route).toBe(
+      "LAN · syncing history 40%"
+    );
+  });
+
+  it("keeps every reading through a brief drop, without counting as live", () => {
+    const live = remoteHostCardModel(remoteFixture(), units);
+    const remote = remoteFixture();
+    remote.status.state = "connecting";
+    remote.status.route = null;
+    const model = remoteHostCardModel(remote, units, undefined, [], true);
+    expect(model).toEqual({
+      ...live,
+      status: "Reconnecting",
+      mark: "idle",
+      route: "",
+      isLive: false,
+      lastReadingMs: 1791000000000,
+    });
+    expect(model.cpu).toBe("18%");
+    expect(model.reconnect).toBeNull();
+  });
+});
+
 describe("host card model network causes", () => {
   it("reads Waiting for network while this Mac is offline", () => {
     const remote = remoteFixture();

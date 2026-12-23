@@ -1,10 +1,14 @@
 import { formatClock } from "@core/format";
-import type { ScenarioName } from "@core/mock/fixtures";
+import type { Gap } from "@core/generated/types";
+import { MOCK_HOST_ID, type ScenarioName } from "@core/mock/fixtures";
+import { createMockTransport } from "@core/mock-transport";
+import { DAY_MS, HOUR_MS } from "@core/time-grid";
 import { act, screen, waitFor } from "@testing-library/react";
 import { renderWithProviders } from "@tests/test-utils";
 import { LiveMirrorChart } from "~/components/live-mirror-chart";
 import { CoreLoadCard } from "~/routes/dashboard/cpu/_components/core-load-card";
 import { TotalCard } from "~/routes/dashboard/cpu/_components/total-card";
+import { HostStoreProvider } from "~/stores/host-store";
 import { useGapBands } from "./use-gap-bands";
 
 const NOW = 1_800_000_000_000;
@@ -90,5 +94,121 @@ describe("gap bands on module page charts (plan 4.17)", () => {
         })
       ).toHaveLength(2)
     );
+  });
+});
+
+describe("bands over a day of a remote host's history", () => {
+  // The mock's remote hosts run two minutes ahead of this Mac.
+  const HOST_NOW = NOW + 2 * MIN;
+
+  function DayBands() {
+    const bands = useGapBands("cpu", { windowMs: DAY_MS, endMs: HOST_NOW });
+    return (
+      <ul>
+        {bands.map((band) => (
+          <li key={band.fromMs}>
+            {`${band.label}: ${(HOST_NOW - band.fromMs) / HOUR_MS} h to ${(HOST_NOW - band.toMs) / HOUR_MS} h ago`}
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
+  const bands = () =>
+    screen.queryAllByRole("listitem").map((item) => item.textContent);
+
+  /** Bands for `host`; `stored` replaces the gaps the mock records. */
+  async function showDay(
+    scenarios: ScenarioName[],
+    host: string,
+    stored?: Gap[]
+  ) {
+    vi.useFakeTimers({ now: NOW });
+    const transport = createMockTransport({
+      scenarios,
+      autoTick: false,
+      historyRows: 1,
+    });
+    const read = transport.queryHistory.bind(transport);
+    const requests = vi
+      .spyOn(transport, "queryHistory")
+      .mockImplementation(async (request) => {
+        const page = await read(request);
+        if (page.status === "error") return page;
+        const gaps = stored ?? page.data.gaps;
+        return { ...page, data: { ...page.data, gaps } };
+      });
+    const view = renderWithProviders(
+      <HostStoreProvider hostId={host}>
+        <DayBands />
+      </HostStoreProvider>,
+      { transport }
+    );
+    onTestFinished(() => {
+      view.unmount();
+      transport.dispose();
+      vi.useRealTimers();
+    });
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    return { transport, requests };
+  }
+
+  it("marks the span still to be copied", async () => {
+    await showDay(["remote-syncing"], "remote-syncing", []);
+    expect(bands()).toEqual(["Not synced yet: 10 h to 1 h ago"]);
+  });
+
+  it("keeps a stored gap's own label inside that span", async () => {
+    await showDay(["remote-syncing"], "remote-syncing", [
+      {
+        start_ms: HOST_NOW - 6 * HOUR_MS,
+        end_ms: HOST_NOW - 4 * HOUR_MS,
+        module: null,
+        reason: "stalled",
+      },
+    ]);
+    expect(bands()).toEqual([
+      "Not synced yet: 10 h to 6 h ago",
+      "Sampling stalled · host out of memory or CPU: 6 h to 4 h ago",
+      "Not synced yet: 4 h to 1 h ago",
+    ]);
+  });
+
+  it("names the agent in a Linux host's gaps", async () => {
+    await showDay(["remote-gaps"], "remote-gaps");
+    expect(bands().map((band) => band?.split(":")[0])).toEqual([
+      "Sampling stalled · host out of memory or CPU",
+      "Agent wasn’t running",
+      "Host offline",
+      "Sampling stalled · host out of memory or CPU",
+    ]);
+  });
+
+  it("draws nothing for This Mac", async () => {
+    const { requests } = await showDay(["remote-syncing"], MOCK_HOST_ID, []);
+    expect(requests).toHaveBeenCalled();
+    expect(bands()).toEqual([]);
+  });
+
+  it("asks once a minute until the span is copied, then stops", async () => {
+    const { transport, requests } = await showDay(
+      ["remote-syncing"],
+      "remote-syncing",
+      []
+    );
+    expect(requests).toHaveBeenCalledTimes(1);
+    await act(() => vi.advanceTimersByTimeAsync(59_000));
+    expect(requests).toHaveBeenCalledTimes(1);
+    act(() =>
+      transport.pushRemoteStatus("remote-syncing", {
+        sync: "current",
+        sync_percent: null,
+      })
+    );
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(requests).toHaveBeenCalledTimes(2);
+    expect(bands()).toEqual([]);
+    await act(() => vi.advanceTimersByTimeAsync(5 * MIN));
+    expect(requests).toHaveBeenCalledTimes(2);
   });
 });

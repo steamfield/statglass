@@ -19,6 +19,7 @@ import { Button } from "~/components/ui/button";
 import { WindowControl } from "~/components/window-control";
 import { useEvents } from "~/hooks/use-events";
 import { useHistoryHealth } from "~/hooks/use-history-health";
+import { useHostRecord } from "~/hooks/use-host-record";
 import { useRangeNavigation } from "~/hooks/use-range-navigation";
 import { useSeriesStats } from "~/hooks/use-series-stats";
 import { useUnits } from "~/hooks/use-units";
@@ -66,6 +67,7 @@ export default function TimelineRoute() {
   const comparing = compare && comparisonAllowed;
   const caps = useHost((s) => s.capabilities);
   const units = useUnits();
+  const agent = useHostRecord()?.info.os === "linux";
 
   // Lanes for modules the host has; a module switched off keeps its lane
   // and shows its gap.
@@ -214,6 +216,8 @@ export default function TimelineRoute() {
         <LanesCard
           lanes={data.lanes}
           gaps={data.gaps}
+          unsynced={data.unsynced}
+          agent={agent}
           events={events}
           fromMs={data.fromMs}
           toMs={data.toMs}

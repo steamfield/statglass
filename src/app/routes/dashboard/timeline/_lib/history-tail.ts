@@ -1,6 +1,7 @@
 import type { HistoryPage, TierRequest } from "@core/generated/types";
 import { seriesKeyString } from "@core/series-key";
 import { floorTo } from "@core/time-grid";
+import { mergeUnsynced } from "./gaps";
 
 /** The part of a history read that a bucket closing asks for again. */
 export interface TailRange {
@@ -42,7 +43,7 @@ export function tailRange(
 
 /**
  * `page` with everything from `fromMs` on replaced by `tail` (a read of
- * `[fromMs, …)`), and points and gaps that ended before `keepFromMs`, which
+ * `[fromMs, …)`), and points, gaps and unsynced spans that ended before `keepFromMs`, which
  * the window no longer shows, dropped. A series only the tail has is added.
  */
 export function mergeTail(
@@ -77,5 +78,9 @@ export function mergeTail(
     ),
     ...tail.gaps,
   ];
-  return { ...page, series, gaps };
+  const beforeTail = page.unsynced
+    .map((span) => ({ ...span, to_ms: Math.min(span.to_ms, fromMs) }))
+    .filter((span) => span.to_ms > Math.max(span.from_ms, keepFromMs));
+  const unsynced = mergeUnsynced([...beforeTail, ...tail.unsynced]);
+  return { ...page, series, gaps, unsynced };
 }

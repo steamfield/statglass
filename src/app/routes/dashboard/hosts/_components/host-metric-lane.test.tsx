@@ -236,3 +236,23 @@ it("flushes a pending missing reading at the next bucket without further ticks",
   view.unmount();
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it("marks the part of a host's day this Mac has not copied yet", async () => {
+  const transport = createMockTransport({
+    autoTick: false,
+    historyRows: 1,
+    scenarios: ["remote-syncing"],
+    chartWindow: { relative: DAY_MS },
+  });
+  onTestFinished(() => transport.dispose());
+  renderWithProviders(<RemoteHostCard id="remote-syncing" origin="tl" />, {
+    transport,
+  });
+  const card = await screen.findByRole("region", { name: "syncing" });
+  expect(
+    await within(card).findByRole("note", { name: "Not synced yet" })
+  ).toBeVisible();
+  expect(
+    within(card).getByText("Tailscale · syncing history 40%")
+  ).toBeVisible();
+});

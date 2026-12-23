@@ -1,5 +1,5 @@
 import type { Gap } from "@core/generated/types";
-import { sleepMarkers, timelineBands } from "./gaps";
+import { mergeUnsynced, sleepMarkers, timelineBands } from "./gaps";
 import { axisTicks } from "./time";
 
 const at = (h: number, m = 0) => new Date(2026, 9, 4, h, m).getTime();
@@ -39,6 +39,33 @@ describe("timelineBands", () => {
     });
     const bands = timelineBands([g("gpu"), g("cpu")], at(0), at(23), "24h");
     expect(bands.map((b) => b.module).sort()).toEqual(["cpu", "gpu"]);
+  });
+
+  it("draws one unsynced band for every lane's copy of the span, around a stored gap", () => {
+    const span = { from_ms: at(2), to_ms: at(12) };
+    const bands = timelineBands([sleep(at(4), at(6))], at(0), at(23), "24h", {
+      unsynced: [span, { ...span }, { from_ms: at(2), to_ms: at(11) }],
+    });
+    expect(bands.map((b) => [b.fromMs, b.toMs, b.label])).toEqual([
+      [at(2), at(4), "Not synced yet"],
+      [at(4), at(6), "Asleep 2h · no samples"],
+      [at(6), at(12), "Not synced yet"],
+    ]);
+  });
+});
+
+describe("mergeUnsynced", () => {
+  it("joins spans that touch and keeps separate ones apart", () => {
+    expect(
+      mergeUnsynced([
+        { from_ms: 50, to_ms: 60 },
+        { from_ms: 10, to_ms: 20 },
+        { from_ms: 20, to_ms: 30 },
+      ])
+    ).toEqual([
+      { from_ms: 10, to_ms: 30 },
+      { from_ms: 50, to_ms: 60 },
+    ]);
   });
 });
 

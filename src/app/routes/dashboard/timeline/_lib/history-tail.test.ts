@@ -83,6 +83,23 @@ describe("mergeTail", () => {
     ]);
   });
 
+  it("keeps the unsynced spans before the tail and takes the tail's own", () => {
+    const old = page([pt(0, 1)], {
+      unsynced: [
+        { from_ms: -5 * MIN, to_ms: -MIN },
+        { from_ms: 0, to_ms: 3 * MIN },
+      ],
+    });
+    const synced = mergeTail(old, page([]), 2 * MIN, 0);
+    expect(synced.unsynced).toEqual([{ from_ms: 0, to_ms: 2 * MIN }]);
+    const missing = page([], {
+      unsynced: [{ from_ms: 2 * MIN, to_ms: 4 * MIN }],
+    });
+    expect(mergeTail(old, missing, 2 * MIN, 0).unsynced).toEqual([
+      { from_ms: 0, to_ms: 4 * MIN },
+    ]);
+  });
+
   it("adds a series only the tail has", () => {
     const tail = page([pt(MIN, 5)]);
     const other = tail.series[0];

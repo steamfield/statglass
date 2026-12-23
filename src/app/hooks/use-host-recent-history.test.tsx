@@ -288,3 +288,31 @@ it("does not cancel an in-flight card refresh when an unselected host's clock st
   settle();
   await advance(1);
 });
+
+it("reads a fixed range each minute while part of it is still to be copied", async () => {
+  const to_ms = NOW - DAY_MS;
+  const span = { from_ms: to_ms - 10 * MINUTE_MS, to_ms: to_ms - MINUTE_MS };
+  const page: HistoryPage = {
+    tier: "s10",
+    bucket_ms: 15_000,
+    series: [],
+    gaps: [],
+    unsynced: [span],
+  };
+  const { read, change } = mount();
+  await advance(0);
+  read.mockClear();
+  read
+    .mockResolvedValueOnce({ status: "ok", data: page })
+    .mockResolvedValueOnce({ status: "ok", data: { ...page, unsynced: [] } });
+  await change({ absolute: { from_ms: to_ms - DEFAULT_MS, to_ms } });
+  await advance(1);
+  expect(JSON.parse(chart()).cpuGaps).toMatchObject([
+    { fromMs: span.from_ms, toMs: span.to_ms, label: "Not synced yet" },
+  ]);
+  await advance(MINUTE_MS);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(chart()).cpuGaps).toEqual([]);
+  await advance(5 * MINUTE_MS);
+  expect(read).toHaveBeenCalledTimes(2);
+});
