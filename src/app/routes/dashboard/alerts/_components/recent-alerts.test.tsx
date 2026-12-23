@@ -189,3 +189,53 @@ describe("Recent alerts", () => {
     expect(within(recentRegion()).queryAllByRole("listitem")).toHaveLength(0);
   });
 });
+
+async function trimHistoryBefore(transport: MockTransport, fromMs: number) {
+  const health = await transport.historyHealth(MOCK_HOST_ID);
+  if (health.status === "error") throw new Error(JSON.stringify(health.error));
+  transport.setHistoryHealth({ ...health.data, trimmed_before_ms: fromMs });
+}
+
+describe("Recent alerts states", () => {
+  it("says the alerts could not be loaded when the read fails, not that there were none", async () => {
+    const transport = createMockTransport({ autoTick: false });
+    transport.queryEvents = async () => ({
+      status: "error",
+      error: {
+        kind: "store_busy",
+        message: "history.sqlite is locked by another StatGlass process",
+      },
+    });
+    renderWithProviders(<RecentAlerts />, { transport });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't load alerts"
+    );
+    expect(screen.queryByText(EMPTY_TEXT)).toBeNull();
+  });
+
+  it("disables an alert whose history is no longer kept and says why", async () => {
+    const transport = createMockTransport({ autoTick: false });
+    const now = Date.now();
+    holding(transport, [
+      processAlert(now - 10 * HOUR_MS, "trimmed-job"),
+      processAlert(now - HOUR_MS, "kept-job"),
+    ]);
+    await trimHistoryBefore(transport, now - 5 * HOUR_MS);
+    renderWithProviders(<RecentAlerts />, { transport });
+    const region = await screen.findByRole("region", { name: "Recent" });
+    // The trim is known once the store's health answers.
+    await waitFor(() =>
+      expect(
+        within(region).getByRole("button", { name: /trimmed-job/ })
+      ).toBeDisabled()
+    );
+    expect(
+      within(region).getByRole("button", { name: /trimmed-job/ })
+    ).toHaveAccessibleDescription(
+      "The history from this time is no longer kept"
+    );
+    const kept = within(region).getByRole("button", { name: /kept-job/ });
+    expect(kept).toBeEnabled();
+    expect(kept).toHaveAccessibleDescription("Open in Timeline");
+  });
+});
