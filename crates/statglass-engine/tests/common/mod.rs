@@ -16,10 +16,10 @@ use statglass_engine::{
     FakeTicker, LiveFrame, LiveHub, SourceSink, Subscriber,
 };
 use statglass_schema::{
-    ClusterInfo, CoreKind, Entitlement, HostId, HostInfo, HostRecord, Module, OsKind, SeriesKey,
-    Settings, UnsupportedReason,
+    ClusterInfo, CoreKind, Entitlement, GapReason, HostId, HostInfo, HostRecord, Module, OsKind,
+    SeriesKey, Settings, SyncKinds, Tier, UnsupportedReason,
 };
-use statglass_store::{DEFAULT_PRUNE_BATCH, Reader, Store, StoreConfig};
+use statglass_store::{CursorRead, DEFAULT_PRUNE_BATCH, PageRow, Reader, Store, StoreConfig};
 use uuid::Uuid;
 
 /// 2026-10-05T00:00:00Z, the fake clock's start; a minute boundary.
@@ -615,4 +615,121 @@ pub fn value(frame: &LiveFrame, k: &str, held: bool) -> f32 {
         .position(|s| *s == key(k))
         .unwrap_or_else(|| panic!("{k} not in layout {:?}", frame.layout.series));
     if held { frame.held[i] } else { frame.values[i] }
+}
+
+pub fn s10_rows(h: &Harness) -> (Vec<PageRow>, Vec<Vec<String>>) {
+    let mut r = h.reader();
+    let CursorRead::Page(page) = r
+        .read_after(h.host, Tier::S10, None, 1_000, SyncKinds::ALL)
+        .unwrap()
+    else {
+        panic!("truncated");
+    };
+    let mut layouts = vec![Vec::new(); page.layouts.len() + 1];
+    for l in &page.layouts {
+        let i = l.layout_no as usize;
+        if layouts.len() <= i {
+            layouts.resize(i + 1, Vec::new());
+        }
+        layouts[i] = l.series.iter().map(|k| k.to_string()).collect();
+    }
+    let mut rows = page.rows;
+    rows.sort_by_key(|r| (r.bucket_ts, r.layout_no));
+    (rows, layouts)
+}
+
+pub fn gaps(h: &Harness) -> Vec<statglass_schema::Gap> {
+    h.reader().gaps(h.host, 0, i64::MAX).unwrap()
+}
+
+pub fn cpu_and_loadavg() -> (
+    Vec<Box<dyn statglass_collect::Collector>>,
+    FakeHandle,
+    FakeHandle,
+) {
+    let (fast, fh) = fake("fast", Cadence::EveryTick, &[Module::Cpu], &["cpu.total"]);
+    let (slow, sh) = fake(
+        "slow",
+        Cadence::Every(5_000),
+        &[Module::Cpu],
+        &["cpu.loadavg{window=1}"],
+    );
+    (vec![fast, slow], fh, sh)
+}
+
+pub type GapRow = (GapReason, Option<Module>, i64, Option<i64>);
+
+pub fn gap_rows(mut r: statglass_store::Reader, host: statglass_schema::HostId) -> Vec<GapRow> {
+    let mut g: Vec<_> = r
+        .gaps(host, 0, i64::MAX)
+        .unwrap()
+        .into_iter()
+        .map(|g| (g.reason, g.module, g.start_ms, g.end_ms))
+        .collect();
+    g.sort_by_key(|g| (g.2, g.1));
+    g
+}
+
+/// Gaps as a reader sees them without anyone flushing the writer: only what the engine
+/// itself committed.
+pub fn committed_gaps(h: &Harness) -> Vec<GapRow> {
+    gap_rows(h.store.as_ref().unwrap().reader().unwrap(), h.host)
+}
+
+/// Settings at `interval_ms`, every module on.
+pub fn at_interval(interval_ms: u32) -> statglass_schema::Settings {
+    let mut s = settings_all_on();
+    s.sampling.interval_ms = interval_ms;
+    s
+}
+
+pub fn m1_rows(h: &Harness) -> Vec<PageRow> {
+    let mut r = h.reader();
+    let CursorRead::Page(page) = r
+        .read_after(h.host, Tier::M1, None, 1_000, SyncKinds::ALL)
+        .unwrap()
+    else {
+        panic!("truncated");
+    };
+    page.rows
+}
+
+/// The `cpu.total` stats `(min, max, avg)` of an M1 row.
+pub fn cpu_total(h: &Harness, row: &PageRow) -> [f32; 3] {
+    let mut r = h.reader();
+    let CursorRead::Page(page) = r
+        .read_after(h.host, Tier::M1, None, 1_000, SyncKinds::ALL)
+        .unwrap()
+    else {
+        panic!("truncated");
+    };
+    let layout = page
+        .layouts
+        .iter()
+        .find(|l| l.layout_no == row.layout_no)
+        .unwrap();
+    let i = layout
+        .series
+        .iter()
+        .position(|k| k.to_string() == "cpu.total")
+        .unwrap();
+    [row.stats[i * 3], row.stats[i * 3 + 1], row.stats[i * 3 + 2]]
+}
+
+/// A fast collector, a 5 s collector and a 60 s collector (disk capacity).
+pub fn three_periods() -> (Vec<Box<dyn statglass_collect::Collector>>, [FakeHandle; 3]) {
+    let (fast, fh) = fake("fast", Cadence::EveryTick, &[Module::Cpu], &["cpu.total"]);
+    let (slow, sh) = fake(
+        "slow",
+        Cadence::Every(5_000),
+        &[Module::Cpu],
+        &["cpu.loadavg{window=1}"],
+    );
+    let (cap, ch) = fake(
+        "capacity",
+        Cadence::Every(60_000),
+        &[Module::Disk],
+        &["disk.free{vol=/}"],
+    );
+    (vec![fast, slow, cap], [fh, sh, ch])
 }

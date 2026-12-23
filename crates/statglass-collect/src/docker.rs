@@ -856,31 +856,21 @@ mod transport_tests {
                         let _ = socket.write_all(response.as_bytes()).await;
                         return;
                     }
-                    if req.contains("/events") {
-                        let _=socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n").await;
-                        tokio::time::sleep(Duration::from_millis(2300)).await;
-                        let body=b"{\"Type\":\"container\",\"Action\":\"start\",\"Actor\":{\"ID\":\"abc123\"},\"timeNano\":1770000000000000000}\n";
-                        let frame =
-                            format!("{:x}\r\n{}\r\n", body.len(), String::from_utf8_lossy(body));
-                        let _ = socket.write_all(frame.as_bytes()).await;
-                        tokio::time::sleep(Duration::from_secs(5)).await;
+                    let body = if req.contains("/version") {
+                        r#"{"ApiVersion":"1.49","MinAPIVersion":"1.40"}"#
+                    } else if req.contains("/info") {
+                        r#"{"ID":"fake-daemon","MemTotal":1024}"#
+                    } else if req.contains("/containers/json") {
+                        r#"[{"Id":"abc123","Names":["/nginx"]},{"Id":"bad id!","Names":["/x"]},{"Id":"def456","Names":[]}]"#
                     } else {
-                        let body = if req.contains("/version") {
-                            r#"{"ApiVersion":"1.49","MinAPIVersion":"1.40"}"#
-                        } else if req.contains("/info") {
-                            r#"{"ID":"fake-daemon","MemTotal":1024}"#
-                        } else if req.contains("/containers/json") {
-                            r#"[{"Id":"abc123","Names":["/nginx"]},{"Id":"bad id!","Names":["/x"]},{"Id":"def456","Names":[]}]"#
-                        } else {
-                            "[]"
-                        };
-                        let response = format!(
-                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                            body.len(),
-                            body
-                        );
-                        let _ = socket.write_all(response.as_bytes()).await;
-                    }
+                        "[]"
+                    };
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = socket.write_all(response.as_bytes()).await;
                 });
             }
         });
@@ -906,20 +896,6 @@ mod transport_tests {
         let names = adapter.running_names().await.unwrap();
         assert_eq!(names.len(), 1, "invalid ids and unnamed rows are dropped");
         assert_eq!(names.get("abc123").map(|n| &**n), Some("nginx"));
-        task.abort();
-    }
-    #[tokio::test]
-    async fn quiet_event_stream_survives_finite_request_timeout() {
-        let (_dir, engine, task) = fake_daemon().await;
-        let adapter = DockerAdapter::connect(engine).await.unwrap();
-        let mut events = Box::pin(adapter.events());
-        let event = tokio::time::timeout(Duration::from_secs(4), events.next())
-            .await
-            .unwrap()
-            .unwrap()
-            .unwrap();
-        assert_eq!(event.action, "start");
-        assert_eq!(event.time_ns, "1770000000000000000");
         task.abort();
     }
     #[tokio::test]

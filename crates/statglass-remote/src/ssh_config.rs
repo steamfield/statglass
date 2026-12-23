@@ -5,6 +5,7 @@ use std::{
     net::IpAddr,
     path::{Path, PathBuf},
     process::Command,
+    time::Duration,
 };
 
 use statglass_proto::{
@@ -66,17 +67,25 @@ fn alias_fields(fields: &BTreeMap<&str, &str>) -> Result<ResolvedAlias, SshConfi
 }
 
 pub fn resolve(alias: &str, config: Option<&Path>) -> Result<ResolvedAlias, SshConfigError> {
-    parse_ssh_g(&ssh_g(alias, config)?)
+    resolve_by(alias, config, process::DEADLINE)
 }
 
-fn ssh_g(alias: &str, config: Option<&Path>) -> Result<String, SshConfigError> {
+fn resolve_by(
+    alias: &str,
+    config: Option<&Path>,
+    deadline: Duration,
+) -> Result<ResolvedAlias, SshConfigError> {
+    parse_ssh_g(&ssh_g(alias, config, deadline)?)
+}
+
+fn ssh_g(alias: &str, config: Option<&Path>, deadline: Duration) -> Result<String, SshConfigError> {
     let mut command = Command::new("/usr/bin/ssh");
     command.args(["-G", "-T"]);
     if let Some(config) = config {
         command.arg("-F").arg(config);
     }
     command.args(["--", alias]);
-    let output = process::output(command, None)?;
+    let output = process::output_by(command, None, deadline)?;
     if !output.status.success() {
         return Err(SshConfigError::Resolve(
             String::from_utf8_lossy(&output.stderr).trim().into(),
@@ -175,7 +184,7 @@ impl ResolvedRoute {
     }
 
     fn read(route: BundleRoute, name: &str, config: Option<&Path>) -> Result<Self, SshConfigError> {
-        let output = ssh_g(name, config)?;
+        let output = ssh_g(name, config, process::DEADLINE)?;
         let fields = config_fields(&output);
         let alias = alias_fields(&fields)?;
         let home = EffectiveUser::lookup()?.home;
@@ -380,4 +389,32 @@ pub enum SshConfigError {
     Keys(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ssh_config_match_exec_timeout_is_a_typed_resolution_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join("blocked");
+        assert!(
+            Command::new("/usr/bin/mkfifo")
+                .arg(&fifo)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let config = dir.path().join("ssh_config");
+        std::fs::write(
+            &config,
+            format!("Match exec \"/bin/cat {}\"\n", fifo.display()),
+        )
+        .unwrap();
+        assert!(matches!(
+            resolve_by("office", Some(&config), Duration::from_millis(250)),
+            Err(SshConfigError::Io(error)) if error.kind() == std::io::ErrorKind::TimedOut
+        ));
+    }
 }

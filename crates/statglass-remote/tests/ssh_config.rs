@@ -9,7 +9,7 @@ use statglass_proto::{
     pairing::{BundleHostKey, BundleRoute, BundleTarget},
 };
 use statglass_remote::ssh_config::{
-    HandoverInput, SshConfigError, handover_host, known_host_keys, parse_ssh_g, resolve,
+    HandoverInput, handover_host, known_host_keys, parse_ssh_g, resolve,
 };
 use statglass_schema::HostId;
 use uuid::Uuid;
@@ -415,19 +415,4 @@ fn reads_known_host_paths_that_mix_absolute_and_relative_names() {
             .host_keys,
         [pin]
     );
-}
-
-#[test]
-fn ssh_config_match_exec_timeout_is_a_typed_resolution_error() {
-    let dir = tempfile::tempdir().unwrap();
-    let fifo = dir.path().join("blocked");
-    checked(Command::new("/usr/bin/mkfifo").arg(&fifo));
-    let config = config(
-        dir.path(),
-        &format!("Match exec \"/bin/cat {}\"", fifo.display()),
-    );
-    assert!(matches!(
-        resolve("office", Some(&config)),
-        Err(SshConfigError::Io(error)) if error.kind() == std::io::ErrorKind::TimedOut
-    ));
 }

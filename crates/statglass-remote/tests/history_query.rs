@@ -28,6 +28,7 @@ use history_seed::{host_record, seed_by_retention, seed_by_retention_with_layout
 
 const HOUR: i64 = 3_600_000;
 const DAY: i64 = 24 * HOUR;
+const RETAINED_TIERS: &[Tier] = &[Tier::S10, Tier::M1, Tier::M15];
 const NOW: i64 = 1_791_158_400_000;
 
 struct Host(HostRecord, LiveHub);
@@ -135,7 +136,14 @@ fn history_release_profile() {
             seeded.extend((0..96).map(|i| key(&format!("disk.used{{vol=volume-{i}}}"))));
             assert_eq!(seeded.len(), 200);
         }
-        drop(seed_by_retention_with_layout(&dir, &seeded, NOW, wide));
+        drop(seed_by_retention_with_layout(
+            &dir,
+            &seeded,
+            NOW,
+            30 * DAY,
+            RETAINED_TIERS,
+            wide,
+        ));
         return;
     }
     let range = match run.as_str() {
@@ -230,11 +238,17 @@ async fn history_reply_reaches_a_restricted_session() {
 }
 
 #[test]
-fn history_wire_bounds_and_query_costs() {
+fn history_replies_stay_within_wire_bounds() {
     let dir = tempfile::tempdir().unwrap();
     let chart = series_for_chart();
-    let seeded: Vec<_> = chart.iter().cloned().chain(cores(64)).collect();
-    let server = server(seed_by_retention(dir.path(), &seeded, NOW));
+    let server = server(seed_by_retention_with_layout(
+        dir.path(),
+        &chart,
+        NOW,
+        30 * DAY,
+        RETAINED_TIERS,
+        true,
+    ));
     for (label, range, tier) in [
         ("1 h", HOUR, Tier::S10),
         ("24 h", DAY, Tier::M1),
@@ -242,13 +256,8 @@ fn history_wire_bounds_and_query_costs() {
         ("30 d", 30 * DAY, Tier::M15),
     ] {
         let q = request(NOW - range, NOW, &chart[..20], 200);
-        let start = Instant::now();
-        let cpu = thread_cpu();
         let answer = ask(&server, q);
-        let cpu = thread_cpu() - cpu;
-        let wall = start.elapsed();
         let bytes = wire_len(&answer);
-        eprintln!("{label}: wall {wall:?}, thread CPU {cpu:?}, {bytes} bytes");
         assert_eq!(answer.tier, tier);
         assert!(answer.clamped.is_empty());
         assert_eq!(answer.series.len(), 20);
@@ -275,7 +284,7 @@ fn history_heatmap_clamps_requested_and_matched_keys_and_reduces_oversized_repli
     let cores = cores(300);
     let total = key("cpu.total");
     let seeded: Vec<_> = cores.iter().cloned().chain([total.clone()]).collect();
-    let store = seed_by_retention(dir.path(), &seeded, NOW);
+    let store = seed_by_retention(dir.path(), &seeded, NOW, 2 * HOUR, &[Tier::S10, Tier::M1]);
     let server = server(store.clone());
 
     let query = |series: &[SeriesKey], max_points| request(NOW - HOUR, NOW, series, max_points);
@@ -371,7 +380,7 @@ fn history_heatmap_clamps_requested_and_matched_keys_and_reduces_oversized_repli
 fn history_leaves_a_hole_for_a_midrange_gap() {
     let dir = tempfile::tempdir().unwrap();
     let cpu = [key("cpu.total")];
-    let store = seed_by_retention(dir.path(), &cpu, NOW);
+    let store = seed_by_retention(dir.path(), &cpu, NOW, HOUR, &[Tier::S10]);
     let writer = store.writer().unwrap();
     let q = request(NOW - HOUR, NOW, &cpu, 500);
     // Sample each store state through a fresh server so this exercises the reader.
@@ -557,7 +566,7 @@ fn history_tier_budget_and_pruned_start() {
     }
     let dir = tempfile::tempdir().unwrap();
     let series = [key("cpu.total")];
-    let store = seed_by_retention(dir.path(), &series, NOW);
+    let store = seed_by_retention(dir.path(), &series, NOW, 7 * DAY + 2 * HOUR, RETAINED_TIERS);
     let server = server(store);
     let cutoff = NOW - Retention::DAY_MS;
     assert_eq!(
@@ -583,7 +592,7 @@ fn history_tier_budget_and_pruned_start() {
 fn history_stats_match_individual_keys() {
     let dir = tempfile::tempdir().unwrap();
     let keys = [key("net.rx{iface=eth0}"), key("net.rx{iface=eth1}")];
-    let store = seed_by_retention(dir.path(), &keys, NOW);
+    let store = seed_by_retention(dir.path(), &keys, NOW, HOUR, &[Tier::S10]);
     let host = host_record();
     let start = NOW - HOUR;
     let server = server(store.clone());

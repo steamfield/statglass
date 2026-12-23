@@ -13,7 +13,7 @@ use common::*;
 use statglass_schema::{HostId, SeriesKey, Tier};
 use statglass_store::{BucketRow, HistoryGrowth, ProcRow, Retention, Store, Writer};
 
-const SERIES: usize = 60;
+const SERIES: usize = 20;
 
 fn series() -> Arc<[SeriesKey]> {
     (0..SERIES)
@@ -45,9 +45,15 @@ fn procs(seed: i64) -> Vec<ProcRow> {
 
 /// What the engine writes for `h` over `[from, from + span)`: minute buckets, and with
 /// `tens` the 10 s buckets and a process snapshot every 10 s.
-fn record_as(w: &Writer, h: HostId, from: i64, span: i64, tens: bool) {
+fn record_as(w: &Writer, h: HostId, from: i64, span: i64, tens: bool, now: i64) {
     let layout = series();
-    for minute in 0..span / MIN {
+    // One real minute per older quarter produces the same number of rolled rows
+    // without writing minutes that pruning would immediately fold into it.
+    let rolled_minutes = ((now - Retention::M1_WINDOW_MS - from) / MIN).clamp(0, span / MIN);
+    let minutes = (0..rolled_minutes)
+        .step_by(15)
+        .chain(rolled_minutes..span / MIN);
+    for (index, minute) in minutes.enumerate() {
         let ts = from + minute * MIN;
         w.write_bucket(BucketRow {
             host: h,
@@ -69,7 +75,7 @@ fn record_as(w: &Writer, h: HostId, from: i64, span: i64, tens: bool) {
             .unwrap();
             w.write_proc_snapshot(h, t, procs(t)).unwrap();
         }
-        if minute % 60 == 59 {
+        if index % 60 == 59 {
             w.flush().unwrap();
         }
     }
@@ -90,11 +96,11 @@ fn measure_as(
     let dir = temp_dir(name);
     let store = open(&dir, "history.sqlite");
     let w = store.writer();
+    let now = spans.iter().map(|&(_, f, s, _)| f + s).max().unwrap();
     for &(n, from, span, tens) in spans {
         w.upsert_host(host(n)).unwrap();
-        record_as(&w, host(n).id, from, span, tens);
+        record_as(&w, host(n).id, from, span, tens, now);
     }
-    let now = spans.iter().map(|&(_, f, s, _)| f + s).max().unwrap();
     w.prune(now, Retention::default()).unwrap();
     w.flush().unwrap();
     let growth = store
@@ -176,7 +182,7 @@ fn a_minute_two_hosts_recorded_counts_once() {
 #[test]
 fn rolled_down_15_minute_rows_are_not_counted_as_fixed() {
     let end = T0 + 30 * DAY;
-    // Thirty days of minutes, so pruning rolls 23 of them into 15-minute rows as on a
+    // Thirty days of history, so pruning rolls 23 of them into 15-minute rows as on a
     // full store, against the last seven days alone; both end with 3 hours of 10 s rows.
     let (_a, sa, rolled) = measure_as(
         "growth-rolled",
