@@ -1,126 +1,23 @@
 import type { LiveProcess } from "@core/generated/types";
-import { createMockTransport } from "@core/mock-transport";
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
-import { liveProcess } from "@tests/fixtures/processes";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { renderWithProviders } from "@tests/test-utils";
-import { Profiler, useState } from "react";
+import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import type { ColumnSort } from "~/components/data-table";
-import { useProcessRows } from "~/hooks/use-process-interest";
-import { ProcessGroupTable } from "./process-group-table";
+import {
+  type App,
+  apps,
+  CPU,
+  groupRows,
+  names,
+  proc,
+  ROWS,
+  row,
+  Sorted,
+  table,
+} from "./process-group-table-test-fixtures";
 import { RemainderNote, RemainderRow } from "./remainder-row";
-import type { GroupColumn, GroupRows, ProcessGroupTableProps } from "./types";
-
-interface App {
-  name: string;
-  members: LiveProcess[];
-  quit: LiveProcess[];
-}
-
-const proc = (pid: number, name: string, cpu: number | null, app = name) =>
-  liveProcess({ pid, name, cpu_pct: cpu, app });
-
-const sum = (app: App) => app.members.reduce((n, p) => n + (p.cpu_pct ?? 0), 0);
-
-function apps(rows: LiveProcess[]): App[] {
-  const byApp = new Map<string, LiveProcess[]>();
-  for (const p of rows) byApp.set(p.app, [...(byApp.get(p.app) ?? []), p]);
-  return [...byApp].map(([name, members]) => ({
-    name,
-    members,
-    quit: members.slice(0, 1),
-  }));
-}
-
-const groupRows = (
-  groups: App[],
-  over: Partial<GroupRows<App, LiveProcess>> = {}
-): GroupRows<App, LiveProcess> => ({
-  groups,
-  key: (g) => `app:${g.name}`,
-  name: (g) => g.name,
-  count: (g) => g.members.length,
-  members: (g) => g.members,
-  targets: (g) => g.quit,
-  memberKey: (p) => `${p.pid}:${p.start_time_us}`,
-  memberName: (p) => p.name,
-  memberPid: (p) => p.pid,
-  memberTargets: (p) => [p],
-  ...over,
-});
-
-const CPU: GroupColumn<App, LiveProcess> = {
-  id: "cpu",
-  header: "% CPU",
-  align: "right",
-  groupValue: sum,
-  memberValue: (p) => p.cpu_pct,
-  group: (g) => sum(g).toFixed(1),
-  member: (p) => (p.cpu_pct === null ? "—" : p.cpu_pct.toFixed(1)),
-};
-
-const chrome = [
-  proc(10, "Google Chrome", 5, "Google Chrome"),
-  proc(11, "Chrome Helper", 30, "Google Chrome"),
-  proc(12, "Chrome Helper (GPU)", 2, "Google Chrome"),
-];
-const ROWS = [...chrome, proc(20, "Xcode", 20), proc(30, "node", 1)];
-
-function table(
-  groups: App[],
-  over: Partial<ProcessGroupTableProps<App, LiveProcess>> = {}
-) {
-  return (
-    <ProcessGroupTable
-      rows={groupRows(groups)}
-      columns={[CPU]}
-      nameHeader="Process"
-      ariaLabel="Processes"
-      selectable={false}
-      empty="Nothing running"
-      {...over}
-    />
-  );
-}
-
-/** Text of each body row's name cell, without the initial chip's letter. */
-function names(label = "Processes"): string[] {
-  const t = screen.getByRole("table", { name: label });
-  return within(t)
-    .getAllByRole("row")
-    .slice(1)
-    .map((r) => r.getAttribute("data-name") ?? "")
-    .filter(Boolean);
-}
-
-/** The body row whose name is `name`. */
-function row(name: string): HTMLElement {
-  const found = screen
-    .getAllByRole("row")
-    .find((r) => r.getAttribute("data-name") === name);
-  if (!found) throw new Error(`no row ${name}`);
-  return found;
-}
-
-function Sorted(
-  props: Partial<ProcessGroupTableProps<App, LiveProcess>> & { groups: App[] }
-) {
-  const [sort, setSort] = useState<ColumnSort<string>>({
-    by: "cpu",
-    dir: "desc",
-  });
-  return table(props.groups, {
-    sort: { value: sort, onChange: setSort, client: true },
-    ...props,
-  });
-}
+import type { GroupColumn } from "./types";
 
 describe("ProcessGroupTable rows", () => {
   it("shows a group of several with its count, collapsed", () => {
@@ -397,160 +294,6 @@ describe("ProcessGroupTable virtualization", () => {
   });
 });
 
-describe("ProcessGroupTable selection", () => {
-  it("selects a group's targets from its checkbox", () => {
-    renderWithProviders(table(apps(ROWS), { selectable: true }));
-    fireEvent.click(
-      screen.getByRole("checkbox", { name: "Select Google Chrome" })
-    );
-    expect(screen.getByText(/1 selected/i)).toBeVisible();
-  });
-
-  it("selects one member from its checkbox", () => {
-    renderWithProviders(
-      table(apps(ROWS), {
-        selectable: true,
-        rows: groupRows(apps(ROWS), { forcedOpen: () => true }),
-      })
-    );
-    fireEvent.click(
-      screen.getByRole("checkbox", { name: "Select Chrome Helper (11)" })
-    );
-    expect(screen.getByText(/1 selected/i)).toBeVisible();
-  });
-
-  it("selects each group's quit targets and the listed members with the header checkbox", async () => {
-    const { user } = renderWithProviders(
-      table(apps(ROWS), { selectable: true })
-    );
-    const all = () =>
-      screen.getByRole("checkbox", { name: "Select all matching processes" });
-    // Collapsed, Chrome's helpers stay out, as Quit on Chrome leaves them.
-    fireEvent.click(all());
-    expect(screen.getByText(/3 selected/i)).toBeVisible();
-    fireEvent.click(all());
-    await user.click(
-      screen.getByRole("button", { name: "Show Google Chrome processes" })
-    );
-    fireEvent.click(all());
-    expect(screen.getByText(/5 selected/i)).toBeVisible();
-  });
-
-  it("disables a group row with no targets", () => {
-    renderWithProviders(
-      table(apps(ROWS), {
-        selectable: true,
-        rows: groupRows(apps(ROWS), {
-          targets: (g) => (g.name === "Xcode" ? [] : g.quit),
-        }),
-      })
-    );
-    expect(
-      screen.getByRole("checkbox", { name: "Select Xcode" })
-    ).toBeDisabled();
-  });
-
-  it("explains a group or member that offers nothing where its actions would be", () => {
-    renderWithProviders(
-      table(apps(ROWS), {
-        selectable: true,
-        rows: groupRows(apps(ROWS), {
-          forcedOpen: () => true,
-          targets: (g) => (g.name === "Xcode" ? [] : g.quit),
-          unavailable: () => "Not running",
-          memberTargets: (p) => (p.pid === 12 ? [] : [p]),
-          memberUnavailable: (p) => `Exited ${p.pid}`,
-        }),
-      })
-    );
-    const xcode = row("Xcode");
-    const xcodeBox = within(xcode).getByRole("checkbox", {
-      name: "Select Xcode",
-    });
-    expect(xcodeBox).toBeDisabled();
-    expect(xcodeBox).toHaveAccessibleDescription("Not running");
-    expect(within(xcode).getAllByText("Not running")).toHaveLength(2);
-    const helper = row("Chrome Helper (GPU)");
-    const helperBox = within(helper).getByRole("checkbox", {
-      name: "Select Chrome Helper (GPU) (12)",
-    });
-    expect(helperBox).toBeDisabled();
-    expect(helperBox).toHaveAccessibleDescription("Exited 12");
-    // Rows with targets keep their actions, not the reason.
-    expect(screen.getAllByText("Not running")).toHaveLength(2);
-    expect(screen.queryByText("Exited 11")).toBeNull();
-  });
-
-  it("moves by arrow key onto a group with nothing to select that can open", () => {
-    // A recorded app that is not running: no targets, but it lists processes.
-    renderWithProviders(
-      table(apps(ROWS), {
-        selectable: true,
-        rows: groupRows(apps(ROWS), {
-          count: () => null,
-          expandable: () => true,
-          targets: (g) => (g.name === "Xcode" ? [] : g.quit),
-          memberTargets: () => [],
-        }),
-      })
-    );
-    row("Google Chrome").focus();
-    fireEvent.keyDown(row("Google Chrome"), { key: "ArrowDown" });
-    expect(row("Xcode")).toHaveFocus();
-    fireEvent.keyDown(row("Xcode"), { key: "ArrowRight" });
-    expect(
-      screen.getByRole("button", { name: "Hide Xcode processes" })
-    ).toHaveAttribute("aria-expanded", "true");
-    fireEvent.keyDown(row("Xcode"), { key: "ArrowDown" });
-    expect(row("node")).toHaveFocus();
-  });
-
-  it("has no checkbox column when not selectable", () => {
-    render(table(apps(ROWS)));
-    expect(screen.queryByRole("checkbox")).toBeNull();
-  });
-
-  it("commits once per process frame while streaming", async () => {
-    const transport = createMockTransport({ autoTick: false });
-    let commits = 0;
-    function Streaming() {
-      const rows = useProcessRows() ?? ROWS;
-      const [sort, setSort] = useState<ColumnSort<string>>({
-        by: "cpu",
-        dir: "desc",
-      });
-      return (
-        <Profiler id="group-table" onRender={() => commits++}>
-          {table(apps(rows), {
-            selectable: true,
-            height: 400,
-            sort: { value: sort, onChange: setSort, client: true },
-          })}
-        </Profiler>
-      );
-    }
-    const result = renderWithProviders(<Streaming />, { transport });
-    await waitFor(() => expect(transport.subscriberCount()).toBe(1));
-    act(() => transport.push({ kind: "processes", ts_ms: 1000, rows: ROWS }));
-    for (let tick = 1; tick <= 3; tick++) {
-      const before = commits;
-      act(() =>
-        transport.push({
-          kind: "processes",
-          ts_ms: 1000 + tick * 1000,
-          rows: ROWS.map((p) => ({ ...p, cpu_pct: tick * 100 + p.pid })),
-        })
-      );
-      expect(
-        screen.getByRole("cell", { name: `${(tick * 100 + 20).toFixed(1)}` })
-      ).toBeVisible();
-      expect(commits - before).toBe(1);
-    }
-    result.unmount();
-    transport.dispose();
-  });
-});
-
 describe("ProcessGroupTable contract options", () => {
   it("reports header clicks without reordering when the sort is not client-side", async () => {
     const changes: ColumnSort<string>[] = [];
@@ -746,13 +489,6 @@ describe("ProcessGroupTable group of one", () => {
       })
     ).toBeVisible();
     expect(within(row("Xcode")).getAllByText(/Xcode/)).toHaveLength(1);
-  });
-});
-
-describe("ProcessGroupTable before selection is known", () => {
-  it("renders nothing while selectable is null", () => {
-    renderWithProviders(table(apps(ROWS), { selectable: null }));
-    expect(screen.queryByRole("table")).toBeNull();
   });
 });
 
