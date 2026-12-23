@@ -20,17 +20,6 @@ import { SwipeRow } from "@/ui/swipe-row";
 import { colorsForScheme } from "@/ui/theme-colors";
 
 jest.mock("expo-symbols", () => require("./symbol-view-stub"));
-jest.mock("react-native-reanimated", () => ({
-  ...require("@test/ui/reanimated-list-stub").reanimatedListStub,
-  // Jest cannot drag an animated view. Keep the real action pressable in
-  // the still renderer so its wiring can be exercised after it is revealed.
-  useAnimatedStyle: (read: () => { pointerEvents?: string }) => {
-    const { pointerEvents: _, ...style } = read();
-    return style;
-  },
-  withSpring: (target: number) => target,
-}));
-
 const SYMBOLS: Record<IconName, IconName> = {
   "chevron.left": "chevron.left",
   "chevron.right": "chevron.right",

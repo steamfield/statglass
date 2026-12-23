@@ -49,9 +49,14 @@ export const useSharedValue = <T>(initial: T) =>
   }))[0];
 export const withDelay = (_delay: number, target: number) => target;
 export const withRepeat = (target: number) => target;
+export const withSpring = (target: number) => target;
 export const withTiming = (target: number) => target;
 
 // The native list schedules its measurement reset when the roster changes.
-export const runOnUI = <T extends (...args: never[]) => unknown>(callback: T) =>
+export const runOnUI =
+  <Args extends unknown[]>(callback: (...args: Args) => unknown) =>
+  (...args: Args) => {
+    setTimeout(() => callback(...args), 0);
+  };
+export const runOnJS = <T extends (...args: never[]) => unknown>(callback: T) =>
   callback;
-export const runOnJS = runOnUI;

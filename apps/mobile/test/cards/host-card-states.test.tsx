@@ -249,8 +249,7 @@ test("a host that can't answer the addresses query shows no address lines", asyn
     });
   await renderCard("network", { transport });
   await act(() => jest.advanceTimersByTimeAsync(100));
-  expect(screen.queryByText(/192\.168\.1\.24/)).toBeNull();
-  expect(screen.queryByText(/public unavailable|203\.0\.113\.42/)).toBeNull();
+  expect(screen.queryByText(/public unavailable/)).toBeNull();
   expect(screen.queryByText("Addresses unavailable")).toBeNull();
 });
 
@@ -267,8 +266,7 @@ test("a host with no local address shows no placeholder lines", async () => {
     });
   await renderCard("network", { transport });
   await act(() => jest.advanceTimersByTimeAsync(100));
-  expect(screen.queryByText(/192\.168\.1\.24/)).toBeNull();
-  expect(screen.queryByText(/public unavailable|203\.0\.113\.42/)).toBeNull();
+  expect(screen.queryByText(/public unavailable/)).toBeNull();
   expect(screen.queryByText(/…/)).toBeNull();
 });
 

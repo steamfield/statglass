@@ -1,4 +1,5 @@
 /** Re-pairing a hidden host while the native core is already selected. */
+
 import type {
   HostRecord,
   PairedHost,
@@ -7,6 +8,7 @@ import type {
 import { createMockTransport } from "@core/mock-transport";
 import { hostKeys } from "@core/query-keys";
 import { expect, test } from "@jest/globals";
+import { useTestClock as setupTestClock } from "@test/helpers/test-clock";
 import { renderWithProviders } from "@test/render";
 import { FakeNative, installNative, ok } from "@test/transport/fake-native";
 import { ExpoRoot, router, Stack, useLocalSearchParams } from "expo-router";
@@ -25,6 +27,8 @@ import PairRoute from "@/app/pair";
 import PairHostsRoute from "@/app/pair-hosts";
 import { PairingProvider } from "@/session/pairing";
 import { CoreProvider } from "@/transport";
+
+const { track } = setupTestClock();
 
 const REMOVED_HOST_ID = "removed-studio";
 const PAIRING_CODE = "SGP1:studio";
@@ -59,7 +63,9 @@ function pairingPreview(host: HostRecord): PairingPreview {
  * @throws If the shared transport provides no host fixture.
  */
 async function installRestoredCore(delayed: boolean) {
-  const [fixture] = await createMockTransport({ historyRows: 2 }).listHosts();
+  const [fixture] = await track(
+    createMockTransport({ historyRows: 2 })
+  ).listHosts();
   if (!fixture) throw new Error("Expected a host fixture");
   const existing = {
     ...fixture,
@@ -147,7 +153,9 @@ test("Back from success keeps a re-paired machine visible", async () => {
   expect(
     await screen.findByRole("button", { name: /^Studio,/ })
   ).toBeOnTheScreen();
-  expect(screen.queryByRole("button", { name: "Pair again" })).toBeNull();
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Pair again" })).toBeNull()
+  );
 });
 
 test("removal during handover abandons the destination even if the machine returns", async () => {

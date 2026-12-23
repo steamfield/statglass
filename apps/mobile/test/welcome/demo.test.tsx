@@ -2,6 +2,7 @@ import type { LiveMsg } from "@core/generated/types";
 import { MOCK_HOST_ID } from "@core/mock/fixtures";
 import { createMockTransport } from "@core/mock-transport";
 import { expect, jest, test } from "@jest/globals";
+import { useTestClock as setupTestClock } from "@test/helpers/test-clock";
 import { FakeNative, installNative, ok } from "@test/transport/fake-native";
 import { Stack } from "expo-router";
 import {
@@ -23,6 +24,8 @@ import { PairingProvider } from "@/session/pairing";
 import { CoreProvider } from "@/transport";
 import { DemoBadge } from "@/ui/demo-badge";
 import { Text } from "@/ui/text";
+
+const { track } = setupTestClock();
 
 function Root() {
   return (
@@ -79,53 +82,48 @@ function installDemoMenu() {
 test.each(["exit", "unmount"] as const)(
   "keeps demo data across a renamed route and stops frames on %s",
   async (end) => {
-    jest.useFakeTimers();
+    const report = jest.fn<(transport: PhoneTransport | null) => void>();
+    const DemoControls = controls(report);
+    const exitDemo = installDemoMenu();
+    const router = await renderRouter({
+      _layout: Root,
+      index: FirstLaunch,
+      "(hosts)/index": DemoControls,
+      "renamed-surface": DemoControls,
+    });
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Try demo hosts" })
+    );
+    expect(router.getSegments()).toEqual(["(hosts)"]);
+    const mock = report.mock.lastCall?.[0];
+    if (!mock) throw new Error("Demo transport was not installed");
+    const receive = jest.fn<(message: LiveMsg) => void>();
+    const subscription = await mock.subscribeLive(MOCK_HOST_ID, receive);
     try {
-      const report = jest.fn<(transport: PhoneTransport | null) => void>();
-      const DemoControls = controls(report);
-      const exitDemo = installDemoMenu();
-      const router = await renderRouter({
-        _layout: Root,
-        index: FirstLaunch,
-        "(hosts)/index": DemoControls,
-        "renamed-surface": DemoControls,
-      });
-      await fireEvent.press(
-        screen.getByRole("button", { name: "Try demo hosts" })
-      );
-      expect(router.getSegments()).toEqual(["(hosts)"]);
-      const mock = report.mock.lastCall?.[0];
-      if (!mock) throw new Error("Demo transport was not installed");
-      const receive = jest.fn<(message: LiveMsg) => void>();
-      const subscription = await mock.subscribeLive(MOCK_HOST_ID, receive);
-      try {
-        await testRouter.replace("/renamed-surface");
-        expect(screen.getByRole("button", { name: "Demo" })).toBeOnTheScreen();
-        expect(report.mock.lastCall?.[0]).toBe(mock);
-        receive.mockClear();
-        await act(() => jest.advanceTimersByTimeAsync(1000));
+      await testRouter.replace("/renamed-surface");
+      expect(screen.getByRole("button", { name: "Demo" })).toBeOnTheScreen();
+      expect(report.mock.lastCall?.[0]).toBe(mock);
+      receive.mockClear();
+      await act(() => jest.advanceTimersByTimeAsync(1000));
+      expect(
+        receive.mock.calls.some(([message]) => message.kind === "frame")
+      ).toBe(true);
+
+      if (end === "exit") {
+        await exitDemo();
+        expect(router.getSegments()).toEqual([]);
         expect(
-          receive.mock.calls.some(([message]) => message.kind === "frame")
-        ).toBe(true);
-
-        if (end === "exit") {
-          await exitDemo();
-          expect(router.getSegments()).toEqual([]);
-          expect(
-            screen.getByRole("button", { name: "Try demo hosts" })
-          ).toBeOnTheScreen();
-        } else {
-          await router.unmount();
-        }
-
-        receive.mockClear();
-        await act(() => jest.advanceTimersByTimeAsync(5000));
-        expect(receive).not.toHaveBeenCalled();
-      } finally {
-        subscription.unsubscribe();
+          screen.getByRole("button", { name: "Try demo hosts" })
+        ).toBeOnTheScreen();
+      } else {
+        await router.unmount();
       }
+
+      receive.mockClear();
+      await act(() => jest.advanceTimersByTimeAsync(5000));
+      expect(receive).not.toHaveBeenCalled();
     } finally {
-      jest.useRealTimers();
+      subscription.unsubscribe();
     }
   }
 );
@@ -161,7 +159,7 @@ test("exit restores the ready native transport and opens welcome for an empty ro
 
 test("exit from a demo deep link returns to the saved native roster", async () => {
   const native = new FakeNative();
-  const saved = await createMockTransport().listHosts();
+  const saved = await track(createMockTransport()).listHosts();
   native.call.mockImplementation(async (method) =>
     ok(method === "list_hosts" ? saved : null)
   );

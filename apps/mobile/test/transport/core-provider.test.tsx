@@ -2,6 +2,7 @@ import type { CommandError } from "@core/generated/types";
 import { createMockTransport } from "@core/mock-transport";
 import type { NativeError } from "@core/native-errors";
 import { expect, jest, test } from "@jest/globals";
+import { useTestClock as setupTestClock } from "@test/helpers/test-clock";
 import { renderWithProviders } from "@test/render";
 import { FakeNative, installNative, ok } from "@test/transport/fake-native";
 import { act, screen, waitFor, within } from "@testing-library/react-native";
@@ -20,6 +21,15 @@ import {
 } from "@/data/transport-context";
 import { CoreProvider, useNativeCore } from "@/transport";
 
+// Load the routes before the test clock starts.
+import "@/app/_layout";
+import "@/app/debug";
+import "@/app/(hosts)/_layout";
+import "@/app/(hosts)/index";
+import "@/app/settings/index";
+
+const { track } = setupTestClock();
+
 function CoreConsumer() {
   const { core } = useNativeCore();
   const transport = useOptionalPhoneTransport();
@@ -36,7 +46,7 @@ function CoreConsumer() {
 
 test("starts once, selects the same native transport, and disposes it on unmount", async () => {
   const native = new FakeNative();
-  const hosts = await createMockTransport().listHosts();
+  const hosts = await track(createMockTransport()).listHosts();
   const start = Promise.withResolvers<string>();
   native.start.mockReturnValueOnce(start.promise);
   native.call.mockImplementation(async () => ok(hosts));
@@ -84,7 +94,7 @@ test("a roster event selects native transport after an empty start", async () =>
   const native = new FakeNative();
   native.call.mockImplementation(async () => ok([]));
   installNative(native);
-  const hosts = await createMockTransport().listHosts();
+  const hosts = await track(createMockTransport()).listHosts();
   await renderWithProviders(
     <CoreProvider>
       <CoreConsumer />
@@ -104,7 +114,7 @@ test("a roster event during startup takes precedence over the initial read", asy
   const roster = Promise.withResolvers<string>();
   native.call.mockReturnValueOnce(roster.promise);
   installNative(native);
-  const hosts = await createMockTransport().listHosts();
+  const hosts = await track(createMockTransport()).listHosts();
   await renderWithProviders(
     <CoreProvider>
       <CoreConsumer />
@@ -124,8 +134,8 @@ test("a roster event during startup takes precedence over the initial read", asy
 
 test("restarting the core effect clears the disposed selection and selects the replacement", async () => {
   const native = new FakeNative();
-  const hosts = await createMockTransport().listHosts();
-  const demo = createMockTransport();
+  const hosts = await track(createMockTransport()).listHosts();
+  const demo = track(createMockTransport());
   const next = Promise.withResolvers<string>();
   native.call
     .mockResolvedValueOnce(ok(hosts))
@@ -185,7 +195,7 @@ test("restarting the core effect clears the disposed selection and selects the r
 
 test("a cold host link waits for the startup roster", async () => {
   const native = new FakeNative();
-  const records = await createMockTransport().listHosts();
+  const records = await track(createMockTransport()).listHosts();
   const roster = Promise.withResolvers<string>();
   native.call.mockImplementation(async (method) =>
     method === "list_hosts" ? roster.promise : ok(null)

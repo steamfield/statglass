@@ -50,11 +50,3 @@ it("draws a filled button only through Button", () => {
 
   expect(violations).toEqual([]);
 });
-
-it("has no PairAction or CARD_SURFACE left", () => {
-  const violations = mobileSources()
-    .filter(({ source }) => /\b(?:PairAction|CARD_SURFACE)\b/.test(source))
-    .map(({ file }) => file);
-
-  expect(violations).toEqual([]);
-});

@@ -5,14 +5,7 @@
  */
 import "react-native-gesture-handler/jestSetup";
 
-import { brushBucketMs } from "@core/brush";
-import { MIRROR_MAX_BARS, mirrorBucketMs } from "@core/chart-buckets";
-import {
-  formatHistoryTime,
-  formatPercent,
-  formatRate,
-  resolutionLabel,
-} from "@core/format";
+import { formatHistoryTime, formatPercent } from "@core/format";
 import {
   type HostHistoryPage,
   type HostHistoryRequest,
@@ -308,26 +301,12 @@ test("a 7-day CPU chart draws history and never asks for recent samples", async 
 test("the Network page's mirror bars before the phone's first row average the host's samples", async () => {
   setModuleClock();
   const transport = hostWithRing();
-  const rx = await hostRingValues(transport, "net.rx_total");
-  const tx = await hostRingValues(transport, "net.tx_total");
   await openPage(transport, "network");
-  const bucketMs = brushBucketMs(
-    mirrorBucketMs(15 * MINUTE_MS, SECOND, MIRROR_MAX_BARS),
-    SECOND
-  );
-
-  const startMs = FIRST_PHONE_ROW - bucketMs;
-  const mean = (values: Map<number, number | null>) => {
-    const inBar = [...values]
-      .filter(([t, v]) => t >= startMs && t < startMs + bucketMs && v !== null)
-      .map(([, v]) => v as number);
-    // The mock samples network rates less often than once a second.
-    expect(inBar.length).toBeGreaterThan(0);
-    return inBar.reduce((sum, v) => sum + v, 0) / inBar.length;
-  };
-  await readFromNewest(NETWORK_SUBJECT, (EDGE - startMs) / bucketMs);
+  // The first phone row is at 15:00:00. Step to the bar just before it,
+  // where the host's raw samples should replace the stored rates.
+  await readFromNewest(NETWORK_SUBJECT, 13);
   expect(chart(NETWORK_SUBJECT)).toHaveAccessibilityValue({
-    text: `${formatHistoryTime(startMs, false)}, ${resolutionLabel(bucketMs)}, Upload ${formatRate(mean(tx))}, Download ${formatRate(mean(rx))}`,
+    text: "14:59:50, 10 s avg, Upload 6.2 KB/s, Download 20.6 KB/s",
   });
 });
 

@@ -1,18 +1,16 @@
+import { useTestClock as setupTestClock } from "@test/helpers/test-clock";
 import "react-native-gesture-handler/jestSetup";
 import type { HostRecord, MobileEvent } from "@core/generated/types";
 import { hostRecord, scenarioFlags } from "@core/mock/fixtures";
 import { createMockTransport } from "@core/mock-transport";
-import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
+import { expect, jest, test } from "@jest/globals";
+import { dragCallbacks } from "@test/helpers/reorderable-list-mock";
 import { renderWithProviders } from "@test/render";
 import { FakeNative, ok } from "@test/transport/fake-native";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { ExpoRoot, router, Stack } from "expo-router";
 import { getMockContext } from "expo-router/testing-library";
 import { ActionSheetIOS, Alert } from "react-native";
-import {
-  NestedReorderableList,
-  type ReorderableListProps,
-} from "react-native-reorderable-list";
 import HostDetail from "@/app/settings/host/[host]";
 import Hosts from "@/app/settings/hosts";
 import Settings from "@/app/settings/index";
@@ -23,37 +21,12 @@ import {
 import { createNativeTransport } from "@/transport";
 import { Text } from "@/ui/text";
 
-beforeEach(() => {
-  jest.useFakeTimers();
-});
-afterEach(() => {
-  jest.useRealTimers();
-});
+const { track } = setupTestClock();
 
-jest.mock("react-native-reanimated", () => ({
-  ...require("@test/ui/reanimated-list-stub").reanimatedListStub,
-  runOnJS: (callback: unknown) => callback,
-  runOnUI:
-    <Args extends unknown[]>(callback: (...args: Args) => void) =>
-    (...args: Args) => {
-      setTimeout(() => callback(...args), 0);
-    },
-  withSpring: (target: number) => target,
-}));
-
-// The real list renders the rows. Deliver the callbacks normally sent by iOS worklets.
-jest.mock("react-native-reorderable-list", () => {
-  const list = jest.requireActual<
-    typeof import("react-native-reorderable-list")
-  >("react-native-reorderable-list");
-  return {
-    ...list,
-    __esModule: true,
-    NestedReorderableList: jest.fn((props: ReorderableListProps<unknown>) => (
-      <list.NestedReorderableList {...props} />
-    )),
-  };
-});
+jest.mock(
+  "react-native-reorderable-list",
+  () => require("@test/helpers/reorderable-list-mock").reorderableListMock
+);
 
 const routes = getMockContext({
   _layout: () => <Stack />,
@@ -66,7 +39,7 @@ const routes = getMockContext({
 });
 
 const mockHosts = () =>
-  createMockTransport({ scenarios: ["host-unreachable"] });
+  track(createMockTransport({ scenarios: ["host-unreachable"] }));
 const hostRow = (name: string) =>
   screen.getByRole("button", { name: new RegExp(`^${name},`) });
 const orderedNames = () =>
@@ -105,7 +78,7 @@ async function renderNativeHosts(location = "/settings/hosts") {
     return ok(null);
   });
   await renderWithProviders(<ExpoRoot context={routes} location={location} />, {
-    transport: createNativeTransport(native),
+    transport: track(createNativeTransport(native)),
   });
   const changeRoster = (next: HostRecord[]) => {
     records = next;
@@ -321,7 +294,7 @@ test("persists the reported drop order across relaunch and supports VoiceOver mo
   const view = await launch();
   await screen.findByRole("button", { name: /^unreachable,/ });
   const initial = orderedNames();
-  const list = jest.mocked(NestedReorderableList).mock.lastCall?.[0];
+  const list = dragCallbacks(true);
   if (!list) throw new Error("Expected the native reorder list");
   await act(() => {
     list.onDragStart?.({ index: 1 });

@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { expect, jest, test } from "@jest/globals";
+import { useTestClock as setupTestClock } from "@test/helpers/test-clock";
 import { installNative } from "@test/transport/fake-native";
 import { router, useTheme } from "expo-router";
 import {
@@ -13,6 +14,16 @@ import * as ReactNative from "react-native";
 import RootLayout, { ErrorBoundary } from "@/app/_layout";
 import { useIsDemo, usePhoneTransport } from "@/data/transport-context";
 import { themeColors } from "@/theme.generated";
+
+// Load the routes before the test clock starts.
+import "@/app/(hosts)/_layout";
+import "@/app/(hosts)/index";
+import "@/app/(hosts)/[host]/[module]";
+import "@/app/demo";
+import "@/app/index";
+import "@/app/settings/index";
+
+setupTestClock();
 
 const APP_DIR = "./src/app";
 const PENDING_COLOR_MIGRATIONS: Record<string, number> = {

@@ -40,7 +40,6 @@ import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
 import { AppState } from "react-native";
 import { createGestureController } from "react-native-gesture-handler/jest-utils";
-import { PHONE_RANGES } from "@/data/chart-window";
 import { ModuleChart } from "@/module/module-chart";
 
 const record: Event = {
@@ -223,7 +222,18 @@ test("More shows the saved six-hour window and its selected row when a module re
     screen.getByRole("header", { name: "History range" })
   ).toBeOnTheScreen();
   expect(screen.getAllByRole("button", { name: /^Last / })).toEqual(
-    PHONE_RANGES.map(({ label }) => screen.getByRole("button", { name: label }))
+    [
+      "Last 5 minutes",
+      "Last 15 minutes",
+      "Last 30 minutes",
+      "Last 1 hour",
+      "Last 3 hours",
+      "Last 6 hours",
+      "Last 12 hours",
+      "Last 1 day",
+      "Last 2 days",
+      "Last 7 days",
+    ].map((name) => screen.getByRole("button", { name }))
   );
   expect(
     screen.getByRole("button", { name: "Last 15 minutes" })
@@ -734,7 +744,7 @@ test("the stat strip keys Avg and Peak to the unlabelled lead series in the host
   expect(screen.getByLabelText("Avg")).toHaveAccessibilityValue({ text: "—" });
 });
 
-test("colliding events appear in pill rows or a merged pill as well as in the event list", async () => {
+test("colliding events share two chart pills and keep the event list", async () => {
   const transport = createMockTransport({ autoTick: false });
   const clustered = Array.from(
     { length: 5 },
@@ -754,9 +764,10 @@ test("colliding events appear in pill rows or a merged pill as well as in the ev
   await layoutChart();
   await layoutChart("history-chart-plot");
   const pills = await screen.findAllByLabelText(/^Build worker /);
-  if (pills.length < clustered.length) {
-    expect(screen.getByLabelText(/Build worker .*\+\d/)).toBeOnTheScreen();
-  }
+  expect(pills.map(({ props }) => props.accessibilityLabel)).toEqual([
+    "Build worker 0 at 90% CPU for 30 s",
+    "Build worker 1 at 90% CPU for 30 s +3",
+  ]);
   expect(
     screen.getByText(formatClockSeconds(now - 10 * MINUTE_MS))
   ).toBeOnTheScreen();

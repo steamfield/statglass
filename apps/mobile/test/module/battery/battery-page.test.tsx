@@ -7,6 +7,7 @@ import { PROCESSES } from "@core/mock/fixtures";
 import { createMockTransport } from "@core/mock-transport";
 import { MINUTE_MS } from "@core/time-grid";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
+import { observeChartRenders } from "@test/helpers/chart-renders";
 import {
   layoutChart,
   openModule,
@@ -18,7 +19,6 @@ import {
 } from "@test/helpers/module-screen";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import * as Localization from "expo-localization";
-import * as moduleChart from "@/module/module-chart";
 
 beforeEach(setModuleClock);
 
@@ -316,7 +316,7 @@ test.each([
 
 test("a live tick on a stored range redraws the readings, not the charge chart", async () => {
   const transport = createMockTransport({ autoTick: false, historyRows: 3 });
-  const charts = jest.spyOn(moduleChart, "ModuleChart");
+  const charts = observeChartRenders();
   const nextTick = watchHeld(transport);
   await openModule(transport, "battery");
   await nextTick();

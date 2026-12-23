@@ -4,7 +4,7 @@ import { createMockTransport } from "@core/mock-transport";
 import { CPU_HERO } from "@core/module-hero";
 import { appKeys, historyKeys, hostKeys } from "@core/query-keys";
 import { unwrap } from "@core/transport";
-import { expect, jest, test } from "@jest/globals";
+import { afterEach, expect, jest, test } from "@jest/globals";
 import { mockAppState } from "@test/helpers/mock-app-state";
 import { renderWithProviders } from "@test/render";
 import { act, fireEvent, screen } from "@testing-library/react-native";
@@ -15,6 +15,10 @@ import { type ModuleRead, useModuleHistory } from "@/data/history";
 import type { PhoneTransport } from "@/data/seam";
 import { useSetPhoneTransport } from "@/data/transport-context";
 import { createQueryClient } from "@/lib/query-client";
+
+afterEach(() => {
+  jest.useRealTimers();
+});
 
 function SwitchTransport({ to }: { to: PhoneTransport }) {
   const setTransport = useSetPhoneTransport();
@@ -129,7 +133,6 @@ test("mounted history drops the last transport’s data while the next transport
   ).toBeNull();
   expect(await screen.findByText("History through 120000")).toBeOnTheScreen();
   await view.unmount();
-  jest.useRealTimers();
 });
 
 const terminal: readonly CommandError[] = [

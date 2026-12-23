@@ -1,4 +1,5 @@
 /** Exercises Update from Mac from code entry through confirmed host removal. */
+
 import type {
   BundleReconcile,
   CommandError,
@@ -7,6 +8,7 @@ import type {
 } from "@core/generated/types";
 import { createMockTransport } from "@core/mock-transport";
 import { expect, jest, test } from "@jest/globals";
+import { useTestClock as setupTestClock } from "@test/helpers/test-clock";
 import { renderWithProviders } from "@test/render";
 import { FakeNative, ok } from "@test/transport/fake-native";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
@@ -16,6 +18,8 @@ import * as Device from "expo-device";
 import { ActionSheetIOS } from "react-native";
 import { UpdateFlow } from "@/handover/update-flow";
 import { createNativeTransport } from "@/transport";
+
+const { track } = setupTestClock();
 
 const updateCode = "SGB1:bundle";
 const existingId = "old-host";
@@ -48,7 +52,7 @@ const failure = (error: CommandError) =>
 
 async function showUpdate(diff = reconcile) {
   const native = new FakeNative();
-  const [example] = await createMockTransport().listHosts();
+  const [example] = await track(createMockTransport()).listHosts();
   if (!example) throw new Error("Expected a host fixture");
   const existing: HostRecord = {
     ...example,
@@ -113,7 +117,7 @@ async function showUpdate(diff = reconcile) {
         return ok(null);
     }
   });
-  const core = createNativeTransport(native);
+  const core = track(createNativeTransport(native));
   const done = jest.fn();
   await renderWithProviders(<UpdateFlow core={core} done={done} />, {
     transport: core,

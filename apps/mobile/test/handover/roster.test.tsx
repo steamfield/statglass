@@ -1,3 +1,4 @@
+import { useTestClock as setupTestClock } from "@test/helpers/test-clock";
 import "react-native-gesture-handler/jestSetup";
 import type { MobileRemoteHost } from "@core/generated/types";
 import { createMockTransport } from "@core/mock-transport";
@@ -20,10 +21,7 @@ import { AppProviders } from "@/lib/providers";
 import { createNativeTransport, toRemoteHostRecord } from "@/transport";
 import { Text } from "@/ui/text";
 
-jest.mock("react-native-reanimated", () => ({
-  ...require("@test/ui/reanimated-list-stub").reanimatedListStub,
-  withSpring: (target: number) => target,
-}));
+const { track } = setupTestClock();
 
 const handedOver: MobileRemoteHost = {
   id: "build",
@@ -70,7 +68,7 @@ const handedOver: MobileRemoteHost = {
 
 test("Settings shows the applied Mac removal mark and keeps the normal Remove action", async () => {
   const native = new FakeNative();
-  const [example] = await createMockTransport().listHosts();
+  const [example] = await track(createMockTransport()).listHosts();
   if (!example) throw new Error("Expected a host fixture");
   let removed = false;
   native.call.mockImplementation(async (method) => {
@@ -99,7 +97,7 @@ test("Settings shows the applied Mac removal mark and keeps the normal Remove ac
   });
   await renderWithProviders(
     <ExpoRoot context={routes} location="/settings/hosts" />,
-    { transport: createNativeTransport(native) }
+    { transport: track(createNativeTransport(native)) }
   );
   const row = await screen.findByRole("button", {
     name: /^Build server, .*Removed on your Mac$/,
@@ -119,7 +117,7 @@ test("Settings shows the applied Mac removal mark and keeps the normal Remove ac
 
 test("a first SSH refusal offers Retry as well as Re-pair for a handed-over host", async () => {
   const native = new FakeNative();
-  const transport = createNativeTransport(native);
+  const transport = track(createNativeTransport(native));
   let connected = false;
   native.call.mockImplementation(async (method) => {
     if (method === "retry_remote_host") connected = true;

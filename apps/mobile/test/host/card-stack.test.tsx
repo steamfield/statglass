@@ -1,9 +1,15 @@
 /** Host card stack interaction, subscriptions and loading states. */
+
 import type { LiveMsg } from "@core/generated/types";
 import { MOCK_HOST_ID } from "@core/mock/fixtures";
 import { phoneCommandFailures } from "@core/mock/phone-errors";
 import { createMockTransport } from "@core/mock-transport";
-import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
+import { beforeEach, expect, jest, test } from "@jest/globals";
+import {
+  dragCallbacks as listDragCallbacks,
+  profileNestedRows,
+} from "@test/helpers/reorderable-list-mock";
+import { useTestClock as setupTestClock } from "@test/helpers/test-clock";
 import { renderWithProviders } from "@test/render";
 import {
   act,
@@ -19,55 +25,27 @@ import type { ProfilerOnRenderCallback } from "react";
 import {
   type AccessibilityActionInfo,
   ActionSheetIOS,
-  AppState,
   Text,
 } from "react-native";
 import {
   fireGestureHandler,
   getByGestureTestId,
 } from "react-native-gesture-handler/jest-utils";
-import {
-  NestedReorderableList,
-  type ReorderableListProps,
-} from "react-native-reorderable-list";
+import { NestedReorderableList } from "react-native-reorderable-list";
 import {
   DEFAULT_PHONE_SETTINGS,
   PhoneSettingsProvider,
 } from "@/data/phone-settings";
 import { HostScreen } from "@/host";
 
+const { track } = setupTestClock();
+
 const mockCardCommit = jest.fn<ProfilerOnRenderCallback>();
 
-jest.mock("react-native-reanimated", () => ({
-  ...require("@test/ui/reanimated-list-stub").reanimatedListStub,
-  runOnJS: (callback: unknown) => callback,
-}));
-
-// Render the real list and capture the events the native drag worklets deliver.
-jest.mock("react-native-reorderable-list", () => {
-  const list: typeof import("react-native-reorderable-list") =
-    jest.requireActual("react-native-reorderable-list");
-  const { Profiler } = jest.requireActual<typeof import("react")>("react");
-  return {
-    ...list,
-    __esModule: true,
-    NestedReorderableList: jest.fn((props: ReorderableListProps<unknown>) => (
-      <list.NestedReorderableList
-        {...props}
-        renderItem={(info) => (
-          <Profiler
-            id={
-              props.keyExtractor?.(info.item, info.index) ?? String(info.index)
-            }
-            onRender={mockCardCommit}
-          >
-            {props.renderItem?.(info)}
-          </Profiler>
-        )}
-      />
-    )),
-  };
-});
+jest.mock(
+  "react-native-reorderable-list",
+  () => require("@test/helpers/reorderable-list-mock").reorderableListMock
+);
 
 const context = getMockContext({
   _layout: () => <Stack screenOptions={{ headerShown: false }} />,
@@ -79,18 +57,15 @@ const context = getMockContext({
 
 const location = new URL(`statglass:///${MOCK_HOST_ID}`);
 
-const initialAppState = AppState.currentState;
 beforeEach(() => {
-  AppState.currentState = "active";
   jest.mocked(NestedReorderableList).mockClear();
-});
-afterEach(() => {
-  AppState.currentState = initialAppState;
-  jest.useRealTimers();
+  profileNestedRows(mockCardCommit);
 });
 
 test("the host shows saved card order and density", async () => {
-  const transport = createMockTransport({ autoTick: false, historyRows: 2 });
+  const transport = track(
+    createMockTransport({ autoTick: false, historyRows: 2 })
+  );
   const view = await renderWithProviders(
     <ExpoRoot context={context} location={location} />,
     {
@@ -129,16 +104,17 @@ test("the host shows saved card order and density", async () => {
     expect(within(network).queryByRole("image")).not.toBeOnTheScreen();
   } finally {
     await view.unmount();
-    transport.dispose();
   }
 });
 
 test("Linux keeps usable cards in order and explains why GPU is unavailable", async () => {
-  const transport = createMockTransport({
-    autoTick: false,
-    scenarios: ["linux"],
-    historyRows: 2,
-  });
+  const transport = track(
+    createMockTransport({
+      autoTick: false,
+      scenarios: ["linux"],
+      historyRows: 2,
+    })
+  );
   const view = await renderWithProviders(
     <ExpoRoot context={context} location={location} />,
     { transport }
@@ -164,12 +140,13 @@ test("Linux keeps usable cards in order and explains why GPU is unavailable", as
     expect(cards.queryByText("Battery")).not.toBeOnTheScreen();
   } finally {
     await view.unmount();
-    transport.dispose();
   }
 });
 
 test("renders a standalone Battery and explains the edition-blocked GPU", async () => {
-  const transport = createMockTransport({ autoTick: false, historyRows: 2 });
+  const transport = track(
+    createMockTransport({ autoTick: false, historyRows: 2 })
+  );
   const capabilities = await transport.getCapabilities(MOCK_HOST_ID);
   if (capabilities.status !== "ok")
     throw new Error("Expected demo capabilities");
@@ -202,7 +179,6 @@ test("renders a standalone Battery and explains the edition-blocked GPU", async 
     ).not.toBeOnTheScreen();
   } finally {
     await view.unmount();
-    transport.dispose();
   }
 });
 
@@ -219,7 +195,7 @@ function storageFixture() {
 async function openCards({
   host = MOCK_HOST_ID,
   storage = storageFixture(),
-  transport = createMockTransport({ autoTick: false, historyRows: 2 }),
+  transport = track(createMockTransport({ autoTick: false, historyRows: 2 })),
 } = {}) {
   const view = await renderWithProviders(
     <PhoneSettingsProvider storage={storage}>
@@ -232,7 +208,7 @@ async function openCards({
 }
 
 function dragCallbacks() {
-  const props = jest.mocked(NestedReorderableList).mock.lastCall?.[0];
+  const props = listDragCallbacks(true);
   if (!props?.onDragStart || !props.onDragEnd)
     throw new Error("Expected a nested drag list");
   return {
@@ -255,7 +231,6 @@ function visibleCardTitles() {
 }
 
 test("the density chevron plays a light haptic and saves density across a remount", async () => {
-  jest.useFakeTimers();
   const storage = storageFixture();
   const impact = jest
     .spyOn(Haptics, "impactAsync")
@@ -285,13 +260,14 @@ test("the card body opens the selected module", async () => {
 });
 
 test("a hold and drag saves the new order for a different host after remount", async () => {
-  jest.useFakeTimers();
   const storage = storageFixture();
-  const transport = createMockTransport({
-    scenarios: ["hosts-dashboard"],
-    autoTick: false,
-    historyRows: 2,
-  });
+  const transport = track(
+    createMockTransport({
+      scenarios: ["hosts-dashboard"],
+      autoTick: false,
+      historyRows: 2,
+    })
+  );
   const remote = (await transport.listHosts()).find(
     ({ info }) => info.os === "linux"
   );
@@ -404,7 +380,9 @@ test("one VoiceOver target per card can change density, open and reorder", async
 
 test("a duplicate CPU frame updates the headline and only wakes live ring subscribers", async () => {
   mockCardCommit.mockClear();
-  const transport = createMockTransport({ autoTick: false, historyRows: 2 });
+  const transport = track(
+    createMockTransport({ autoTick: false, historyRows: 2 })
+  );
   const subscribe = transport.subscribeLive;
   const messages: LiveMsg[] = [];
   jest
@@ -457,7 +435,9 @@ test("a duplicate CPU frame updates the headline and only wakes live ring subscr
 });
 
 test("before the first frame the cards keep their loaded shape", async () => {
-  const transport = createMockTransport({ autoTick: false, historyRows: 2 });
+  const transport = track(
+    createMockTransport({ autoTick: false, historyRows: 2 })
+  );
   // The subscription never answers, so no layout or frame arrives.
   jest
     .spyOn(transport, "subscribeLive")
@@ -480,7 +460,6 @@ test("before the first frame the cards keep their loaded shape", async () => {
       expect(within(memory).getByText(row, cardContents)).toBeOnTheScreen();
   } finally {
     await view.unmount();
-    transport.dispose();
   }
 });
 
@@ -493,7 +472,9 @@ function cardChart(name: RegExp) {
 }
 
 test("a failed first subscribe draws still charts and says Power has no readings", async () => {
-  const transport = createMockTransport({ autoTick: false, historyRows: 2 });
+  const transport = track(
+    createMockTransport({ autoTick: false, historyRows: 2 })
+  );
   transport.failNext("subscribeLive", phoneCommandFailures.revokedKey);
   jest.spyOn(console, "error").mockImplementation(() => {});
   const view = await openCards({ transport });
@@ -511,12 +492,13 @@ test("a failed first subscribe draws still charts and says Power has no readings
     expect(within(memory).queryByText("Wired", cardContents)).toBeNull();
   } finally {
     await view.unmount();
-    transport.dispose();
   }
 });
 
 test("a paused host that sends no frames draws still charts", async () => {
-  const transport = createMockTransport({ autoTick: false, historyRows: 2 });
+  const transport = track(
+    createMockTransport({ autoTick: false, historyRows: 2 })
+  );
   const subscribe = transport.subscribeLive;
   // Paused longer than the backfill window: the subscribe reports no rows, and
   // only the layout and a paused status arrive.
@@ -566,12 +548,13 @@ test("a paused host that sends no frames draws still charts", async () => {
       );
   } finally {
     await view.unmount();
-    transport.dispose();
   }
 });
 
 test("retrying a failed subscribe keeps the cards' failed shape", async () => {
-  const transport = createMockTransport({ autoTick: false, historyRows: 2 });
+  const transport = track(
+    createMockTransport({ autoTick: false, historyRows: 2 })
+  );
   transport.failNext("subscribeLive", {
     kind: "internal",
     message: "Live updates stopped.",
@@ -585,9 +568,9 @@ test("retrying a failed subscribe keeps the cards' failed shape", async () => {
     .mockImplementation(() => new Promise(() => {}));
   const view = await openCards({ transport });
   try {
-    await waitFor(() => expect(calls).toHaveBeenCalledTimes(2), {
-      timeout: 3000,
-    });
+    await waitFor(() => expect(calls).toHaveBeenCalledTimes(1));
+    await act(() => jest.advanceTimersByTimeAsync(500));
+    expect(calls).toHaveBeenCalledTimes(2);
     expect(cardChart(/^CPU,/)).toHaveProp("accessibilityState", {
       busy: false,
     });
@@ -597,13 +580,13 @@ test("retrying a failed subscribe keeps the cards' failed shape", async () => {
     ).toBeOnTheScreen();
   } finally {
     await view.unmount();
-    transport.dispose();
   }
 });
 
 test("the editor keeps a draft, applies visibility and density together, and restores a hidden stack", async () => {
-  jest.useFakeTimers();
-  const transport = createMockTransport({ autoTick: false, historyRows: 2 });
+  const transport = track(
+    createMockTransport({ autoTick: false, historyRows: 2 })
+  );
   await openCards({ transport });
   await act(() => transport.tick());
   const press = async (name: string) =>
@@ -653,7 +636,6 @@ test("the editor keeps a draft, applies visibility and density together, and res
 });
 
 test("hiding only Battery removes the combined card and preserves hidden positions on a move", async () => {
-  jest.useFakeTimers();
   const storage = storageFixture();
   await openCards({ storage });
   await fireEvent.press(screen.getByText("Edit dashboard"));
@@ -678,13 +660,14 @@ test("hiding only Battery removes the combined card and preserves hidden positio
 });
 
 test("an unavailable GPU can move without exposing Open or density", async () => {
-  jest.useFakeTimers();
   await openCards({
-    transport: createMockTransport({
-      autoTick: false,
-      scenarios: ["linux"],
-      historyRows: 2,
-    }),
+    transport: track(
+      createMockTransport({
+        autoTick: false,
+        scenarios: ["linux"],
+        historyRows: 2,
+      })
+    ),
   });
   const gpu = await screen.findByLabelText("GPU, Not available on this host");
   expect(
@@ -703,7 +686,6 @@ test("an unavailable GPU can move without exposing Open or density", async () =>
 });
 
 test("a single card retains stationary quick actions without lift or move hints", async () => {
-  jest.useFakeTimers();
   const storage = storageFixture();
   storage.write(
     JSON.stringify({
