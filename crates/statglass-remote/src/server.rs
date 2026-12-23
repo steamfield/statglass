@@ -14,7 +14,7 @@ pub use live::{headline_metrics, headline_series};
 use session_log::SessionLog;
 use statglass_engine::{LiveHub, Recv, Subscriber};
 use statglass_proto::{Hello, HelloAck, Message, RemoteInterest, SourceStatus, SyncRequest};
-use statglass_schema::SyncKinds;
+use statglass_schema::{Capabilities, SyncKinds};
 use statglass_session::wire::status_to_wire;
 use std::{
     convert::Infallible,
@@ -36,6 +36,8 @@ const SUMMARY_PERIOD: Duration = Duration::from_secs(5);
 pub trait ServerProvider: Send + Sync + 'static {
     fn hello(&self) -> Hello;
     fn live(&self) -> LiveHub;
+    /// The host's capabilities now. Called on the session loop, so it must not block.
+    fn capabilities(&self) -> Capabilities;
     /// Replace this session's interest. Default interest releases all collection demand.
     fn set_interest(&self, session: u64, interest: RemoteInterest);
     fn sync(&self, request: &SyncRequest, kinds: SyncKinds)
@@ -312,7 +314,7 @@ impl Sources {
 pub(crate) mod tests {
     use super::*;
     use statglass_engine::BusMsg;
-    use statglass_schema::{Capabilities, MetricId, OsKind, SeriesKey, lock::LockExt};
+    use statglass_schema::{MetricId, OsKind, SeriesKey, lock::LockExt};
     use std::sync::Mutex;
     pub(crate) struct Provider {
         hub: LiveHub,
@@ -321,6 +323,9 @@ pub(crate) mod tests {
         log: Mutex<Vec<String>>,
     }
     impl ServerProvider for Provider {
+        fn capabilities(&self) -> statglass_schema::Capabilities {
+            self.hello().capabilities
+        }
         fn hello(&self) -> Hello {
             Hello {
                 proto_version: statglass_proto::PROTO_VERSION,

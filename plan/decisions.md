@@ -5131,3 +5131,7 @@ mappings in all.
 D-116 measured mimalloc 10 to 25 MB higher at idle and kept the old allocator for that.
 Idle is still higher, which is well inside the limit; the old allocator's growth was not.
 `MemoryHigh` and `MemoryMax` stay as they are. Hosts get this with their next agent update.
+
+Not measured yet: a host with 16 KiB pages. m1-linux has them (Fedora Asahi), with
+transparent huge pages at `madvise`, which mimalloc does not ask for by default. A host set
+to `always` could keep more resident; `MIMALLOC_ALLOW_THP=0` in the unit is the way out.

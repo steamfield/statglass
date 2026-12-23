@@ -122,6 +122,22 @@ impl Reader {
             max_rows: limit.max_rows.clamp(1, MAX_PAGE_ROWS),
             ..limit
         };
+        // One snapshot for every table: a gap committed after the bucket rows were read
+        // would otherwise move `last_seq` past buckets of the same commit, for good.
+        self.with_history_snapshot(|reader| {
+            reader.page_in_snapshot(host, tier, after, limit, kinds, from_ms)
+        })
+    }
+
+    fn page_in_snapshot(
+        &mut self,
+        host: HostId,
+        tier: Tier,
+        after: Option<Cursor>,
+        limit: PageLimit,
+        kinds: SyncKinds,
+        from_ms: Option<i64>,
+    ) -> Result<CursorRead> {
         let host_ref = self.host_ref(host)?;
         let bucket_table = tier_table(tier)?;
         // A cursor into another database says nothing about this one's rows.
@@ -201,6 +217,10 @@ impl Reader {
                  WHERE host_id = ?1 AND seq > ?2 AND bucket_ts >= ?4 ORDER BY seq LIMIT ?3"
             );
             items = self.step_table(&sql, span, limit, bucket_from_row)?;
+        }
+        #[cfg(test)]
+        if let Some(hook) = self.after_page_buckets.take() {
+            hook();
         }
         if tier == Tier::M1 && kinds.contains(SyncRowKind::Gaps) {
             items.extend(self.step_table(GAPS_SQL, span, limit, page_gap_from_row)?);
@@ -507,6 +527,49 @@ mod tests {
                 assert!(page.more, "{kind:?} {limit:?}");
             }
         }
+    }
+
+    /// The writer commits a minute and a later gap while a page is between its tables.
+    #[test]
+    fn a_commit_during_a_page_read_is_left_whole_for_the_next_page() {
+        let (_dir, store) = history("page-snapshot");
+        let limit = PageLimit {
+            max_rows: 2000,
+            max_bytes: usize::MAX,
+        };
+        let mut reader = store.reader().unwrap();
+        let writer = store.writer();
+        let new_ts = ITEMS_PER_TABLE as i64 * MIN;
+        reader.after_page_buckets = Some(Box::new(move || {
+            writer
+                .write_bucket(BucketRow {
+                    host: HOST,
+                    tier: Tier::M1,
+                    bucket_ts: new_ts,
+                    series: [SeriesKey::parse("cpu.total").unwrap()].into(),
+                    stats: vec![0.1, 0.3, 0.2],
+                })
+                .unwrap();
+            let gap = Gap::host(new_ts, Some(new_ts + 1), GapReason::Paused).unwrap();
+            writer.write_gap(HOST, gap).unwrap();
+            writer.flush().unwrap();
+        }));
+
+        let first = read(&mut reader, limit, SyncKinds::ALL).unwrap();
+        assert!(!reader.in_transaction());
+        let after = Cursor {
+            epoch: first.epoch,
+            seq: first.last_seq,
+        };
+        let next = reader
+            .read_page(HOST, Tier::M1, Some(after), limit, SyncKinds::ALL, None)
+            .unwrap();
+        let CursorRead::Page(next) = next else {
+            panic!("nothing was pruned")
+        };
+        let starts: Vec<_> = next.rows.iter().map(|row| row.bucket_ts).collect();
+        assert_eq!(starts, [new_ts]);
+        assert_eq!(next.gaps.len(), 1);
     }
 
     #[test]

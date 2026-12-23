@@ -154,7 +154,7 @@ impl<W: AsyncWrite + Unpin> Connection<W> {
             "remote viewer fell behind the live stream"
         );
         self.send_status().await?;
-        let capabilities = self.provider.hello().capabilities;
+        let capabilities = self.provider.capabilities();
         codec::write(
             &mut self.writer,
             &Message::CapabilitiesChanged(capabilities),

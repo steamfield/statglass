@@ -59,6 +59,9 @@ pub struct Reader {
     history_rows_read: usize,
     #[cfg(test)]
     page_rows_stepped: usize,
+    /// Runs once, after a page's bucket rows are read and before its gaps and events.
+    #[cfg(test)]
+    after_page_buckets: Option<Box<dyn FnOnce() + Send>>,
 }
 
 impl Reader {
@@ -101,6 +104,8 @@ impl Reader {
             history_rows_read: 0,
             #[cfg(test)]
             page_rows_stepped: 0,
+            #[cfg(test)]
+            after_page_buckets: None,
         }
     }
 

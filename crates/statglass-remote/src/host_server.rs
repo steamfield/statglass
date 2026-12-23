@@ -150,6 +150,9 @@ impl<H: ServedHost> ServerProvider for HostServer<H> {
             features,
         }
     }
+    fn capabilities(&self) -> Capabilities {
+        self.host.capabilities()
+    }
     fn live(&self) -> LiveHub {
         self.host.hub().clone()
     }

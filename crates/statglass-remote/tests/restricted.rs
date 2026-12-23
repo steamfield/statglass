@@ -114,6 +114,9 @@ struct Fixture {
 }
 
 impl ServerProvider for Fixture {
+    fn capabilities(&self) -> statglass_schema::Capabilities {
+        self.hello().capabilities
+    }
     fn hello(&self) -> Hello {
         self.server.hello()
     }

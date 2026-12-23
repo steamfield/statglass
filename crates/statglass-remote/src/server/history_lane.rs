@@ -213,6 +213,9 @@ mod tests {
     }
 
     impl ServerProvider for History {
+        fn capabilities(&self) -> statglass_schema::Capabilities {
+            self.hello().capabilities
+        }
         fn hello(&self) -> Hello {
             crate::server::tests::provider().hello()
         }

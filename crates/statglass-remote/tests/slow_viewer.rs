@@ -97,6 +97,9 @@ impl Host {
 }
 
 impl ServerProvider for Host {
+    fn capabilities(&self) -> statglass_schema::Capabilities {
+        self.hello().capabilities
+    }
     fn hello(&self) -> Hello {
         Hello {
             proto_version: statglass_proto::PROTO_VERSION,

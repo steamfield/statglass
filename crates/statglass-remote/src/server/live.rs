@@ -11,6 +11,10 @@ use tokio::{io::AsyncWrite, time::Instant};
 use crate::{RemoteError, Result, codec};
 
 const MAX_PROCESS_ROWS: usize = 32768;
+/// How much earlier than its period a batch may go out. The engine's timer and the write
+/// before it both move by a few milliseconds; without slack a batch 20 ms early is
+/// dropped and the viewer waits a whole period more.
+const MAX_PERIOD_SLACK: Duration = Duration::from_millis(250);
 
 /// The metrics a `HostSummary` carries for a host on `os`, so a controller's host list
 /// stays current while no window shows that host in detail.
@@ -105,9 +109,10 @@ pub(super) struct ProcessPacing {
 }
 
 impl ProcessPacing {
-    /// Holds `batch` if `period` has passed since the last write.
+    /// Holds `batch` if `period`, less a little slack, has passed since the last write.
     pub(super) fn offer(&mut self, batch: Arc<ProcessBatch>, period: Duration) {
-        if self.last_write.is_none_or(|at| at.elapsed() >= period) {
+        let due = period - (period / 4).min(MAX_PERIOD_SLACK);
+        if self.last_write.is_none_or(|at| at.elapsed() >= due) {
             self.held = Some(batch);
         }
     }
@@ -238,7 +243,7 @@ mod tests {
         tokio::time::advance(Duration::from_secs(5)).await;
         assert_eq!(written(&mut pacing).await, Some(1));
 
-        tokio::time::advance(Duration::from_millis(1999)).await;
+        tokio::time::advance(Duration::from_millis(1749)).await;
         pacing.offer(batch(2), period);
         assert_eq!(written(&mut pacing).await, None);
 
