@@ -6,7 +6,9 @@ import { NO_READINGS } from "@core/mock/remote-network-scenarios";
 import { createMockTransport } from "@core/mock-transport";
 import { hostKeys } from "@core/query-keys";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
+import { cpuFrame, statusMessage } from "@test/helpers/live-messages";
 import { mockAppState } from "@test/helpers/mock-app-state";
+import { pullToRefresh, showRows } from "@test/helpers/native-tree";
 import { renderWithProviders } from "@test/render";
 import { ExpoRoot, Stack } from "expo-router";
 import {
@@ -17,7 +19,7 @@ import {
 } from "expo-router/testing-library";
 import HostsRoute from "@/app/(hosts)/index";
 import { useHostListUpdates } from "@/data/hosts";
-import { HostRow } from "./host-row";
+import { HostRow } from "@/hosts/host-row";
 
 const now = new Date(2026, 10, 24, 14, 0).getTime();
 const id = "remote-build";
@@ -137,14 +139,7 @@ test("two failed dials keep the whole row until the third, then a new sample res
       series: [{ metric: "cpu.total", labels: [] }],
       kinds: ["gauge"],
     });
-    receive({
-      kind: "frame",
-      layout_no: 77,
-      timeline: 1,
-      ts_ms: now,
-      held: [37],
-      values: [37],
-    });
+    receive(cpuFrame(77, 1, now, 37));
   });
   await screen.findByText("Live");
   expect(readings()).toHaveStyle({ opacity: 1 });
@@ -171,6 +166,8 @@ test("recovery inside grace holds the plot and grid through both new reads", asy
   transport.failNext("hostVitals", phoneCommandFailures.retryNetwork);
   transport.failNext("hostHistory", phoneCommandFailures.retryNetwork);
   await reconnect(transport);
+  // Held readings aren't live until the new connection delivers one.
+  expect(row()).toHaveAccessibleName(/^build, Linux, Reconnecting, CPU 18%/);
   fullReadings();
   await advance(1100);
   expect(row()).toHaveAccessibleName(live);
@@ -185,19 +182,7 @@ test("a stopped cadence before the disconnect event and a failed first poll afte
   await screen.findByRole("button", { name: live });
   const receive = subscription.mock.lastCall?.[1];
   if (!receive) throw new Error("Missing stream");
-  await act(() =>
-    receive({
-      kind: "status",
-      frame_period_ms: 0,
-      interval_ms: 0,
-      paused: false,
-      display_idle: false,
-      on_battery: false,
-      performance: "off",
-      power_source: "adapter",
-      primary_iface: null,
-    })
-  );
+  await act(() => receive(statusMessage(0)));
   fullReadings();
   await fail(transport, 1);
   transport.failNext("hostVitals", phoneCommandFailures.retryNetwork);
@@ -224,9 +209,7 @@ test("refresh and a brief background leave the latest compact frame and its dead
     settings: { removed },
   });
   await screen.findByText("build");
-  await fireEvent(screen.getByLabelText("Hosts list"), "viewableItemsChanged", {
-    viewableItems: [{ key: id }],
-  });
+  await showRows([id]);
   await screen.findByRole("button", { name: live });
   const receive = subscription.mock.lastCall?.[1];
   if (!receive) throw new Error("Missing stream");
@@ -237,22 +220,11 @@ test("refresh and a brief background leave the latest compact frame and its dead
       series: [{ metric: "cpu.total", labels: [] }],
       kinds: ["gauge"],
     });
-    receive({
-      kind: "frame",
-      layout_no: 1,
-      timeline: 1,
-      ts_ms: now,
-      held: [49],
-      values: [49],
-    });
+    receive(cpuFrame(1, 1, now, 49));
   });
   await advance(5000);
   expect(screen.getByText("49%")).toBeOnTheScreen();
-  const control = screen.container.queryAll(
-    (node) => node.type === "RCTRefreshControl"
-  )[0];
-  if (!control) throw new Error("Missing refresh control");
-  await fireEvent(control, "refresh");
+  await pullToRefresh();
   expect(screen.getByText("49%")).toBeOnTheScreen();
   await appState("background");
   await act(() =>
@@ -341,35 +313,9 @@ function sendCpu(
       series: [{ metric: "cpu.total", labels: [] }],
       kinds: ["gauge"],
     });
-    receive({
-      kind: "frame",
-      layout_no: 77,
-      timeline: 1,
-      ts_ms,
-      held: [value],
-      values: [value],
-    });
+    receive(cpuFrame(77, 1, ts_ms, value));
   });
 }
-
-test("a status-only redial cannot relabel a held frame as live", async () => {
-  const transport = demo();
-  const subscription = jest.spyOn(transport, "subscribeLive");
-  await mount(transport);
-  await screen.findByRole("button", { name: live });
-  await sendCpu(subscription.mock.lastCall?.[1], now, 37);
-  await fail(transport, 1);
-  await reconnect(transport);
-  await advance(100);
-  expect(row()).toHaveAccessibleName(
-    /^build, Linux, Reconnecting, CPU 37%, Memory —, Load 0.72/
-  );
-  expect(readings()).toHaveStyle({ opacity: 1 });
-  await sendCpu(subscription.mock.lastCall?.[1], now + 5000, 42);
-  expect(row()).toHaveAccessibleName(
-    /^build, Linux, Live, CPU 42%, Memory —, Load 0.72/
-  );
-});
 
 test("stale readings keep their visible timestamp even with a subscription error", async () => {
   const transport = demo();

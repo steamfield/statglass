@@ -175,7 +175,7 @@ async fn lifecycle(alias: String, bytes: Vec<u8>, sha: String) {
 ///   cargo test -p statglass-remote --test linux_agent_qa live_ring -- --ignored --nocapture
 /// ```
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "connects to an agent installed on a real host; see the test docs"]
+#[ignore = "connects to an agent installed on a real host; run by hand with --ignored --nocapture, see the test docs"]
 async fn live_ring_refills_from_history_on_a_real_host() {
     use statglass_engine::{LiveHub, Source as _, SourceSink};
     use std::sync::Arc;
@@ -285,7 +285,7 @@ async fn live_ring_refills_from_history_on_a_real_host() {
 ///   cargo test -p statglass-remote --test linux_agent_qa update_the -- --ignored --nocapture
 /// ```
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "updates the agent installed on a real host; see the test docs"]
+#[ignore = "updates the agent installed on a real host; run by hand with --ignored --nocapture, see the test docs"]
 async fn update_the_installed_agent() {
     let alias = std::env::var("STATGLASS_QA_ALIAS").unwrap_or_else(|_| "linux-tailscale".into());
     let bytes = std::fs::read(std::env::var("STATGLASS_QA_AGENT").unwrap()).unwrap();
@@ -320,7 +320,7 @@ async fn update_the_installed_agent() {
 ///   cargo test -p statglass-remote --test linux_agent_qa queries -- --ignored --nocapture
 /// ```
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "connects to an agent installed on a real host; see the test docs"]
+#[ignore = "connects to an agent installed on a real host; run by hand with --ignored --nocapture, see the test docs"]
 async fn queries_answer_on_a_real_host() {
     use statglass_engine::{LiveHub, Source as _, SourceSink};
     use statglass_proto::{Answer, Query};
@@ -613,7 +613,7 @@ async fn queries_answer_on_a_real_host() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "installs the agent on a real host; see the module docs"]
+#[ignore = "installs the agent on a real host; run by hand with --ignored --nocapture, see the module docs"]
 async fn linux_agent_lifecycle_on_a_real_host() {
     let alias = std::env::var("STATGLASS_QA_ALIAS").unwrap_or_else(|_| "linux-tailscale".into());
     let path = std::env::var("STATGLASS_QA_AGENT").unwrap();

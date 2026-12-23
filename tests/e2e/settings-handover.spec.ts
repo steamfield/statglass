@@ -1,19 +1,10 @@
-import {
-  expect,
-  type Locator,
-  type Page,
-  type TestInfo,
-  test,
-} from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import { reviewScreens, shot } from "./helpers/shot";
 
 const settings = "/?window=dashboard&route=/dashboard/settings/access";
 
-async function screenshotThemes(
-  page: Page,
-  locator: Locator,
-  info: TestInfo,
-  name: string
-) {
+async function screenshotThemes(page: Page, locator: Locator, name: string) {
+  if (!reviewScreens) return;
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     await expect
@@ -21,16 +12,13 @@ async function screenshotThemes(
         page.evaluate(() => document.documentElement.classList.contains("dark"))
       )
       .toBe(colorScheme === "dark");
-    await locator.screenshot({
-      path: info.outputPath(`${name}-${colorScheme}.png`),
-      animations: "disabled",
-    });
+    await shot(locator, `${name}-${colorScheme}`);
   }
 }
 
 test("shows pending device updates and a fresh iPhone update sheet", async ({
   page,
-}, info) => {
+}) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.clock.install();
   await page.goto(settings);
@@ -41,7 +29,7 @@ test("shows pending device updates and a fresh iPhone update sheet", async ({
   await expect(
     panel.getByText("Install pending · iPhone 7F3A2C")
   ).toBeVisible();
-  await screenshotThemes(page, panel, info, "paired-devices");
+  await screenshotThemes(page, panel, "paired-devices");
 
   await panel.getByRole("button", { name: "Retry device updates" }).click();
   await expect(panel.getByText("Install pending · iPhone 7F3A2C")).toBeHidden();
@@ -55,7 +43,7 @@ test("shows pending device updates and a fresh iPhone update sheet", async ({
   await expect(sheet.getByText("Lab Mini")).toBeVisible();
   await expect(sheet.getByText("Office server")).toBeVisible();
   await expect(sheet.getByText("SSH uses a jump host.")).toBeVisible();
-  await screenshotThemes(page, sheet, info, "update-iphone");
+  await screenshotThemes(page, sheet, "update-iphone");
   await page.keyboard.press("Escape");
   await expect(sheet).toBeHidden();
 

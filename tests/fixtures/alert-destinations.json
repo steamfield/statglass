@@ -1,0 +1,1043 @@
+[
+  {
+    "label": "single-character name",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "P",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "alerts",
+        "token": null
+      }
+    },
+    "error": null
+  },
+  {
+    "label": "plain name",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "alerts",
+        "token": null
+      }
+    },
+    "error": null
+  },
+  {
+    "label": "name with internal space",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "My phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "alerts",
+        "token": null
+      }
+    },
+    "error": null
+  },
+  {
+    "label": "40-character name",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "alerts",
+        "token": null
+      }
+    },
+    "error": null
+  },
+  {
+    "label": "40 accented letters",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "éééééééééééééééééééééééééééééééééééééééé",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "alerts",
+        "token": null
+      }
+    },
+    "error": null
+  },
+  {
+    "label": "empty name",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "alerts",
+        "token": null
+      }
+    },
+    "error": "name"
+  },
+  {
+    "label": "spaces-only name",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "   ",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "alerts",
+        "token": null
+      }
+    },
+    "error": "name"
+  },
+  {
+    "label": "tab-only name",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "\t",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "alerts",
+        "token": null
+      }
+    },
+    "error": "name"
+  },
+  {
+    "label": "41-character name",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "alerts",
+        "token": null
+      }
+    },
+    "error": "name"
+  },
+  {
+    "label": "name surrounded by spaces",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "  Phone  ",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "alerts",
+        "token": null
+      }
+    },
+    "error": "name"
+  },
+  {
+    "label": "leading space in name",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": " Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "alerts",
+        "token": null
+      }
+    },
+    "error": "name"
+  },
+  {
+    "label": "trailing newline in name",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone\n",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "alerts",
+        "token": null
+      }
+    },
+    "error": "name"
+  },
+  {
+    "label": "trailing nonbreaking space in name",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone ",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "alerts",
+        "token": null
+      }
+    },
+    "error": "name"
+  },
+  {
+    "label": "40-character name surrounded by spaces",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": " nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn ",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "alerts",
+        "token": null
+      }
+    },
+    "error": "name"
+  },
+  {
+    "label": "HTTPS webhook",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "webhook",
+        "url": "https://chat.example.com/hooks/T0/B0/xyz"
+      }
+    },
+    "error": null
+  },
+  {
+    "label": "IPv4 with port and query",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "webhook",
+        "url": "http://192.168.1.20:5000/hook?x=1"
+      }
+    },
+    "error": null
+  },
+  {
+    "label": "encoded path whitespace",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "webhook",
+        "url": "https://hooks.example.com/a-b_c~d%20e"
+      }
+    },
+    "error": null
+  },
+  {
+    "label": "2048-character URL",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "webhook",
+        "url": "https://hooks.example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    "error": null
+  },
+  {
+    "label": "at sign in path",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "webhook",
+        "url": "https://hooks.example.com/@team"
+      }
+    },
+    "error": null
+  },
+  {
+    "label": "at sign in query",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "webhook",
+        "url": "https://hooks.example.com/x?to=a@b"
+      }
+    },
+    "error": null
+  },
+  {
+    "label": "IPv6 with port",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "webhook",
+        "url": "http://[::1]:8080/x"
+      }
+    },
+    "error": null
+  },
+  {
+    "label": "IPv6 without port",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "webhook",
+        "url": "http://[::1]/x"
+      }
+    },
+    "error": null
+  },
+  {
+    "label": "dotted and hyphenated host",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "webhook",
+        "url": "http://a-b.c/"
+      }
+    },
+    "error": null
+  },
+  {
+    "label": "webhook query and fragment",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "webhook",
+        "url": "https://hooks.example.com/x?a=1#b"
+      }
+    },
+    "error": null
+  },
+  {
+    "label": "non-HTTP scheme",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "webhook",
+        "url": "ftp://ntfy.sh"
+      }
+    },
+    "error": "url"
+  },
+  {
+    "label": "uppercase scheme",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "webhook",
+        "url": "HTTPS://ntfy.sh"
+      }
+    },
+    "error": "url"
+  },
+  {
+    "label": "missing host",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "webhook",
+        "url": "https://"
+      }
+    },
+    "error": "url"
+  },
+  {
+    "label": "2049-character URL",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "webhook",
+        "url": "https://hooks.example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    "error": "url"
+  },
+  {
+    "label": "space in URL",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "webhook",
+        "url": "https://hooks.example.com/a b"
+      }
+    },
+    "error": "url"
+  },
+  {
+    "label": "control character in URL",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "webhook",
+        "url": "https://hooks.example.com/a\u0007b"
+      }
+    },
+    "error": "url"
+  },
+  {
+    "label": "quote in URL",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "webhook",
+        "url": "https://hooks.example.com/a\"b"
+      }
+    },
+    "error": "url"
+  },
+  {
+    "label": "backslash in URL",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "webhook",
+        "url": "https://hooks.example.com/a\\b"
+      }
+    },
+    "error": "url"
+  },
+  {
+    "label": "credentials in authority",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "webhook",
+        "url": "https://user:secret@hooks.example.com/x"
+      }
+    },
+    "error": "url"
+  },
+  {
+    "label": "empty port",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "webhook",
+        "url": "http://ntfy.local:"
+      }
+    },
+    "error": "url"
+  },
+  {
+    "label": "nonnumeric port",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "webhook",
+        "url": "http://ntfy.local:port"
+      }
+    },
+    "error": "url"
+  },
+  {
+    "label": "six-digit port",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "webhook",
+        "url": "http://ntfy.local:123456"
+      }
+    },
+    "error": "url"
+  },
+  {
+    "label": "unclosed bracket",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "webhook",
+        "url": "http://[::1/x"
+      }
+    },
+    "error": "url"
+  },
+  {
+    "label": "suffix after bracket",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "webhook",
+        "url": "http://[::1]x/"
+      }
+    },
+    "error": "url"
+  },
+  {
+    "label": "dots and hyphens alone",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "webhook",
+        "url": "http://.-./x"
+      }
+    },
+    "error": "url"
+  },
+  {
+    "label": "stray bracket",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "webhook",
+        "url": "http://a[b/"
+      }
+    },
+    "error": "url"
+  },
+  {
+    "label": "nested opening bracket",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "webhook",
+        "url": "http://[[::1]/"
+      }
+    },
+    "error": "url"
+  },
+  {
+    "label": "HTTPS ntfy server",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "alerts",
+        "token": null
+      }
+    },
+    "error": null
+  },
+  {
+    "label": "HTTP ntfy server with port",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "http://ntfy.local:8080",
+        "topic": "alerts",
+        "token": null
+      }
+    },
+    "error": null
+  },
+  {
+    "label": "ntfy server with trailing slash",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.example.com/",
+        "topic": "alerts",
+        "token": null
+      }
+    },
+    "error": null
+  },
+  {
+    "label": "non-HTTP ntfy server",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "ftp://ntfy.sh",
+        "topic": "alerts",
+        "token": null
+      }
+    },
+    "error": "url"
+  },
+  {
+    "label": "ntfy server query",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh/?x",
+        "topic": "alerts",
+        "token": null
+      }
+    },
+    "error": "url"
+  },
+  {
+    "label": "ntfy server fragment",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh#x",
+        "topic": "alerts",
+        "token": null
+      }
+    },
+    "error": "url"
+  },
+  {
+    "label": "ntfy server empty query",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh/a?",
+        "topic": "alerts",
+        "token": null
+      }
+    },
+    "error": "url"
+  },
+  {
+    "label": "single-character topic",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "a",
+        "token": null
+      }
+    },
+    "error": null
+  },
+  {
+    "label": "hyphenated topic",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "statglass-4f2a",
+        "token": null
+      }
+    },
+    "error": null
+  },
+  {
+    "label": "topic with uppercase and underscore",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "Mac_Alerts-01",
+        "token": null
+      }
+    },
+    "error": null
+  },
+  {
+    "label": "64-character topic",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+        "token": null
+      }
+    },
+    "error": null
+  },
+  {
+    "label": "empty topic",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "",
+        "token": null
+      }
+    },
+    "error": "topic"
+  },
+  {
+    "label": "65-character topic",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+        "token": null
+      }
+    },
+    "error": "topic"
+  },
+  {
+    "label": "space in topic",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "my topic",
+        "token": null
+      }
+    },
+    "error": "topic"
+  },
+  {
+    "label": "slash in topic",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "topic/sub",
+        "token": null
+      }
+    },
+    "error": "topic"
+  },
+  {
+    "label": "dot in topic",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "topic.dot",
+        "token": null
+      }
+    },
+    "error": "topic"
+  },
+  {
+    "label": "non-ASCII topic",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "tópico",
+        "token": null
+      }
+    },
+    "error": "topic"
+  },
+  {
+    "label": "quote in topic",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "a\"b",
+        "token": null
+      }
+    },
+    "error": "topic"
+  },
+  {
+    "label": "newline in topic",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "a\nb",
+        "token": null
+      }
+    },
+    "error": "topic"
+  },
+  {
+    "label": "ordinary token",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "alerts",
+        "token": "tk_example_0123456789"
+      }
+    },
+    "error": null
+  },
+  {
+    "label": "256-character token",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "alerts",
+        "token": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+      }
+    },
+    "error": null
+  },
+  {
+    "label": "quote and backslash in token",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "alerts",
+        "token": "a\"b\\c"
+      }
+    },
+    "error": null
+  },
+  {
+    "label": "empty token",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "alerts",
+        "token": ""
+      }
+    },
+    "error": null
+  },
+  {
+    "label": "no token",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "alerts",
+        "token": null
+      }
+    },
+    "error": null
+  },
+  {
+    "label": "257-character token",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "alerts",
+        "token": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+      }
+    },
+    "error": "token"
+  },
+  {
+    "label": "space in token",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "alerts",
+        "token": "tk 123"
+      }
+    },
+    "error": "token"
+  },
+  {
+    "label": "tab in token",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "alerts",
+        "token": "tk\t123"
+      }
+    },
+    "error": "token"
+  },
+  {
+    "label": "newline in token",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "alerts",
+        "token": "tk\n123"
+      }
+    },
+    "error": "token"
+  },
+  {
+    "label": "carriage return in token",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "alerts",
+        "token": "tk\r123"
+      }
+    },
+    "error": "token"
+  },
+  {
+    "label": "control character in token",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "alerts",
+        "token": "tk\u0000123"
+      }
+    },
+    "error": "token"
+  },
+  {
+    "label": "leading space in token",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "ntfy",
+        "server": "https://ntfy.sh",
+        "topic": "alerts",
+        "token": " tk"
+      }
+    },
+    "error": "token"
+  },
+  {
+    "label": "unknown destination kind",
+    "destination": {
+      "id": "00000000-0000-0000-0000-00000000de57",
+      "name": "Phone",
+      "enabled": true,
+      "kind": {
+        "type": "email",
+        "server": "https://ntfy.sh",
+        "topic": "alerts",
+        "token": null
+      }
+    },
+    "error": "unknown_kind"
+  }
+]

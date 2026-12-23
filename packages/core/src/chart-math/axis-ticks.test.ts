@@ -1,12 +1,8 @@
 import {
-  formatBucketTime,
   formatBytes,
-  formatClock,
-  formatClockSeconds,
   formatPercent,
   formatRate,
   formatWatts,
-  monthName,
 } from "@core/format";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "@core/time-grid";
 import { CHART_CAPTION_CHAR_WIDTH_PX } from "@core/widget-models/chart-annotation";
@@ -64,9 +60,6 @@ describe("value ticks", () => {
 const toMs = Date.UTC(2026, 10, 25, 18, 3, 17);
 const widthPx = 360;
 const historical = { clockOffsetMs: 0, nowMs: toMs + MINUTE_MS };
-const formatWithDate = (ms: number) => formatBucketTime(ms, MINUTE_MS, true);
-const formatDay = (ms: number) =>
-  `${monthName(new Date(ms))} ${new Date(ms).getDate()}`;
 const displayedClock = (ms: number) =>
   ms - new Date(ms).getTimezoneOffset() * MINUTE_MS;
 
@@ -85,18 +78,69 @@ function expectLabelsToFit(ticks: AxisTick[], width: number, scale: number) {
 }
 
 describe("time ticks", () => {
+  beforeEach(() => vi.stubEnv("TZ", "UTC"));
+  afterEach(() => vi.unstubAllEnvs());
+
   it.each([
-    ["5 m", 5 * MINUTE_MS, MINUTE_MS, formatClockSeconds],
-    ["1 h", HOUR_MS, 5 * MINUTE_MS, formatClock],
-    ["24 h", DAY_MS, HOUR_MS, formatWithDate],
-    ["7 d", 7 * DAY_MS, DAY_MS, formatDay],
-    ["30 d", 30 * DAY_MS, DAY_MS, formatDay],
+    [
+      "5 m",
+      5 * MINUTE_MS,
+      MINUTE_MS,
+      ["17:59:00", "18:00:00", "18:01:00", "18:02:00"],
+    ],
+    [
+      "1 h",
+      HOUR_MS,
+      5 * MINUTE_MS,
+      [
+        "17:10",
+        "17:15",
+        "17:20",
+        "17:25",
+        "17:30",
+        "17:35",
+        "17:40",
+        "17:45",
+        "17:50",
+        "17:55",
+        "18:00",
+      ],
+    ],
+    [
+      "24 h",
+      DAY_MS,
+      HOUR_MS,
+      ["Nov 25, 00:00", "Nov 25, 06:00", "Nov 25, 12:00"],
+    ],
+    [
+      "7 d",
+      7 * DAY_MS,
+      DAY_MS,
+      ["Nov 20", "Nov 21", "Nov 22", "Nov 23", "Nov 24", "Nov 25"],
+    ],
+    [
+      "30 d",
+      30 * DAY_MS,
+      DAY_MS,
+      [
+        "Oct 31",
+        "Nov 3",
+        "Nov 6",
+        "Nov 9",
+        "Nov 12",
+        "Nov 15",
+        "Nov 18",
+        "Nov 21",
+        "Nov 24",
+      ],
+    ],
   ] as const)(
     "places evenly spaced clock labels in a %s window",
-    (_, span, grid, format) => {
+    (_, span, grid, labels) => {
       const fromMs = toMs - span;
       const ticks = timeTicks(fromMs, toMs, widthPx, historical);
       expect(ticks.length).toBeGreaterThan(1);
+      expect(ticks.map(({ label }) => label)).toEqual(labels);
       const step =
         displayedClock(ticks[1]?.value ?? fromMs) -
         displayedClock(ticks[0]?.value ?? fromMs);
@@ -104,7 +148,6 @@ describe("time ticks", () => {
       for (const [index, tick] of ticks.entries()) {
         expect(displayedClock(tick.value) % grid).toBe(0);
         expect(tick.frac).toBe((tick.value - fromMs) / span);
-        expect(tick.label).toBe(format(tick.value));
         const next = ticks[index + 1];
         if (next) {
           expect(displayedClock(next.value) - displayedClock(tick.value)).toBe(
@@ -125,7 +168,7 @@ describe("time ticks", () => {
     });
     const dated = ticks.filter(({ label }) => label !== "now");
     expect(dated.length).toBeGreaterThanOrEqual(2);
-    for (const tick of dated) expect(tick.label).toBe(formatDay(tick.value));
+    expect(dated.map(({ label }) => label)).toEqual(["Nov 21", "Nov 23"]);
     expect(ticks.at(-1)?.label).toBe("now");
     expectLabelsToFit(ticks, 300, 1.4);
   });
@@ -205,7 +248,7 @@ describe("time ticks", () => {
       { value: to, frac: 1, label: "now" },
     ]);
     expect(paused.filter(({ frac }) => frac === 1)).toEqual([
-      { value: to, frac: 1, label: formatClockSeconds(to + clockOffsetMs) },
+      { value: to, frac: 1, label: "18:01:00" },
     ]);
     expect(paused.map(({ label }) => label)).not.toContain("now");
   });

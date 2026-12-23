@@ -23,13 +23,6 @@ use std::{
 use tokio::io::{AsyncWriteExt, DuplexStream};
 use uuid::Uuid;
 
-#[path = "support/history_seed.rs"]
-mod history_seed;
-
-// Compile the seed seam before the history and concurrency test targets exist.
-const _: fn(&Path, &[statglass_schema::SeriesKey], i64) -> Arc<HistoryStore> =
-    history_seed::seed_by_retention;
-
 fn restricted() -> SessionScope {
     SessionScope::Restricted {
         device: DeviceTag::parse("7F3A2C").expect("valid fixture tag"),

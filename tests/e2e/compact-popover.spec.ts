@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
+import { shot } from "./helpers/shot";
 
 for (const theme of ["dark", "light"]) {
   for (const variant of ["", ",power-disabled", ",no-battery"]) {
     test(`compact ${theme} ${variant || "combined battery"} fits 360 x 680 with Containers`, async ({
       page,
-    }, info) => {
+    }) => {
       await page.setViewportSize({ width: 360, height: 680 });
       await page.goto(
         `/?window=popover&theme=${theme}&scenario=popover-compact,docker-11${variant}`
@@ -30,9 +31,10 @@ for (const theme of ["dark", "light"]) {
           }))
         );
       console.log(`fit ${theme}${variant}: ${JSON.stringify(sizes)}`);
-      await page.screenshot({
-        path: `test-results/screens/compact-${theme}${variant.replaceAll(",", "-") || "-combined"}-${info.project.name}.png`,
-      });
+      await shot(
+        page,
+        `compact-${theme}${variant.replaceAll(",", "-") || "-combined"}`
+      );
       if (variant.includes("power-disabled")) {
         await expect(
           page.getByRole("link", { name: "Battery", exact: true })

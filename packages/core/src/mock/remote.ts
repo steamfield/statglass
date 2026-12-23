@@ -17,7 +17,7 @@ import {
   isLinuxAlias,
   mockLinuxPreparation,
 } from "./remote-linux";
-import { retryBackoffHost, staysFailing } from "./remote-network-scenarios";
+import * as network from "./remote-network-scenarios";
 import { savedMacSetup, setupCancelled } from "./remote-setup";
 import { MockRemoteStatus } from "./remote-status";
 import {
@@ -59,6 +59,8 @@ export class MockRemotes {
   ) {
     demo.seedDemoRing(ring, this.remotes, options);
   }
+
+  readonly now = () => this.ring.now();
 
   /** `call` on a remote host's peer, as its session forwards it; null for any other host. */
   readonly forward = <T>(host: string, call: (peer: MockTransport) => T) => {
@@ -409,10 +411,10 @@ export class MockRemotes {
     const remote = this.remotes.get(id);
     if (!remote) return fail({ kind: "unknown_host", host: id });
     const s = this.options.scenarios;
-    if (s && retryBackoffHost(this, id)) return ok(null);
+    if (s && network.retryBackoffHost(this, id)) return ok(null);
     if (
       (s?.includes("host-unreachable") && id === "remote-unreachable") ||
-      (s && staysFailing(s, id)) ||
+      (s && network.staysFailing(s, id)) ||
       (s?.includes("host-offline-history") && id === "remote-offline-history")
     )
       return ok(null);
@@ -464,6 +466,7 @@ export class MockRemotes {
       return ok(null);
     };
   dispose() {
+    network.disposeBackoff(this);
     this.updates.dispose();
     for (const remote of this.remotes.values()) remote.peer.dispose();
     for (const cancel of this.setups.values()) cancel();

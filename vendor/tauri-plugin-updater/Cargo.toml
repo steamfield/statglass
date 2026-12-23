@@ -199,3 +199,6 @@ features = [
 version = "4"
 optional = true
 default-features = false
+
+# Its own workspace root, so its tests also run in a worktree nested inside another checkout.
+[workspace]

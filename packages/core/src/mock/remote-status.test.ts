@@ -69,3 +69,46 @@ it("polls live facts but emits rendered changes and accumulated clock steps", as
     transport.dispose();
   }
 });
+
+it("schedules each backoff from the transport clock and doubles the wait", async () => {
+  vi.useFakeTimers({ now: 1_800_000_000_000 });
+  const now = () => Date.now() - 100_000;
+  const t = createMockTransport({
+    scenarios: ["host-backoff"],
+    now,
+    autoTick: false,
+    historyRows: 1,
+  });
+  const status = async () => {
+    const host = (await t.listRemoteHosts()).find(
+      (row) => row.config.id === "remote-backoff"
+    );
+    if (!host) throw new Error("Missing backoff host");
+    return host.status;
+  };
+  try {
+    expect(await status()).toMatchObject({
+      attempt: 3,
+      dialing: false,
+      next_attempt_ms: 1_799_999_912_000,
+    });
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(await status()).toMatchObject({
+      attempt: 3,
+      dialing: true,
+      next_attempt_ms: null,
+    });
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(await status()).toMatchObject({
+      attempt: 4,
+      dialing: false,
+      next_attempt_ms: 1_799_999_937_500,
+    });
+    t.dispose();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(await status()).toMatchObject({ attempt: 4, dialing: false });
+  } finally {
+    t.dispose();
+    vi.useRealTimers();
+  }
+});

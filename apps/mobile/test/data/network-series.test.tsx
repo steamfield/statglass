@@ -1,20 +1,12 @@
-/** The Network page's chart source: the live ring on the desktop's mirror buckets, stored history otherwise. */
 import "react-native-gesture-handler/jestSetup";
 
-import { brushBucketMs } from "@core/brush";
-import {
-  bucketCount,
-  MIRROR_MAX_BARS,
-  mirrorBucketMs,
-} from "@core/chart-buckets";
+import { storedReply } from "@test/helpers/history-replies";
+import { statusMessage } from "@test/helpers/live-messages";
+import { startRing as startLiveRing } from "@test/helpers/live-ring";
+/** The Network page's chart source: the live ring on the desktop's mirror buckets, stored history otherwise. */
+
 import { RANGE_PRESETS } from "@core/chart-range";
-import { formatHistoryTime, formatRate, resolutionLabel } from "@core/format";
-import type {
-  HostHistoryPage,
-  HostHistoryRequest,
-  LiveStatus,
-  SeriesKey,
-} from "@core/generated/types";
+import type { LiveStatus, SeriesKey } from "@core/generated/types";
 import { PAUSE_EXPLANATION } from "@core/history-state";
 import { createMockTransport, type MockTransport } from "@core/mock-transport";
 import { HOUR_MS, MINUTE_MS } from "@core/time-grid";
@@ -25,7 +17,6 @@ import {
   openModule,
   selectMoreRange,
   setModuleClock,
-  waitForLiveSubscriber,
 } from "@test/helpers/module-screen";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 
@@ -67,67 +58,21 @@ async function startRing(
   count: number,
   { extra = [] as SeriesKey[], status = ONE_SECOND_STATUS } = {}
 ) {
-  const series = [...TOTALS, ...extra];
-  await waitForLiveSubscriber(transport);
-  await act(() => {
-    transport.push({
-      kind: "status",
-      ...status,
-      paused: false,
-      display_idle: false,
-      on_battery: false,
-      performance: "off",
-      power_source: "adapter",
-      primary_iface: null,
-    });
-    transport.push({
-      kind: "layout",
-      layout_no: LAYOUT,
-      series,
-      kinds: series.map(() => "rate"),
-    });
-    if (count === 0) return;
-    transport.push({
-      kind: "backfill",
-      layout_no: LAYOUT,
-      timeline: 0,
-      interval_ms: SECOND,
-      start_ms: EDGE - (count - 1) * SECOND,
-      holds_ms: series.map(() => SECOND),
-      rows: Array.from({ length: count }, () => [
-        RING.rx,
-        RING.tx,
-        ...extra.map(() => 1),
-      ]),
-    });
+  await startLiveRing(transport, {
+    layout: LAYOUT,
+    series: [...TOTALS, ...extra],
+    kind: "rate",
+    status: statusMessage(status.interval_ms, status),
+    rows: Array.from({ length: count }, () => [
+      RING.rx,
+      RING.tx,
+      ...extra.map(() => 1),
+    ]),
+    endMs: EDGE,
   });
 }
 
 /** Stored history over the request, one bucket per requested point, at `STORED`. */
-function storedReply(request: HostHistoryRequest): HostHistoryPage {
-  const toMs = request.to_ms ?? request.from_ms;
-  const bucketMs = Math.ceil((toMs - request.from_ms) / request.max_points);
-  return {
-    tier: "live1s",
-    bucket_ms: bucketMs,
-    complete_to_ms: toMs,
-    series: request.series.map((key) => {
-      const avg = key.metric === "net.tx_total" ? STORED.tx : STORED.rx;
-      return {
-        key,
-        hold_ms: bucketMs,
-        points: Array.from({ length: request.max_points }, (_, i) => {
-          const t = request.from_ms + i * bucketMs;
-          return { t, avg, min: avg, max: avg };
-        }),
-      };
-    }),
-    stats: [],
-    events: [],
-    gaps: [],
-    clamped: [],
-  };
-}
 
 /** Answer the Network chart's reads from `storedReply`; other reads go to the mock. */
 function storeHistory(transport: MockTransport) {
@@ -136,7 +81,13 @@ function storeHistory(transport: MockTransport) {
     .spyOn(transport, "hostHistory")
     .mockImplementation(async (request) =>
       request.events_for === "network"
-        ? { status: "ok", data: storedReply(request) }
+        ? {
+            status: "ok",
+            data: storedReply(request, {
+              "net.rx_total": STORED.rx,
+              "net.tx_total": STORED.tx,
+            }),
+          }
         : original(request)
     );
 }
@@ -153,28 +104,10 @@ async function chartAction(actionName: string, times = 1) {
   }
 }
 
-/** What VoiceOver reads at the bar starting at `tMs` with these rates. */
-function reading(
-  tMs: number,
-  rates: { rx: number; tx: number },
-  bucketMs: number
-) {
-  return `${formatHistoryTime(tMs, false)}, ${resolutionLabel(bucketMs)}, Upload ${formatRate(rates.tx)}, Download ${formatRate(rates.rx)}`;
-}
-
 /** The time VoiceOver reads for the selected bar. */
 function readTime(): string {
   const text = networkChart().props.accessibilityValue?.text ?? "";
   return text.split(", ")[0] ?? "";
-}
-
-/** The desktop's module mirror chart over `windowMs` (`live-mirror-chart.tsx`, brush on). */
-function desktopMirror(windowMs: number, intervalMs: number) {
-  const bucketMs = brushBucketMs(
-    mirrorBucketMs(windowMs, intervalMs, MIRROR_MAX_BARS),
-    intervalMs
-  );
-  return { bucketMs, count: bucketCount(windowMs, bucketMs) };
 }
 
 async function chooseRange(windowMs: number) {
@@ -198,31 +131,27 @@ async function openNetwork(transport: MockTransport, windowMs: number) {
 }
 
 test.each([
-  ["5 minutes", 5 * MINUTE_MS],
-  ["15 minutes", 15 * MINUTE_MS],
-  ["1 hour", HOUR_MS],
+  ["5 minutes", 5 * MINUTE_MS, "5 s", "15:01:55", "14:57:05"],
+  ["15 minutes", 15 * MINUTE_MS, "10 s", "15:01:50", "14:47:10"],
+  ["1 hour", HOUR_MS, "30 s", "15:01:30", "14:02:30"],
 ])(
   "a %s Network chart draws the desktop's mirror bars from the ring",
-  async (_name, windowMs) => {
+  async (_name, windowMs, resolution, previous, oldest) => {
     const transport = createMockTransport({ autoTick: false, historyRows: 0 });
     const history = storeHistory(transport);
     await openNetwork(transport, windowMs);
     await startRing(transport, 900);
-    const { bucketMs, count } = desktopMirror(windowMs, SECOND);
-    expect(count).toBeLessThanOrEqual(MIRROR_MAX_BARS);
 
     // The newest bar starts at EDGE and holds only ring rows.
     await chartAction("activate");
     expect(networkChart()).toHaveAccessibilityValue({
-      text: reading(EDGE, RING, bucketMs),
+      text: `15:02:00, ${resolution} avg, Upload 100 KB/s, Download 2.0 MB/s`,
     });
     await chartAction("decrement");
-    expect(readTime()).toBe(formatHistoryTime(EDGE - bucketMs, false));
+    expect(readTime()).toBe(previous);
     await chartAction("activate");
     await chartAction("increment");
-    expect(readTime()).toBe(
-      formatHistoryTime(EDGE - (count - 1) * bucketMs, false)
-    );
+    expect(readTime()).toBe(oldest);
     // Stats, gaps and events still come from history, at the mirror chart's cap.
     expect(history).toHaveBeenLastCalledWith(
       expect.objectContaining({ events_for: "network", max_points: 120 })
@@ -239,9 +168,7 @@ test("a 7-day Network chart reads 120 stored bars even with a full ring", async 
 
   await chartAction("activate");
   expect(networkChart()).toHaveAccessibilityValue({
-    text: new RegExp(
-      `, Upload ${formatRate(STORED.tx)}, Download ${formatRate(STORED.rx)}$`
-    ),
+    text: /, Upload 300 KB\/s, Download 9\.0 MB\/s$/,
   });
   expect(history).toHaveBeenLastCalledWith(
     expect.objectContaining({ events_for: "network", max_points: 120 })
@@ -267,9 +194,7 @@ test("compact frames draw stored Network history, since the ring has no raw rows
 
   await chartAction("activate");
   expect(networkChart()).toHaveAccessibilityValue({
-    text: new RegExp(
-      `, Upload ${formatRate(STORED.tx)}, Download ${formatRate(STORED.rx)}$`
-    ),
+    text: /, Upload 300 KB\/s, Download 9\.0 MB\/s$/,
   });
 });
 
@@ -291,11 +216,10 @@ test.each([
     storeHistory(transport);
     await openNetwork(transport, 15 * MINUTE_MS);
     await startRing(transport, 900, { extra });
-    const { bucketMs } = desktopMirror(15 * MINUTE_MS, SECOND);
 
     await chartAction("activate");
     expect(networkChart()).toHaveAccessibilityValue({
-      text: reading(EDGE, RING, bucketMs),
+      text: "15:02:00, 10 s avg, Upload 100 KB/s, Download 2.0 MB/s",
     });
   }
 );
@@ -307,14 +231,13 @@ test("a status with a zero interval still draws the ring on the 1 s grid", async
   await startRing(transport, 900, {
     status: { interval_ms: 0, frame_period_ms: 0 },
   });
-  const { bucketMs } = desktopMirror(15 * MINUTE_MS, SECOND);
 
   await chartAction("activate");
   expect(networkChart()).toHaveAccessibilityValue({
-    text: reading(EDGE, RING, bucketMs),
+    text: "15:02:00, 10 s avg, Upload 100 KB/s, Download 2.0 MB/s",
   });
   await chartAction("decrement");
-  expect(readTime()).toBe(formatHistoryTime(EDGE - bucketMs, false));
+  expect(readTime()).toBe("15:01:50");
 });
 
 test("a stored bar half inside a gap keeps its measured rate beside the gap band", async () => {
@@ -358,11 +281,11 @@ test("a stored bar half inside a gap keeps its measured rate beside the gap band
 
   await chartAction("increment", 2);
   expect(networkChart()).toHaveAccessibilityValue({
-    text: reading(partial, STORED, MINUTE_MS),
+    text: "14:48:00, 1 min avg, Upload 300 KB/s, Download 9.0 MB/s",
   });
   await chartAction("increment");
   expect(networkChart()).toHaveAccessibilityValue({
-    text: `${formatHistoryTime(partial + MINUTE_MS, false)}, 1 min avg, ${PAUSE_EXPLANATION}`,
+    text: `14:49:00, 1 min avg, ${PAUSE_EXPLANATION}`,
   });
 });
 
@@ -374,7 +297,7 @@ test("the Network chart is 193 points tall and its scrub time keeps fixed-width 
 
   expect(networkChart()).toHaveStyle({ height: 193 });
   await chartAction("activate");
-  expect(screen.getByText(formatHistoryTime(EDGE, false))).toHaveStyle({
+  expect(screen.getByText("15:02:00")).toHaveStyle({
     fontVariant: ["tabular-nums"],
   });
 });

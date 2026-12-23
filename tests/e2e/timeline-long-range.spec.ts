@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { shot } from "./helpers/shot";
 import { chooseTimelinePreset } from "./helpers/timeline";
 
 /**
@@ -19,15 +20,13 @@ function trackConsoleErrors(page: Page): string[] {
   return errors;
 }
 
-const shot = (name: string, theme: string, project: string) =>
-  `test-results/screens/${name}-${theme}-${project}.png`;
-
 /** Hatched gap bands drawn over the lanes, one per whole-host gap in range. */
 async function bandCount(page: Page): Promise<number> {
   return page.getByRole("note").count();
 }
 
 async function openRange(page: Page, theme: string, span: "7d" | "30d") {
+  await page.clock.setFixedTime(new Date(2026, 9, 4, 22, 40));
   await page.setViewportSize({ width: 1280, height: 860 });
   await page.goto(
     `/?window=dashboard&route=/dashboard/timeline&theme=${theme}&ticks=0`
@@ -45,7 +44,7 @@ for (const theme of THEMES) {
   test.describe(`timeline long ranges (${theme})`, () => {
     test("7d draws day ticks, nightly sleep bands and merged buckets", async ({
       page,
-    }, info) => {
+    }) => {
       const errors = trackConsoleErrors(page);
       await openRange(page, theme, "7d");
       // Six nights before last night's, plus last night and the afternoon
@@ -69,16 +68,13 @@ for (const theme of THEMES) {
       await expect(tooltip.getByText("10 min avg")).toBeVisible();
       await expect(tooltip.getByText("Top processes then")).toBeVisible();
       await expect(tooltip.getByText("Xcode").first()).toBeVisible();
-      await page.screenshot({
-        path: shot("timeline-7d", theme, info.project.name),
-        fullPage: true,
-      });
+      await shot(page, `timeline-7d-${theme}`, { fullPage: true });
       expect(errors).toEqual([]);
     });
 
     test("30d draws week ticks, a month of sleep bands and steps back", async ({
       page,
-    }, info) => {
+    }) => {
       const errors = trackConsoleErrors(page);
       await openRange(page, theme, "30d");
       // 28 nights plus the weekend away, last night and two afternoons.
@@ -101,10 +97,7 @@ for (const theme of THEMES) {
       await expect(tooltip.getByText("30 min avg")).toBeVisible();
       // Processes for a 30-minute bucket: asked at its middle.
       await expect(tooltip.getByText("Xcode").first()).toBeVisible();
-      await page.screenshot({
-        path: shot("timeline-30d", theme, info.project.name),
-        fullPage: true,
-      });
+      await shot(page, `timeline-30d-${theme}`, { fullPage: true });
 
       await page.mouse.move(0, 0);
       await page.getByRole("button", { name: "Previous range" }).click();

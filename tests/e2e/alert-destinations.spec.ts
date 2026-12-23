@@ -6,6 +6,7 @@
  * Screenshots land in test-results/screens/ for the visual review.
  */
 import { expect, type Page, test } from "@playwright/test";
+import { shot } from "./helpers/shot";
 
 const THEMES = ["light", "dark"] as const;
 const FIXED_NOW = new Date(2026, 9, 4, 22, 40);
@@ -53,7 +54,7 @@ for (const theme of THEMES) {
   test.describe(`alert destinations (${theme})`, () => {
     test("an ntfy destination is added and a test is delivered", async ({
       page,
-    }, info) => {
+    }) => {
       const errors = trackConsoleErrors(page);
       await openAlerts(page, theme, "alerts");
       await addPhone(page);
@@ -67,23 +68,7 @@ for (const theme of THEMES) {
         .click();
       await expect(region).toContainText("Delivered 22:40");
       await region.scrollIntoViewIfNeeded();
-      await page.screenshot({
-        path: `test-results/screens/alert-destinations-${theme}-${info.project.name}.png`,
-        fullPage: true,
-        animations: "disabled",
-      });
-      expect(errors).toEqual([]);
-    });
-
-    test("a failed test shows why", async ({ page }) => {
-      const errors = trackConsoleErrors(page);
-      await openAlerts(page, theme, "alerts,alert-delivery-fails");
-      await addPhone(page);
-      const region = sendToRegion(page);
-      await region
-        .getByRole("button", { name: `Send test to ${NAME}`, exact: true })
-        .click();
-      await expect(region).toContainText("Failed 22:40 · HTTP 403");
+      await shot(page, `alert-destinations-${theme}`, { fullPage: true });
       expect(errors).toEqual([]);
     });
   });

@@ -190,7 +190,7 @@ fn buckets(live: &Live, from_ms: i64, to_ms: i64, name: &str) {
 }
 
 #[test]
-#[ignore = "live: real collectors, the network, about four minutes"]
+#[ignore = "reads real collectors and the network for about four minutes; run by hand with --ignored --nocapture"]
 fn live_network_attribution() {
     let url = std::env::var("STATGLASS_LIVE_URL")
         .unwrap_or_else(|_| "https://ash-speed.hetzner.com/1GB.bin".into());

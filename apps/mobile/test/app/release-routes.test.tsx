@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
+import { nativeHeaders } from "@test/helpers/native-tree";
 import { FakeNative, installNative, ok } from "@test/transport/fake-native";
 import { cleanup } from "@testing-library/react-native";
 import { renderRouter, screen } from "expo-router/testing-library";
@@ -24,11 +25,8 @@ afterEach(async () => {
 function expectNativeHeader(title: string) {
   // The native header is drawn by UIKit. Jest can observe the title sent to it.
   expect(
-    screen.root?.queryAll(
-      (node) =>
-        node.type === "RNSScreenStackHeaderConfig" &&
-        node.props.title === title &&
-        !node.props.hidden
+    nativeHeaders()?.filter(
+      (node) => node.props.title === title && !node.props.hidden
     )
   ).toHaveLength(1);
 }

@@ -1,6 +1,11 @@
 import type { ScenarioName } from "@core/mock/fixtures";
 import { createMockTransport } from "@core/mock-transport";
 import { act, screen, waitFor, within } from "@testing-library/react";
+import {
+  captureLiveStore,
+  expectIdleAcrossTicks,
+  tickingTransport,
+} from "@tests/live-frames";
 import { Profiler } from "react";
 import { renderWithProviders } from "../../../../../../tests/test-utils";
 import { HeatmapCard } from "./heatmap-card";
@@ -10,19 +15,20 @@ const DAY = 86_400_000;
 
 function setup(onOpen = vi.fn(), scenarios: ScenarioName[] = []) {
   let commits = 0;
-  const transport = createMockTransport({
-    autoTick: false,
-    scenarios,
-  });
+  const transport = tickingTransport({ scenarios });
+  const live = captureLiveStore();
   const result = renderWithProviders(
-    <Profiler id="heatmap" onRender={() => (commits += 1)}>
-      <HeatmapCard units={UNITS} onOpen={onOpen} />
-    </Profiler>,
+    <>
+      <live.Capture />
+      <Profiler id="heatmap" onRender={() => (commits += 1)}>
+        <HeatmapCard units={UNITS} onOpen={onOpen} />
+      </Profiler>
+    </>,
     { transport }
   );
   const heatmapCalls = () =>
     transport.calls.filter((c) => c.command === "query_heatmap");
-  return { ...result, onOpen, heatmapCalls, commits: () => commits };
+  return { ...result, onOpen, heatmapCalls, live, commits: () => commits };
 }
 
 const grid = () => screen.getByRole("grid");
@@ -75,14 +81,17 @@ describe("HeatmapCard", () => {
   });
 
   it("moves with the arrow keys and opens a cell with Enter or a click", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 5, 14, 20) });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const onOpen = vi.fn();
     const { user } = setup(onOpen);
     await waitFor(() => expect(cells()).toHaveLength(720));
     // One tab stop, on the current hour.
     const stops = cells().filter((c) => c.tabIndex === 0);
     expect(stops).toHaveLength(1);
-    const hour = new Date().getHours();
-    expect(stops[0]?.getAttribute("data-cell")).toBe(`29-${hour}`);
+    expect(stops[0]?.getAttribute("data-cell")).toBe("29-14");
 
     stops[0]?.focus();
     await user.keyboard("{ArrowUp}{ArrowUp}{Home}");
@@ -103,7 +112,7 @@ describe("HeatmapCard", () => {
   });
 
   it("does not re-render or re-read on live ticks", async () => {
-    const { transport, heatmapCalls, commits } = setup();
+    const { transport, heatmapCalls, live, commits } = setup();
     await waitFor(() => expect(cells()).toHaveLength(720));
     await waitFor(() =>
       expect(
@@ -112,11 +121,7 @@ describe("HeatmapCard", () => {
         )
       ).toBe(true)
     );
-    const before = commits();
-    await act(async () => {
-      for (let i = 0; i < 120; i++) transport.tick();
-    });
-    expect(commits()).toBe(before);
+    await expectIdleAcrossTicks(transport, live, commits, 120);
     expect(heatmapCalls()).toHaveLength(1);
   });
 
@@ -133,8 +138,10 @@ describe("HeatmapCard over the day", () => {
   // 14:20 local: hours 15 to 23 of today are still ahead.
   const NOW = new Date(2026, 9, 5, 14, 20);
   beforeEach(() => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    vi.setSystemTime(NOW);
+    vi.useFakeTimers({
+      toFake: ["Date", "setInterval", "clearInterval"],
+      now: NOW,
+    });
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -166,7 +173,8 @@ describe("HeatmapCard over the day", () => {
 
   it("reads the hour again every 5 minutes, as the writer commits", async () => {
     const { heatmapCalls } = setup();
-    await waitFor(() => expect(heatmapCalls()).toHaveLength(1));
+    await waitFor(() => expect(grid()).toHaveAttribute("aria-busy", "false"));
+    expect(heatmapCalls()).toHaveLength(1);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5 * 60_000);
     });
@@ -183,8 +191,10 @@ describe("HeatmapCard just after the hour turns", () => {
   // 14:02: the writer has not committed any of hour 14 yet (D-070).
   const NOW = new Date(2026, 9, 5, 14, 2);
   beforeEach(() => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    vi.setSystemTime(NOW);
+    vi.useFakeTimers({
+      toFake: ["Date", "setInterval", "clearInterval"],
+      now: NOW,
+    });
   });
   afterEach(() => {
     vi.useRealTimers();

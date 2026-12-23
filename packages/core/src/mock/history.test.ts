@@ -79,6 +79,7 @@ describe("mockHistory over long ranges", () => {
     const max = Math.ceil((NOW - from) / (30 * MIN));
     const page = mockHistory(request(from, max), specs, gaps, NOW, 1000);
     const points = page.series[0]?.points ?? [];
+    expect(points.length).toBeGreaterThan(900);
     for (const p of points) {
       expect(gaps.some((g) => overlaps(p.t, 30 * MIN, g))).toBe(false);
       expect(p.avg).not.toBeNull();
@@ -95,6 +96,7 @@ describe("mockHistory over long ranges", () => {
     expect(page.bucket_ms).toBe(10 * MIN);
     const points = page.series[0]?.points ?? [];
     expect(points.length).toBeLessThanOrEqual(max);
+    expect(points.length).toBeGreaterThan(500);
     for (const p of points) expect((p.t - from) % (10 * MIN)).toBe(0);
   });
 
@@ -136,6 +138,7 @@ describe("mockHistory over long ranges", () => {
     expect(older.bucket_ms).toBe(15 * MIN);
     // 1,008 slots asked; 672 quarters fit, so none are merged.
     const ts = (older.series[0]?.points ?? []).map((p) => p.t);
+    expect(ts.length).toBeGreaterThan(400);
     expect(ts.every((t) => t % (15 * MIN) === 0)).toBe(true);
   });
 });

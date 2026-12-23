@@ -7,6 +7,8 @@ import { PROCESSES } from "@core/mock/fixtures";
 import { createMockTransport } from "@core/mock-transport";
 import { MINUTE_MS } from "@core/time-grid";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
+import { observeChartRenders } from "@test/helpers/chart-renders";
+import { statusMessage } from "@test/helpers/live-messages";
 import {
   layoutChart,
   openModule,
@@ -18,7 +20,6 @@ import {
 } from "@test/helpers/module-screen";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import * as Localization from "expo-localization";
-import * as moduleChart from "@/module/module-chart";
 
 beforeEach(setModuleClock);
 
@@ -286,17 +287,13 @@ test.each([
       return frame.held[index] ?? null;
     });
     await act(() => {
-      transport.push({
-        kind: "status",
-        interval_ms: 1000,
-        frame_period_ms: 1000,
-        paused: false,
-        display_idle: false,
-        on_battery: source === "battery",
-        performance: "off",
-        power_source: source,
-        primary_iface: "en0",
-      });
+      transport.push(
+        statusMessage(1000, {
+          on_battery: source === "battery",
+          power_source: source,
+          primary_iface: "en0",
+        })
+      );
       transport.push({
         ...frame,
         ts_ms: frame.ts_ms + 1000,
@@ -316,7 +313,7 @@ test.each([
 
 test("a live tick on a stored range redraws the readings, not the charge chart", async () => {
   const transport = createMockTransport({ autoTick: false, historyRows: 3 });
-  const charts = jest.spyOn(moduleChart, "ModuleChart");
+  const charts = observeChartRenders();
   const nextTick = watchHeld(transport);
   await openModule(transport, "battery");
   await nextTick();

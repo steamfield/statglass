@@ -413,8 +413,27 @@ mod tests {
     #[cfg(not(feature = "bench"))]
     #[test]
     fn shipped_builds_ignore_the_variable() {
-        // SAFETY (test): no other thread of this test reads the variable.
-        unsafe { std::env::set_var("STATGLASS_BENCH_SCENARIO", "tray") };
-        assert_eq!(scenario(), None);
+        const CHILD: &str = "STATGLASS_BENCH_TEST_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            assert_eq!(
+                std::env::var("STATGLASS_BENCH_SCENARIO").as_deref(),
+                Ok("tray")
+            );
+            assert_eq!(scenario(), None);
+            return;
+        }
+        let thread = std::thread::current();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", thread.name().unwrap()])
+            .env(CHILD, "1")
+            .env("STATGLASS_BENCH_SCENARIO", "tray")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
     }
 }

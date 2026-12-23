@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { chartsReady } from "./helpers/charts-ready";
+import { shot } from "./helpers/shot";
 
 /**
  * Network, Disk, Battery and Processes pages on the mock transport, in both
@@ -28,7 +29,7 @@ for (const theme of THEMES) {
   for (const p of PAGES) {
     test(`${p.slug} page (${theme}) renders without console errors`, async ({
       page,
-    }, info) => {
+    }) => {
       const errors = trackConsoleErrors(page);
       await page.setViewportSize({ width: 1280, height: 1000 });
       await page.goto(
@@ -38,11 +39,7 @@ for (const theme of THEMES) {
         page.getByRole("heading", { name: p.heading, exact: true })
       ).toBeVisible();
       await chartsReady(page);
-      await page.screenshot({
-        animations: "disabled",
-        path: `test-results/screens/${p.slug}-${theme}-${info.project.name}.png`,
-        fullPage: true,
-      });
+      await shot(page, `${p.slug}-${theme}`, { fullPage: true });
       expect(errors).toEqual([]);
     });
   }

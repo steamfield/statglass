@@ -3,6 +3,7 @@ import { hostKeys } from "@core/query-keys";
 import { unwrap } from "@core/transport";
 import { onlineManager } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
+import { installPollClock } from "@tests/poll-clock";
 import { createTestQueryClient, renderWithProviders } from "@tests/test-utils";
 import HostsRoute from "../route";
 
@@ -33,8 +34,9 @@ async function waitForAction() {
 }
 
 it("opens Pair iPhone without devices and Update iPhone after approval", async () => {
-  let clockOffset = 0;
-  const mock = mockWithRemoteHosts(() => Date.now() + clockOffset);
+  const poll = installPollClock();
+  let now = Date.now();
+  const mock = mockWithRemoteHosts(() => now);
   const [device] = await unwrap(mock.pairedDevices());
   if (!device) throw new Error("Missing paired device fixture");
   await unwrap(mock.revokeDevice(device.tag));
@@ -62,11 +64,10 @@ it("opens Pair iPhone without devices and Update iPhone after approval", async (
     await screen.findByRole("img", { name: "Pairing QR code" })
   ).toBeVisible();
   // Advance the mock phone past its three-second scan delay.
-  clockOffset = 3000;
+  now += 3000;
   pauseRefresh = true;
-  await user.click(
-    await screen.findByRole("button", { name: "Approve" }, { timeout: 3000 })
-  );
+  await poll();
+  await user.click(await screen.findByRole("button", { name: "Approve" }));
   expect(await screen.findByText("iPhone paired.")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Close" }));
   await waitFor(() =>

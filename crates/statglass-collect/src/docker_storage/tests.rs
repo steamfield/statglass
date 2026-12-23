@@ -789,7 +789,7 @@ async fn container_action_failures_and_unknown_outcomes_are_never_retried() {
 /// Explicit opt-in only; no resource is selected by discovery. Names must identify
 /// parent-created disposable fixtures. Cache uses its exact supplied immutable ID.
 #[tokio::test]
-#[ignore = "Requires explicitly supplied disposable fixture IDs and local Docker socket"]
+#[ignore = "deletes the disposable Docker fixture you name; run by hand with --ignored --nocapture"]
 async fn installed_storage_fixture_action() {
     let socket =
         std::env::var("STATGLASS_DOCKER_TEST_SOCKET").expect("explicit test socket required");

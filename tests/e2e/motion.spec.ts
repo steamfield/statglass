@@ -63,12 +63,23 @@ const started = (page: Page) =>
   page.evaluate(() => (window as unknown as { __anims: string[] }).__anims);
 
 /** Every element that enters with a page: its header, its cards, and anything marked entering. */
+const entranceTargets = "main header, main [data-card], [data-entered]";
+
 const sectionOpacities = (page: Page) =>
-  page.evaluate(() =>
-    Array.from(
-      document.querySelectorAll("main header, main [data-card], [data-entered]")
-    ).map((el) => getComputedStyle(el).opacity)
-  );
+  page
+    .locator(entranceTargets)
+    .evaluateAll((elements) =>
+      elements.map((el) => getComputedStyle(el).opacity)
+    );
+
+const settledEntrance = (page: Page) =>
+  page.locator(entranceTargets).evaluateAll((elements) => ({
+    running: document.getAnimations().filter((a) => a.playState === "running")
+      .length,
+    unsettled: elements
+      .map((el) => getComputedStyle(el).opacity)
+      .filter((opacity) => opacity !== "1"),
+  }));
 
 /** Elements on screen that entered with their page (StrictMode calls twice). */
 const entrances = (page: Page) =>
@@ -308,8 +319,12 @@ test("Overview's header and cards enter, then settle with nothing running", asyn
   // The header, This Mac and the eight module cards at least.
   await expect.poll(() => entrances(page)).toBeGreaterThanOrEqual(10);
   await chartsReady(page);
-  await expect.poll(() => running(page), { timeout: 2000 }).toBe(0);
-  for (const opacity of await sectionOpacities(page)) expect(opacity).toBe("1");
+  await expect
+    .poll(() => settledEntrance(page), { timeout: 2000 })
+    .toEqual({
+      running: 0,
+      unsettled: [],
+    });
   expect(await misplaced(page)).toEqual([]);
 });
 
@@ -340,8 +355,12 @@ test("navigating replays the page entrance and slides the sidebar pill", async (
     await pill.evaluate((el) => getComputedStyle(el).transitionDuration)
   ).not.toBe("0s");
   await chartsReady(page);
-  await expect.poll(() => running(page), { timeout: 2000 }).toBe(0);
-  for (const opacity of await sectionOpacities(page)) expect(opacity).toBe("1");
+  await expect
+    .poll(() => settledEntrance(page), { timeout: 2000 })
+    .toEqual({
+      running: 0,
+      unsettled: [],
+    });
   expect(await misplaced(page)).toEqual([]);
 });
 
@@ -422,20 +441,23 @@ test("Low Power Mode engages Performance mode and stops all motion", async ({
   await expect(page.locator("html")).toHaveAttribute("data-performance", "");
   const tokens = await page.evaluate(() => {
     const s = getComputedStyle(document.documentElement);
+    // The build shortens "0ms" to "0s".
+    const duration = (name: string) =>
+      Number.parseFloat(s.getPropertyValue(name));
     return {
-      tick: s.getPropertyValue("--motion-tick").trim(),
-      count: s.getPropertyValue("--motion-count").trim(),
-      enter: s.getPropertyValue("--motion-enter").trim(),
-      page: s.getPropertyValue("--motion-page").trim(),
-      crossfade: s.getPropertyValue("--motion-crossfade").trim(),
+      tick: duration("--motion-tick"),
+      count: duration("--motion-count"),
+      enter: duration("--motion-enter"),
+      page: duration("--motion-page"),
+      crossfade: duration("--motion-crossfade"),
     };
   });
   expect(tokens).toEqual({
-    tick: "0ms",
-    count: "0ms",
-    enter: "0ms",
-    page: "0ms",
-    crossfade: "0ms",
+    tick: 0,
+    count: 0,
+    enter: 0,
+    page: 0,
+    crossfade: 0,
   });
 });
 

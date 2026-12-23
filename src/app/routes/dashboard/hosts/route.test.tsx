@@ -12,15 +12,54 @@ import {
 } from "@testing-library/react";
 import { nextFrame } from "@tests/live-frames";
 import { renderWithProviders } from "@tests/test-utils";
-import * as React from "react";
-import { Profiler } from "react";
+import {
+  memo,
+  type NamedExoticComponent,
+  Profiler,
+  type ReactNode,
+} from "react";
 import { HostSelectionContext } from "~/lib/host-selection";
 import { useHostStore } from "~/stores/host-store";
 import { LocalHostCard, RemoteHostCard } from "./_components/host-cards";
 import HostsRoute from "./route";
 
-// Observe real React calls; application components and hooks stay intact.
-vi.mock("react", { spy: true });
+const bodies = vi.hoisted(() => ({ card: 0, cpu: 0, memory: 0 }));
+
+function countBody<Props>(
+  component: NamedExoticComponent<Props>,
+  body: keyof typeof bodies
+) {
+  const render = (
+    component as NamedExoticComponent<Props> & {
+      type: (props: Props) => ReactNode;
+    }
+  ).type;
+  // Preserve each memo boundary and count only its own render, apart from live leaves.
+  return memo((props: Props) => {
+    bodies[body]++;
+    return render(props);
+  });
+}
+
+vi.mock("./_components/host-card", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./_components/host-card")>();
+  return { ...real, HostCard: countBody(real.HostCard, "card") };
+});
+
+vi.mock("./_components/host-metric-lane", async (importOriginal) => {
+  const real =
+    await importOriginal<typeof import("./_components/host-metric-lane")>();
+  return { ...real, HostMetricLane: countBody(real.HostMetricLane, "cpu") };
+});
+
+vi.mock("./_components/host-memory-meter", async (importOriginal) => {
+  const real =
+    await importOriginal<typeof import("./_components/host-memory-meter")>();
+  return {
+    ...real,
+    HostMemoryMeter: countBody(real.HostMemoryMeter, "memory"),
+  };
+});
 
 const sources: MockTransport[] = [];
 afterEach(() => {
@@ -372,24 +411,10 @@ it("counts every non-live state as not connected, with available updates", async
     scenarios: ["hosts-dashboard", "hosts-outdated"],
   });
   await screen.findByRole("region", { name: "studio" });
-  const records = await view.source.listRemoteHosts();
-  const id = records[0]?.config.id;
-  if (!id) throw new Error("Missing remote host");
-  const liveOthers =
-    records.filter(
-      (host) =>
-        host.config.id !== id &&
-        host.status.state === "connected" &&
-        !host.status.identity_changed &&
-        host.status.agent_update.kind !== "required"
-    ).length + 1;
-  const total = records.length + 1;
-  const updates = records.filter(
-    (host) =>
-      host.config.enabled &&
-      (host.status.agent_update.kind === "available" ||
-        host.status.agent_update.kind === "required")
-  ).length;
+  const id = "remote-build";
+  const buildLive = "8 hosts · 6 live · 2 not connected · 5 updates available";
+  const buildOffline =
+    "8 hosts · 5 live · 3 not connected · 5 updates available";
   const states: RemoteState[] = [
     "error",
     "disabled",
@@ -400,17 +425,18 @@ it("counts every non-live state as not connected, with available updates", async
   for (const state of states) {
     act(() =>
       view.source.pushRemoteStatus(id, {
+        state: "connected",
+        identity_changed: null,
+      })
+    );
+    expect(await screen.findByText(buildLive)).toBeVisible();
+    act(() =>
+      view.source.pushRemoteStatus(id, {
         state,
         identity_changed: state === "connected" ? "other-host" : null,
       })
     );
-    await waitFor(() =>
-      expect(
-        screen.getByText(
-          `${total} hosts · ${liveOthers} live · ${total - liveOthers} not connected · ${updates} updates available`
-        )
-      ).toBeVisible()
-    );
+    expect(await screen.findByText(buildOffline)).toBeVisible();
   }
 });
 
@@ -426,10 +452,9 @@ it("commits live local figures without rendering the card body or metric lanes",
     store = useHostStore();
     return null;
   }
-  // HostCard and each lane call React.useId; figure leaves do not. Observe
-  // the real React hook to count body renders without replacing components.
-  const identities = vi.mocked(React.useId);
-  identities.mockClear();
+  bodies.card = 0;
+  bodies.cpu = 0;
+  bodies.memory = 0;
   let commits = 0;
   const view = renderWithProviders(
     <HostSelectionContext.Provider
@@ -443,10 +468,11 @@ it("commits live local figures without rendering the card body or metric lanes",
     { transport: source }
   );
   await act(() => vi.advanceTimersByTimeAsync(100));
-  expect(identities.mock.calls.length).toBeGreaterThan(0);
+  for (const renders of Object.values(bodies))
+    expect(renders).toBeGreaterThan(0);
   expect(screen.queryAllByText(/Loading .*…/)).toHaveLength(0);
   const before = commits;
-  identities.mockClear();
+  const settled = { ...bodies };
   for (const cpu of [91, 92, 93]) {
     if (!store) throw new Error("Missing local store");
     const frame = nextFrame(store.getState(), {
@@ -461,7 +487,6 @@ it("commits live local figures without rendering the card body or metric lanes",
     ).toBeVisible();
   }
   expect(commits).toBe(before + 3);
-  expect(identities).not.toHaveBeenCalled();
+  expect(bodies).toEqual(settled);
   view.unmount();
-  identities.mockClear();
 });

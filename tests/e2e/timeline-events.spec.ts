@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { shot } from "./helpers/shot";
 import { chooseTimelinePreset } from "./helpers/timeline";
 
 /**
@@ -20,9 +21,6 @@ function trackConsoleErrors(page: Page): string[] {
   return errors;
 }
 
-const shot = (name: string, theme: string, project: string) =>
-  `test-results/screens/${name}-${theme}-${project}.png`;
-
 const pills = (page: Page) =>
   page.getByRole("list", { name: "Timeline events" }).getByRole("button");
 
@@ -36,7 +34,7 @@ for (const theme of THEMES) {
   test.describe(`events (${theme})`, () => {
     test("24h event focus highlights only that event; a click investigates its episode", async ({
       page,
-    }, info) => {
+    }) => {
       const errors = trackConsoleErrors(page);
       await open(page, "/dashboard/timeline", theme);
       await chooseTimelinePreset(page, "Last 1 day");
@@ -45,9 +43,8 @@ for (const theme of THEMES) {
       await expect(page.locator("[data-event-band]")).toHaveCount(0);
       await event.focus();
       await expect(page.locator("[data-event-band]")).toHaveCount(1);
-      await page.screenshot({
-        path: shot("timeline-events-24h", theme, info.project.name),
-      });
+      await shot(page, `timeline-events-24h-${theme}`);
+      await expect(event).toBeFocused();
       await event.click();
       await expect(page.getByText(/^Recorded · /)).toBeVisible();
       await expect(page.getByText(/Loading recorded detail/)).toHaveCount(0);
@@ -66,15 +63,13 @@ for (const theme of THEMES) {
           .getByRole("list", { name: "Events in group" })
           .getByRole("button", { name: /Fans ramped up/ })
       ).toBeVisible();
-      await page.screenshot({
-        path: shot("timeline-event-detail", theme, info.project.name),
-      });
+      await shot(page, `timeline-event-detail-${theme}`);
       expect(errors).toEqual([]);
     });
 
     test("7d clusters retain accessible counts and zoom into members", async ({
       page,
-    }, info) => {
+    }) => {
       const errors = trackConsoleErrors(page);
       await open(page, "/dashboard/timeline", theme);
       await chooseTimelinePreset(page, "Last 7 days");
@@ -88,9 +83,7 @@ for (const theme of THEMES) {
       );
       for (let i = 1; i < boxes.length; i++)
         expect(boxes[i]?.left).toBeGreaterThanOrEqual(boxes[i - 1]?.right ?? 0);
-      await page.screenshot({
-        path: shot("timeline-events-7d", theme, info.project.name),
-      });
+      await shot(page, `timeline-events-7d-${theme}`);
       await groups.first().click();
       await expect(page.getByText(/^Recorded · /)).toBeVisible();
       await expect(page.getByText(/Loading recorded detail/)).toHaveCount(0);
@@ -100,16 +93,13 @@ for (const theme of THEMES) {
       expect(errors).toEqual([]);
     });
 
-    test("power chart marks the ANE spike", async ({ page }, info) => {
+    test("power chart marks the ANE spike", async ({ page }) => {
       const errors = trackConsoleErrors(page);
       await open(page, "/dashboard/power", theme);
       await expect(
         page.getByText("ANE 1.4 W · Photos face analysis")
       ).toBeVisible();
-      await page.screenshot({
-        path: shot("power-spike-annotation", theme, info.project.name),
-        fullPage: true,
-      });
+      await shot(page, `power-spike-annotation-${theme}`, { fullPage: true });
       expect(errors).toEqual([]);
     });
   });

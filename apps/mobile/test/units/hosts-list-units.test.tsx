@@ -3,6 +3,7 @@ import { createMockTransport } from "@core/mock-transport";
 import { hostKeys } from "@core/query-keys";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 import { mockAppState } from "@test/helpers/mock-app-state";
+import { showRows } from "@test/helpers/native-tree";
 import { renderWithProviders } from "@test/render";
 import { ExpoRoot, Stack } from "expo-router";
 import {
@@ -56,9 +57,7 @@ async function renderHosts(settings: Partial<PhoneSettings>) {
   await screen.findByLabelText("Hosts list");
   await waitFor(() => expect(screen.queryByText("Loading hosts…")).toBeNull());
   const records = result.client.getQueryData<HostRecord[]>(hostKeys.list());
-  await fireEvent(screen.getByLabelText("Hosts list"), "viewableItemsChanged", {
-    viewableItems: (records ?? []).map(({ id }) => ({ key: id })),
-  });
+  await showRows((records ?? []).map(({ id }) => id));
 }
 
 /** The row's Network reading, "↓ 1.3 MB/s" and the like. */

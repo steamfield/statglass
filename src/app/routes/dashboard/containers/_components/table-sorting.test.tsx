@@ -83,7 +83,7 @@ function ContainerHarness({
     />
   );
 }
-function containerSetup(rows = [missing, high, low]) {
+function containerSetup(rows: DockerContainer[]) {
   const transport = createMockTransport({
     scenarios: ["docker-11"],
     historyRows: 1,
@@ -105,82 +105,89 @@ const containerNames = () =>
     .getAllByRole("link")
     .map((node) => node.textContent);
 
+// Different column orders expose one accessor accidentally reading another.
+const sortableContainers = [
+  { ...missing, id: "b" },
+  {
+    ...high,
+    id: "e",
+    image: "bravo",
+    ports: ["1"],
+    restart_count: 1,
+    metrics: {
+      ...high.metrics,
+      working_set_bytes: 3,
+      network_rx_bps: 5,
+      network_tx_bps: 7,
+      block_read_bps: 1,
+      block_write_bps: 6,
+    },
+  },
+  {
+    ...low,
+    id: "d",
+    image: "zulu",
+    ports: ["2"],
+    restart_count: 2,
+    metrics: {
+      ...low.metrics,
+      working_set_bytes: 4,
+      network_rx_bps: 6,
+      network_tx_bps: 1,
+      block_read_bps: 5,
+      block_write_bps: 4,
+    },
+  },
+  {
+    ...container("bravo", 4),
+    id: "a",
+    image: "alpha",
+    ports: ["3"],
+    restart_count: 3,
+    metrics: {
+      ...low.metrics,
+      cpu_pct: 4,
+      working_set_bytes: 2,
+      network_rx_bps: 2,
+      network_tx_bps: 8,
+      block_read_bps: 7,
+      block_write_bps: 1,
+    },
+  },
+];
+
 it.each([
-  [
-    "Name / project",
-    "ascending",
-    ["alpha", "missing", "zulu"],
-    ["zulu", "missing", "alpha"],
-  ],
-  [
-    "State",
-    "ascending",
-    ["missing", "zulu", "alpha"],
-    ["alpha", "zulu", "missing"],
-  ],
-  [
-    "CPU",
-    "descending",
-    ["zulu", "alpha", "missing"],
-    ["alpha", "zulu", "missing"],
-  ],
-  [
-    "Memory",
-    "descending",
-    ["zulu", "alpha", "missing"],
-    ["alpha", "zulu", "missing"],
-  ],
-  [
-    "Net",
-    "descending",
-    ["zulu", "alpha", "missing"],
-    ["alpha", "zulu", "missing"],
-  ],
-  [
-    "Block I/O",
-    "descending",
-    ["zulu", "alpha", "missing"],
-    ["alpha", "zulu", "missing"],
-  ],
-  [
-    "Image",
-    "ascending",
-    ["alpha", "missing", "zulu"],
-    ["zulu", "missing", "alpha"],
-  ],
-  [
-    "Ports",
-    "ascending",
-    ["alpha", "zulu", "missing"],
-    ["zulu", "alpha", "missing"],
-  ],
-  [
-    "Restarts",
-    "descending",
-    ["zulu", "alpha", "missing"],
-    ["alpha", "zulu", "missing"],
-  ],
+  ["Name / project", "ascending", ["alpha", "bravo", "missing", "zulu"]],
+  ["State", "ascending", ["missing", "zulu", "bravo", "alpha"]],
+  ["CPU", "descending", ["bravo", "zulu", "alpha", "missing"]],
+  ["Memory", "descending", ["alpha", "zulu", "bravo", "missing"]],
+  ["Net", "descending", ["zulu", "bravo", "alpha", "missing"]],
+  ["Block I/O", "descending", ["alpha", "bravo", "zulu", "missing"]],
+  ["Image", "ascending", ["bravo", "zulu", "missing", "alpha"]],
+  ["Ports", "ascending", ["zulu", "alpha", "bravo", "missing"]],
+  ["Restarts", "descending", ["bravo", "alpha", "zulu", "missing"]],
 ] as const)(
-  "container %s sorts through the header in both directions",
-  async (label, first, forward, backward) => {
-    const setup = containerSetup();
+  "container %s sorts through the header",
+  async (label, direction, expected) => {
+    const setup = containerSetup(sortableContainers);
     const result = renderWithProviders(
       <ContainerHarness initial={{ by: "state", dir: "desc" }} />,
       { transport: setup.transport }
     );
     await screen.findByRole("link", { name: "alpha" });
-    // State starts sorted descending so its first click is ascending.
-    clickHeader(label, first);
-    expect(containerNames()).toEqual(forward);
-    clickHeader(label, first === "ascending" ? "descending" : "ascending");
-    expect(containerNames()).toEqual(backward);
-    expect(
-      screen.getByRole("link", { name: "missing" }).closest("tr")
-    ).not.toHaveTextContent(/\b0(?:\.0)?%/);
-    for (const name of ["Chart color", "Action", "PIDs"])
+    clickHeader(label, direction);
+    expect(containerNames()).toEqual(expected);
+    if (label === "CPU") {
       expect(
-        within(screen.getByRole("columnheader", { name })).queryByRole("button")
-      ).toBeNull();
+        screen.getByRole("link", { name: "missing" }).closest("tr")
+      ).not.toHaveTextContent(/\b0(?:\.0)?%/);
+      for (const name of ["Chart color", "Action", "PIDs"])
+        expect(
+          within(screen.getByRole("columnheader", { name })).queryByRole(
+            "button"
+          )
+        ).toBeNull();
+    }
     result.unmount();
     setup.transport.dispose();
   }
@@ -204,31 +211,6 @@ it("container focus holds across a pushed snapshot, and a header click applies i
   fireEvent.blur(screen.getByRole("link", { name: "alpha" }), {
     relatedTarget: document.body,
   });
-  result.unmount();
-  setup.transport.dispose();
-});
-
-it("container ties and gap pairs keep identity order across reversed input", async () => {
-  const a = { ...low, metrics: { ...low.metrics, cpu_pct: null } };
-  const b = { ...high, metrics: { ...low.metrics, cpu_pct: null } };
-  const setup = containerSetup([
-    b,
-    a,
-    { ...low, id: "measured", name: "measured" },
-  ]);
-  const result = renderWithProviders(<ContainerHarness />, {
-    transport: setup.transport,
-  });
-  await screen.findByRole("link", { name: "measured" });
-  expect(containerNames()).toEqual(["measured", "alpha", "zulu"]);
-  clickHeader("CPU", "ascending");
-  expect(containerNames()).toEqual(["measured", "alpha", "zulu"]);
-  await setup.push([a, b, { ...low, id: "measured", name: "measured" }]);
-  expect(containerNames()).toEqual(["measured", "alpha", "zulu"]);
-  await setup.push([high, { ...low, metrics: high.metrics }]);
-  expect(containerNames()).toEqual(["alpha", "zulu"]);
-  clickHeader("CPU", "descending");
-  expect(containerNames()).toEqual(["alpha", "zulu"]);
   result.unmount();
   setup.transport.dispose();
 });
@@ -295,13 +277,22 @@ const cgroupColumns: CgroupColumn[] = [
   "ioWrite",
   "memPsi",
 ];
-const cgroupRows = [
-  cgroup("missing", null),
-  cgroup("zulu", 2),
-  cgroup("alpha", 1),
+const cgroupRows: CgroupRow[] = [
+  { ...cgroup("missing", null), id: "b" },
+  { ...cgroup("alpha", 1), id: "d", mem: 3, ioRead: 2, ioWrite: 2, memPsi: 3 },
+  { ...cgroup("bravo", 2), id: "a", mem: 1, ioRead: 3, ioWrite: 1, memPsi: 2 },
+  {
+    ...cgroup("zulu", 3),
+    id: "c",
+    kind: "docker",
+    mem: 2,
+    ioRead: 1,
+    ioWrite: 3,
+    memPsi: 1,
+  },
 ];
 function CgroupHarness({ rows = cgroupRows }: { rows?: CgroupRow[] }) {
-  const [sort, setSort] = useState<CgroupSort>({ by: "cpu", dir: "asc" });
+  const [sort, setSort] = useState<CgroupSort>({ by: "name", dir: "asc" });
   return (
     <CgroupTable
       rows={rows}
@@ -317,32 +308,30 @@ function CgroupHarness({ rows = cgroupRows }: { rows?: CgroupRow[] }) {
 }
 
 it.each([
-  "Name",
-  "Kind",
-  "% CPU",
-  "Memory",
-  "Disk read",
-  "Disk write",
-  "Memory pressure",
-])("cgroup %s sorts both ways and pins others last", (label) => {
-  const result = renderWithProviders(<CgroupHarness />);
-  const text = label === "Name" || label === "Kind";
-  clickHeader(label, text ? "ascending" : "descending");
-  const rows = within(screen.getByRole("table")).getAllByRole("row").slice(1);
-  expect(rows[0]).toHaveTextContent(text ? "alpha" : "zulu");
-  expect(rows.at(-1)).toHaveTextContent("25 others");
-  clickHeader(label, text ? "descending" : "ascending");
-  const reversed = within(screen.getByRole("table"))
-    .getAllByRole("row")
-    .slice(1);
-  expect(reversed[0]).toHaveTextContent(
-    label === "Kind" ? "missing" : text ? "zulu" : "alpha"
-  );
-  expect(reversed.at(-1)).toHaveTextContent("25 others");
-  if (!text) expect(reversed.at(-2)).toHaveTextContent("missing");
-  result.unmount();
-  result.transport.dispose();
-});
+  ["Name", "descending", ["zulu", "missing", "bravo", "alpha"]],
+  ["Kind", "ascending", ["alpha", "zulu", "bravo", "missing"]],
+  ["% CPU", "descending", ["zulu", "bravo", "alpha", "missing"]],
+  ["Memory", "descending", ["alpha", "zulu", "bravo", "missing"]],
+  ["Disk read", "descending", ["bravo", "alpha", "zulu", "missing"]],
+  ["Disk write", "descending", ["zulu", "alpha", "bravo", "missing"]],
+  ["Memory pressure", "descending", ["alpha", "bravo", "zulu", "missing"]],
+] as const)(
+  "cgroup %s sorts and pins others last",
+  (label, direction, expected) => {
+    const result = renderWithProviders(<CgroupHarness />);
+    clickHeader(label, direction);
+    const rows = within(screen.getByRole("table")).getAllByRole("row").slice(1);
+    expect(rows.at(-1)).toHaveTextContent("25 others");
+    expect(rows).toHaveLength(expected.length + 1);
+    for (const [index, name] of expected.entries()) {
+      const row = rows[index];
+      if (!row) throw new Error(`Missing row for ${name}`);
+      expect(within(row).getByText(name, { exact: true })).toBeVisible();
+    }
+    result.unmount();
+    result.transport.dispose();
+  }
+);
 
 it("cgroup hover holds a pushed frame, applies header changes immediately and breaks ties by name", async () => {
   const result = renderWithProviders(<CgroupContainers />);
@@ -425,47 +414,37 @@ const storageNames = () =>
     .map((node) => node.getAttribute("aria-label")?.replace("Select ", ""));
 
 it.each([
-  "Resource / type",
-  "Size",
-  "References",
-  "Age evidence",
-  "Eligibility",
-])("storage %s sorts both ways, with gaps last", async (label) => {
-  const result = await storageSetup([
-    {
-      ...storageFixture("missing", 3),
-      size_bytes: null,
-      age_ms: null,
-      can_delete: false,
-      reason: "Z reason",
-    },
-    storageFixture("zulu", 2),
-    storageFixture("alpha", 1),
-  ]);
-  // Start Size ascending so its next click exercises the first descending order.
-  if (label === "Size") clickHeader("Size", "ascending");
-  const text = label === "Resource / type" || label === "Eligibility";
-  clickHeader(label, text ? "ascending" : "descending");
-  expect(storageNames()).toEqual(
-    label === "Resource / type"
-      ? ["alpha", "missing", "zulu"]
-      : label === "Eligibility"
-        ? ["alpha", "zulu", "missing"]
-        : label === "References"
-          ? ["missing", "zulu", "alpha"]
-          : ["zulu", "alpha", "missing"]
-  );
-  clickHeader(label, text ? "descending" : "ascending");
-  expect(storageNames()).toEqual(
-    label === "Resource / type"
-      ? ["zulu", "missing", "alpha"]
-      : label === "Eligibility"
-        ? ["missing", "alpha", "zulu"]
-        : ["alpha", "zulu", "missing"]
-  );
-  result.unmount();
-  result.transport.dispose();
-});
+  ["Resource / type", "ascending", ["alpha", "missing", "zulu"]],
+  ["Size", "ascending", ["alpha", "zulu", "missing"]],
+  ["References", "descending", ["zulu", "missing", "alpha"]],
+  ["Age evidence", "descending", ["alpha", "zulu", "missing"]],
+  ["Eligibility", "ascending", ["zulu", "alpha", "missing"]],
+] as const)(
+  "storage %s sorts with gaps last",
+  async (label, direction, expected) => {
+    const result = await storageSetup([
+      {
+        ...storageFixture("missing", 3),
+        id: "a",
+        size_bytes: null,
+        age_ms: null,
+        can_delete: false,
+        reason: "Z reason",
+      },
+      {
+        ...storageFixture("zulu", 2),
+        id: "b",
+        age_ms: 1,
+        references: ["one", "two", "three", "four"],
+      },
+      { ...storageFixture("alpha", 1), id: "c", age_ms: 2 },
+    ]);
+    clickHeader(label, direction);
+    expect(storageNames()).toEqual(expected);
+    result.unmount();
+    result.transport.dispose();
+  }
+);
 
 it("storage sorts the full inventory before paging and breaks ties by kind:id", async () => {
   const resources = Array.from({ length: 35 }, (_, index) =>

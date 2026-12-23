@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { shot } from "./helpers/shot";
 
 /** An app's group row on the Processes table (its members stay collapsed). */
 const groupRow = (table: Locator, app: string) =>
@@ -14,8 +15,7 @@ async function selectedCount(page: Page): Promise<number> {
 for (const theme of ["dark", "light"] as const) {
   test(`bulk selection, hidden review and confirmation (${theme})`, async ({
     page,
-  }, info) => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
+  }) => {
     await page.goto(
       `/?window=dashboard&route=/dashboard/processes&theme=${theme}&ticks=0`
     );
@@ -33,9 +33,7 @@ for (const theme of ["dark", "light"] as const) {
     await expect(
       page.getByRole("table", { name: "Selected processes" }).getByRole("row")
     ).toHaveCount(3);
-    await page.screenshot({
-      path: `test-results/screens/process-selection-${theme}-${info.project.name}.png`,
-    });
+    await shot(page, `process-selection-${theme}`);
     await page
       .getByRole("button", { name: "Force Quit 2…", exact: true })
       .click();
@@ -44,9 +42,7 @@ for (const theme of ["dark", "light"] as const) {
     });
     await expect(dialog).toContainText("Xcode");
     await expect(dialog).toContainText("Figma");
-    await page.screenshot({
-      path: `test-results/screens/process-batch-confirm-${theme}-${info.project.name}.png`,
-    });
+    await shot(page, `process-batch-confirm-${theme}`);
     await dialog
       .getByRole("button", { name: "Force Quit 2 processes", exact: true })
       .click();
@@ -54,6 +50,9 @@ for (const theme of ["dark", "light"] as const) {
       page.getByText("Batch results: 2 of 2 requests accepted")
     ).toBeVisible();
     await page.getByRole("link", { name: /^CPU/ }).click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "CPU", exact: true })
+    ).toBeVisible();
     await page.getByRole("link", { name: "Processes", exact: true }).click();
     await expect(page.getByText("2 selected", { exact: true })).toHaveCount(0);
   });
@@ -62,7 +61,6 @@ for (const theme of ["dark", "light"] as const) {
 test("batch results fit above the footer of a full live table", async ({
   page,
 }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/?window=dashboard&route=/dashboard/processes&ticks=0");
   await page
     .getByRole("checkbox", { name: "Select Xcode", exact: true })
@@ -139,8 +137,7 @@ for (const [route, tableName] of [
 ] as const) {
   test(`${route} selects an app as its main process and adds members`, async ({
     page,
-  }, info) => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
+  }) => {
     await page.goto(
       `/?window=dashboard&route=/dashboard/${route}&theme=dark&ticks=0`
     );
@@ -170,9 +167,7 @@ for (const [route, tableName] of [
       .click();
     await expect(page.getByText("2 selected", { exact: true })).toBeVisible();
     await expect(group).toBeChecked();
-    await page.screenshot({
-      path: `test-results/screens/process-group-${route}-${info.project.name}.png`,
-    });
+    await shot(page, `process-group-${route}`);
     await page
       .getByRole("button", { name: /^Force Quit \d+…$/, exact: true })
       .click();

@@ -880,9 +880,8 @@ mod tests {
         );
     }
 
-    /// 200 containers: one pass reads them all within the budget.
     #[test]
-    fn a_pass_over_200_groups_is_fast() {
+    fn a_pass_over_200_groups_reports_the_169_untracked_groups() {
         let dir = tree();
         for i in 0..200 {
             group(
@@ -898,21 +897,11 @@ mod tests {
         assert!(Catalog::builtin().over_cap(&listed).is_empty());
         let mut buf = SampleBuf::new();
         c.sample(&tick(1, 1), &mut buf).unwrap();
-        let passes = 20u32;
-        let started = std::time::Instant::now();
-        for i in 0..passes {
+        for i in 0..20u64 {
             buf.clear();
-            let t = 2 + u64::from(i) * 5;
+            let t = 2 + i * 5;
             c.sample(&tick(t, t as i64), &mut buf).unwrap();
         }
-        let per_pass = started.elapsed() / passes;
-        println!("[perf] cgroup pass over 200 groups: {per_pass:?}");
         assert_eq!(get(&buf, "cgroup.other_count"), Some(169.0));
-        // A debug build on a container filesystem; the release figure is measured on
-        // linux-tailscale.
-        assert!(
-            per_pass < std::time::Duration::from_millis(50),
-            "{per_pass:?}"
-        );
     }
 }

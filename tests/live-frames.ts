@@ -4,7 +4,13 @@
  */
 import type { LiveMsg, MetricKind, SeriesKey } from "@core/generated/types";
 import type { HostLive } from "@core/live-state";
-import { act } from "@testing-library/react";
+import {
+  createMockTransport,
+  type MockTransportOptions,
+} from "@core/mock-transport";
+import { act, waitFor } from "@testing-library/react";
+import { expect } from "vitest";
+import { type HostStore, useHostStore } from "~/stores/host-store";
 
 type Msg<K extends LiveMsg["kind"]> = Extract<LiveMsg, { kind: K }>;
 export type FrameMsg = Msg<"frame">;
@@ -96,4 +102,50 @@ export function nextFrame(
   return frameMsg(layoutNo, (state.lastTsMs ?? 0) + 1000, values, {
     timeline: state.timeline ?? 0,
   });
+}
+
+/** Drive the sampler manually, with a fresh timestamp on every frame. */
+export function tickingTransport(
+  options: Omit<MockTransportOptions, "autoTick" | "now"> = {}
+) {
+  const intervalMs = options.intervalMs ?? 1000;
+  let now = Date.now();
+  const transport = createMockTransport({
+    ...options,
+    autoTick: false,
+    now: () => now,
+  });
+  const tick = transport.tick;
+  transport.tick = () => {
+    now += intervalMs;
+    tick();
+  };
+  return transport;
+}
+
+export function captureLiveStore() {
+  let store: HostStore | undefined;
+  return {
+    Capture() {
+      store = useHostStore();
+      return null;
+    },
+    lastTsMs: () => store?.getState().lastTsMs ?? null,
+  };
+}
+
+export async function expectIdleAcrossTicks(
+  transport: { tick(): void },
+  live: ReturnType<typeof captureLiveStore>,
+  renders: () => number,
+  ticks = 3
+) {
+  await waitFor(() => expect(live.lastTsMs()).not.toBeNull());
+  const before = renders();
+  for (let i = 0; i < ticks; i++) {
+    const ts = live.lastTsMs() ?? 0;
+    await act(async () => transport.tick());
+    expect(live.lastTsMs()).toBeGreaterThan(ts);
+    expect(renders()).toBe(before);
+  }
 }

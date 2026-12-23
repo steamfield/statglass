@@ -46,7 +46,7 @@ function outcome(text: string): CommandResult<PairedHost> {
 }
 
 export function createMockPhonePairing({
-  now = Date.now,
+  now = () => Date.now(),
 }: {
   now?: () => number;
 } = {}) {

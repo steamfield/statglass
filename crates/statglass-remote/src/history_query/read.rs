@@ -470,7 +470,13 @@ mod tests {
         let key = SeriesKey::parse("cpu.total").unwrap();
         let dir = tempfile::tempdir().unwrap();
         let durable_to = current_bucket - 300_000;
-        let store = seed_by_retention(dir.path(), std::slice::from_ref(&key), durable_to);
+        let store = seed_by_retention(
+            dir.path(),
+            std::slice::from_ref(&key),
+            durable_to,
+            3_600_000,
+            &[Tier::S10],
+        );
         let writer = store.writer().unwrap();
         let series: Arc<[SeriesKey]> = vec![key.clone()].into();
         let row = |bucket_ts| BucketRow {

@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { shot } from "./helpers/shot";
 
 /**
  * Per-process network (v1.2 phase 1.2-A, D-081) on the mock transport: the
@@ -19,16 +20,13 @@ function trackConsoleErrors(page: Page): string[] {
   return errors;
 }
 
-const shot = (page: Page, name: string, project: string) =>
-  page.screenshot({ path: `test-results/screens/${name}-${project}.png` });
-
 const networkCard = (page: Page) =>
   page.getByRole("link", { name: /^Network/ }).last();
 
 for (const theme of THEMES) {
   test(`overview network card lists your processes (${theme})`, async ({
     page,
-  }, info) => {
+  }) => {
     const errors = trackConsoleErrors(page);
     await page.setViewportSize({ width: 1280, height: 833 });
     await page.goto(`/?window=dashboard&theme=${theme}&ticks=0`);
@@ -40,14 +38,12 @@ for (const theme of THEMES) {
       "Safari22.1 MB/s"
     );
     await expect(networkCard(page)).toContainText("Your processes only");
-    await networkCard(page).screenshot({
-      path: `test-results/screens/overview-network-card-${theme}-${info.project.name}.png`,
-    });
-    await shot(page, `overview-process-network-${theme}`, info.project.name);
+    await shot(networkCard(page), `overview-network-card-${theme}`);
+    await shot(page, `overview-process-network-${theme}`);
     expect(errors).toEqual([]);
   });
 
-  test(`network page apps table (${theme})`, async ({ page }, info) => {
+  test(`network page apps table (${theme})`, async ({ page }) => {
     const errors = trackConsoleErrors(page);
     await page.setViewportSize({ width: 1280, height: 1100 });
     await page.goto(
@@ -63,14 +59,11 @@ for (const theme of THEMES) {
     await expect(
       table.getByRole("columnheader", { name: /Total/ })
     ).toHaveAttribute("aria-sort", "descending");
-    await page.screenshot({
-      path: `test-results/screens/network-apps-${theme}-${info.project.name}.png`,
-      fullPage: true,
-    });
+    await shot(page, `network-apps-${theme}`, { fullPage: true });
     expect(errors).toEqual([]);
   });
 
-  test(`processes page network columns (${theme})`, async ({ page }, info) => {
+  test(`processes page network columns (${theme})`, async ({ page }) => {
     const errors = trackConsoleErrors(page);
     await page.setViewportSize({ width: 1280, height: 833 });
     await page.goto(
@@ -87,14 +80,14 @@ for (const theme of THEMES) {
     const safari = table.getByRole("row").nth(1);
     await expect(safari).toHaveAttribute("data-name", "Safari");
     await expect(safari).toContainText("22.2 MB/s");
-    await shot(page, `processes-network-${theme}`, info.project.name);
+    await shot(page, `processes-network-${theme}`);
     expect(errors).toEqual([]);
   });
 }
 
 test("without per-process network the interface list and columns stay as before", async ({
   page,
-}, info) => {
+}) => {
   const errors = trackConsoleErrors(page);
   await page.setViewportSize({ width: 1280, height: 1100 });
   await page.goto(
@@ -106,9 +99,7 @@ test("without per-process network the interface list and columns stay as before"
   await expect(networkCard(page).getByText("Your processes only")).toHaveCount(
     0
   );
-  await networkCard(page).screenshot({
-    path: `test-results/screens/overview-network-card-absent-${info.project.name}.png`,
-  });
+  await shot(networkCard(page), "overview-network-card-absent");
 
   await page.getByRole("link", { name: "Network", exact: true }).click();
   await expect(

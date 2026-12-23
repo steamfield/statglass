@@ -49,7 +49,7 @@ describe("ChartAnnotations", () => {
           at(10, "a".repeat(30)),
           at(11, "bbbb"),
           at(12, "cccc"),
-          at(15.8, "dddd"),
+          at(17.8, "dddd"),
         ]}
         tEndMs={100_000}
         windowMs={100_000}
@@ -57,10 +57,11 @@ describe("ChartAnnotations", () => {
       />
     );
     const placed = boxes(container);
-    expect(placed.some((b) => b.text.includes(" +"))).toBe(true);
-    for (const a of placed)
-      for (const b of placed)
-        if (a !== b && a.top === b.top && a.left < b.left)
-          expect(a.right + 8).toBeLessThanOrEqual(b.left);
+    const merged = placed.find((box) => box.text.includes(" +"));
+    const neighbour = placed.find((box) => box.text === "dddd");
+    if (!merged || !neighbour)
+      throw new Error("Expected both annotation labels");
+    expect(neighbour.top).toBe(merged.top);
+    expect(neighbour.left).toBeGreaterThanOrEqual(merged.right + 8);
   });
 });

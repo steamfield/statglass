@@ -73,10 +73,7 @@ function presetMappings() {
 module.exports = {
   preset: "jest-expo",
   setupFilesAfterEnv: ["<rootDir>/test/setup.ts"],
-  testMatch: [
-    "<rootDir>/test/**/*.test.{ts,tsx}",
-    "<rootDir>/src/**/*.test.{ts,tsx}",
-  ],
+  testMatch: ["<rootDir>/test/**/*.test.{ts,tsx}"],
   moduleNameMapper: {
     "^@core/(.*)$": "<rootDir>/../../packages/core/src/$1",
     // Before the app alias, so `@/global.css` still loads the stub.
@@ -95,4 +92,6 @@ module.exports = {
     pattern.replace("(?!(", `(?!(${TRANSPILED_PACKAGES.join("|")}|`)
   ),
   testTimeout: 5000,
+  // One worker per core starves them all, and tests then miss the timeout.
+  maxWorkers: "50%",
 };

@@ -157,3 +157,28 @@ it("preserves typed command failures for missing resources, stale reviews and bu
     transport.dispose();
   }
 });
+
+it("cancels a running container action on disposal", async () => {
+  vi.useFakeTimers({ now: 1_800_000_000_000 });
+  const t = createMockTransport({
+    scenarios: ["docker-32"],
+    autoTick: false,
+    historyRows: 1,
+  });
+  try {
+    const snapshot = await unwrap(t.dockerSnapshot());
+    if (!snapshot.engine) throw new Error("Missing Docker engine");
+    const action = await unwrap(
+      t.dockerContainerAction(snapshot.engine.id, "container-0", "stop")
+    );
+    expect(action.finished_ms).toBeNull();
+    expect(vi.getTimerCount()).toBe(1);
+    t.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await unwrap(t.dockerStorageOperation(action.id))).toEqual(action);
+  } finally {
+    t.dispose();
+    vi.useRealTimers();
+  }
+});

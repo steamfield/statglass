@@ -2,6 +2,7 @@ import type { HostId, LiveMsg } from "@core/generated/types";
 import { type HostLive, initialHostLive, reduceLive } from "@core/live-state";
 import { bucketAverages } from "@core/series-stats";
 import { expect, test } from "@jest/globals";
+import { statusMessage } from "@test/helpers/live-messages";
 import { createRingBucketReader } from "@/data/ring-bucket-reader";
 
 const INTERVAL_MS = 1000;
@@ -12,17 +13,7 @@ const COUNT = 6;
 
 function setup(startMs: number, rows: number): LiveMsg[] {
   return [
-    {
-      kind: "status",
-      interval_ms: INTERVAL_MS,
-      frame_period_ms: INTERVAL_MS,
-      paused: false,
-      display_idle: false,
-      on_battery: false,
-      performance: "off",
-      power_source: "adapter",
-      primary_iface: null,
-    },
+    statusMessage(INTERVAL_MS),
     {
       kind: "layout",
       layout_no: 1,

@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 test("mock frames commit once with real browser observers and no act batching", async ({
   page,
 }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.setViewportSize({ width: 360, height: 900 });
   await page.goto("/tests/e2e/fixtures/popover-profile/index.html");
   await expect(

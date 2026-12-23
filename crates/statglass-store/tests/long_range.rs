@@ -75,8 +75,8 @@ fn asleep(ts: i64) -> bool {
         || (day == 10 && (12 * HOUR..14 * HOUR).contains(&into_day))
 }
 
-/// 30 days of minutes with a sleep gap every night and one app-off gap, pruned at `NOW`
-/// the way the app prunes: the oldest 23 days roll down into 15-minute rows (D-076).
+/// 30 days with a sleep gap every night and one app-off gap. Older history is
+/// already rolled down except for the first day, which exercises real pruning.
 fn thirty_days(dir: &TempDir) -> (Store, HostId) {
     let store = open(dir, "h.sqlite");
     let w = store.writer();
@@ -85,10 +85,39 @@ fn thirty_days(dir: &TempDir) -> (Store, HostId) {
     let l = layout(&SERIES);
     for day in 0..30 {
         let start = T0 + day * DAY;
-        for m in 0..24 * 60 {
-            let ts = start + m * MIN;
-            if !asleep(ts) {
-                write_minute(&w, h.id, &l, ts);
+        if (1..23).contains(&day) {
+            for quarter in 0..24 * 4 {
+                let ts = start + quarter * Q;
+                if !asleep(ts) {
+                    let cpu = cpu_at(ts);
+                    let net = ((ts / MIN) % 1440) as f32;
+                    let day = day as f32;
+                    w.write_bucket(statglass_store::BucketRow {
+                        host: h.id,
+                        tier: Tier::M15,
+                        bucket_ts: ts,
+                        series: Arc::clone(&l),
+                        stats: vec![
+                            cpu - 1.0,
+                            cpu + 15.0,
+                            cpu + 7.0,
+                            40.0 + day,
+                            50.0 + day,
+                            45.0 + day,
+                            0.0,
+                            net + 14.0,
+                            net % 720.0 + 7.0,
+                        ],
+                    })
+                    .unwrap();
+                }
+            }
+        } else {
+            for m in 0..24 * 60 {
+                let ts = start + m * MIN;
+                if !asleep(ts) {
+                    write_minute(&w, h.id, &l, ts);
+                }
             }
         }
         w.write_gap(
@@ -113,8 +142,8 @@ fn thirty_days(dir: &TempDir) -> (Store, HostId) {
     let report = w.prune(NOW, Retention::default()).unwrap();
     assert_eq!(
         report.m1_rolled,
-        23 * 18 * 60 - 120,
-        "23 days of awake minutes rolled"
+        18 * 60,
+        "first day's awake minutes rolled"
     );
     (store, h.id)
 }
@@ -697,20 +726,27 @@ fn ninety_days_are_averaged_in_rust_with_a_bounded_point_count_and_explicit_gap(
     let l = layout(&["cpu.total"]);
     let gap_start = T0 + 40 * DAY;
     let gap_end = gap_start + DAY;
-    for slot in 0..90 * 24 * 60 {
-        let ts = T0 + slot * MIN;
-        if (gap_start..gap_end).contains(&ts) {
-            continue;
+    // Pruning the first quarter records the cutoff. Most old history is
+    // already rolled down, and the final seven days are still minutes.
+    for (tier, from, to, step) in [
+        (Tier::M1, T0, T0 + Q, MIN),
+        (Tier::M15, T0 + Q, T0 + 83 * DAY, Q),
+        (Tier::M1, T0 + 83 * DAY, T0 + 90 * DAY, MIN),
+    ] {
+        for ts in (from..to).step_by(step as usize) {
+            if (gap_start..gap_end).contains(&ts) {
+                continue;
+            }
+            let avg = if ((ts - T0) / Q) % 2 == 0 { 10.0 } else { 30.0 };
+            w.write_bucket(statglass_store::BucketRow {
+                host: h.id,
+                tier,
+                bucket_ts: ts,
+                series: Arc::clone(&l),
+                stats: vec![avg - 1.0, avg + 1.0, avg],
+            })
+            .unwrap();
         }
-        let avg = if (slot / 15) % 2 == 0 { 10.0 } else { 30.0 };
-        w.write_bucket(statglass_store::BucketRow {
-            host: h.id,
-            tier: Tier::M1,
-            bucket_ts: ts,
-            series: Arc::clone(&l),
-            stats: vec![avg - 1.0, avg + 1.0, avg],
-        })
-        .unwrap();
     }
     w.write_gap(
         h.id,
@@ -725,6 +761,8 @@ fn ninety_days_are_averaged_in_rust_with_a_bounded_point_count_and_explicit_gap(
         let res = history(&mut r, h.id, T0, T0 + 90 * DAY, budget);
         let points = cpu_points(&res);
         assert!(!points.is_empty());
+        assert_eq!(points[0].t, T0, "the oldest quarter reaches the chart");
+        assert!(points.last().unwrap().t + res.bucket_ms >= T0 + 90 * DAY);
         assert!(points.len() <= budget as usize);
         assert!(
             points

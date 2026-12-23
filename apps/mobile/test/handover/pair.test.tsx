@@ -6,6 +6,7 @@ import type {
 } from "@core/generated/types";
 import { createMockTransport } from "@core/mock-transport";
 import { expect, jest, test } from "@jest/globals";
+import { installTestClock } from "@test/helpers/test-clock";
 import { renderWithProviders } from "@test/render";
 import { FakeNative, installNative, ok } from "@test/transport/fake-native";
 import { fireEvent, screen, waitFor } from "@testing-library/react-native";
@@ -18,6 +19,16 @@ import { PairingProvider } from "@/session/pairing";
 import { createNativeTransport, nativePairing } from "@/transport";
 import { Button } from "@/ui/button";
 import { Text } from "@/ui/text";
+
+// Load the routes before the test clock starts.
+import "@/app/_layout";
+import "@/app/index";
+import "@/app/pair";
+import "@/app/pair-hosts";
+import "@/app/(hosts)/_layout";
+import "@/app/(hosts)/index";
+
+const { track } = installTestClock();
 
 function offered(id: string, name: string): OfferedHost {
   return {
@@ -43,7 +54,8 @@ const offer: PairedHost = {
 
 test("finishes approval through the real chooser and retries a failed Add", async () => {
   const native = new FakeNative();
-  const [example] = await createMockTransport().listHosts();
+  const defaultCall = native.call.getMockImplementation();
+  const [example] = await track(createMockTransport()).listHosts();
   if (!example) throw new Error("Expected a host fixture");
   let roster: HostRecord[] = [];
   let fail = true;
@@ -84,7 +96,7 @@ test("finishes approval through the real chooser and retries a failed Add", asyn
         );
         return ok(null);
       default:
-        return ok(null);
+        return defaultCall?.(method, args) ?? ok(null);
     }
   });
   installNative(native);
@@ -124,7 +136,7 @@ test("finishes approval through the real chooser and retries a failed Add", asyn
 
 async function showPair(hosts = offer.offered) {
   const native = new FakeNative();
-  const [example] = await createMockTransport().listHosts();
+  const [example] = await track(createMockTransport()).listHosts();
   if (!example) throw new Error("Expected a host fixture");
   let roster: HostRecord[] = [
     { ...example, id: offer.id, display_name: offer.name },
@@ -142,7 +154,7 @@ async function showPair(hosts = offer.offered) {
     }
     return ok(null);
   });
-  const core = createNativeTransport(native);
+  const core = track(createNativeTransport(native));
   const done = jest.fn();
   await renderWithProviders(
     <PairSelection
@@ -196,7 +208,7 @@ test.each([true, false])(
 );
 
 test("asks for a pairing code when an update code is pasted into Add a host", async () => {
-  const pairing = nativePairing(createNativeTransport(new FakeNative()));
+  const pairing = nativePairing(track(createNativeTransport(new FakeNative())));
   await renderWithProviders(
     <PairingProvider pairing={pairing}>
       <PairingFlow onPaired={jest.fn()} onDone={jest.fn()} />

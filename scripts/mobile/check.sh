@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Mobile checks that run without Xcode, so Linux CI runs all of them: Biome,
 # the theme drift check, the Node script tests, route types, tsc, jest,
-# the iOS JS export, Expo's dependency and doctor checks, and the single-React check.
+# the iOS JS export and the single-React check. expo-drift.sh holds the checks whose
+# result also depends on what Expo has published.
 # Run from anywhere; every step runs from the repo root or apps/mobile.
 set -euo pipefail
 
@@ -44,12 +45,6 @@ bun run --cwd apps/mobile test --ci
 step "expo export (iOS)"
 rm -rf "$export_dir"
 (cd "$mobile" && bunx expo export --platform ios --output-dir dist/ios --source-maps)
-
-step "expo install --check"
-(cd "$mobile" && bunx expo install --check)
-
-step "expo-doctor"
-(cd "$mobile" && bunx expo-doctor@1.21.8)
 
 step "single React"
 node scripts/mobile/single-react.mjs "$export_dir"
