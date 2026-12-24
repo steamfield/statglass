@@ -113,6 +113,7 @@ Inline: one unit of work, and it needs live measurement on this Mac.
 Demo: the app runs on the mock transport and natively with unchanged screens; `make architecture-check` with fewer ceilings.
 Depends on: phase 1
 Scaffold: 907a35f13db3d3fd5476350f38e0d368df4722bf
+Tag: deliver-perf-audit-phase-2
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
