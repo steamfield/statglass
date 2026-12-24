@@ -1,152 +1,44 @@
 //! All observed identities before display floors. Intervals are split while recording;
 //! retained queries never prorate a stored bucket into invented precision.
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use statglass_collect::{ProcessSample, SampleBuf, Tick};
-use statglass_schema::durable_usage::{UsageIncompleteCause, UsageNetworkUncertainty};
+use statglass_schema::durable_usage::{HistoricalUsageMetric, PerMetric, UsageIncompleteCause};
 use statglass_schema::floor_to;
-use statglass_store::usage::{
-    USAGE_BUCKET_MS, UsageAppFacts, UsageBucket, UsageFacts, UsageProcessFacts,
-    UsageSourceCoverage, cause_mask,
-};
+use statglass_store::usage::{USAGE_BUCKET_MS, UsageBucket, cause_mask};
 
+mod amounts;
+mod coverage;
+mod network;
+mod open;
 mod ring;
+use amounts::{Part, add_gpu, add_process};
+use open::{OpenBucket, Sizes};
 pub(crate) use ring::UsageRecent;
 
-#[derive(Default)]
-struct Spans {
-    first: Option<(i64, i64)>,
-    extra: Vec<(i64, i64)>,
-}
-impl Spans {
-    fn add(&mut self, mut from: i64, mut to: i64) -> u64 {
-        let before = self.first.map_or(0, |(a, b)| b - a)
-            + self.extra.iter().map(|(a, b)| b - a).sum::<i64>();
-        if let Some((a, b)) = self.first.take() {
-            if from <= b && to >= a {
-                from = from.min(a);
-                to = to.max(b);
-            } else {
-                self.extra.push((a, b));
-            }
-        }
-        // Normally one continuous interval, with no heap allocation. Disjoint
-        // fragments keep their buffer for unusual pause/re-enable sequences.
-        loop {
-            let mut merged = false;
-            self.extra.retain(|&(a, b)| {
-                if from <= b && to >= a {
-                    from = from.min(a);
-                    to = to.max(b);
-                    merged = true;
-                    false
-                } else {
-                    true
-                }
-            });
-            if !merged {
-                break;
-            }
-        }
-        self.first = Some((from, to));
-        let after = to - from + self.extra.iter().map(|(a, b)| b - a).sum::<i64>();
-        u64::try_from(after.saturating_sub(before)).unwrap_or(0)
-    }
-}
-#[derive(Default)]
-struct Coverage {
-    spans: [Spans; 6],
-}
-impl Coverage {
-    fn add(&mut self, resource: usize, from: i64, to: i64) -> u64 {
-        self.spans
-            .get_mut(resource)
-            .map_or(0, |spans| spans.add(from, to))
-    }
-}
-
-struct Open {
-    bucket: UsageBucket,
-    source: Coverage,
-    apps: HashMap<Arc<str>, (usize, Coverage)>,
-    processes: HashMap<(i32, i64, Arc<str>), (usize, Coverage)>,
-}
-impl Open {
-    fn new(from_ms: i64, size: Sizes) -> Self {
-        Self {
-            bucket: UsageBucket {
-                from_ms,
-                to_ms: from_ms + USAGE_BUCKET_MS,
-                source: Default::default(),
-                apps: Vec::with_capacity(size.apps),
-                processes: Vec::with_capacity(size.processes),
-                uncertain_network: Vec::new(),
-            },
-            source: Coverage::default(),
-            apps: HashMap::with_capacity(size.apps),
-            processes: HashMap::with_capacity(size.processes),
-        }
-    }
-    fn app(&mut self, name: &Arc<str>) -> (&mut UsageFacts, &mut Coverage) {
-        let (index, coverage) = self.apps.entry(name.clone()).or_insert_with(|| {
-            let index = self.bucket.apps.len();
-            self.bucket.apps.push(UsageAppFacts {
-                name: name.clone(),
-                facts: UsageFacts::default(),
-            });
-            (index, Coverage::default())
-        });
-        // The index is inserted together with this row and rows are never removed.
-        let row = self
-            .bucket
-            .apps
-            .get_mut(*index)
-            .expect("app index inserted with row");
-        (&mut row.facts, coverage)
-    }
-    fn process(&mut self, row: &ProcessSample, app: &Arc<str>) -> (&mut UsageFacts, &mut Coverage) {
-        let (index, coverage) = self
-            .processes
-            .entry((row.pid, row.start_time_us, app.clone()))
-            .or_insert_with(|| {
-                let index = self.bucket.processes.len();
-                self.bucket.processes.push(UsageProcessFacts {
-                    app_name: app.clone(),
-                    pid: row.pid,
-                    start_time_us: row.start_time_us,
-                    name: row.name.clone(),
-                    facts: UsageFacts::default(),
-                });
-                (index, Coverage::default())
-            });
-        let row = self
-            .bucket
-            .processes
-            .get_mut(*index)
-            .expect("process index inserted with row");
-        (&mut row.facts, coverage)
-    }
+/// Which resources a batch may be recorded for.
+pub(crate) struct RecordedResources {
+    /// The user has the resource's module (and network history) switched on.
+    pub(crate) enabled: PerMetric<bool>,
+    /// This host has a collector that measures the resource.
+    pub(crate) supported: PerMetric<bool>,
 }
 
 /// Open buckets allow a slow source to complete earlier spans. Closed snapshots enter
 /// the recent ring before the writer queue, so a durable/recent query cannot go backward.
 #[derive(Default)]
 pub(crate) struct UsageRecorder {
-    open: BTreeMap<i64, Open>,
+    open: BTreeMap<i64, OpenBucket>,
     minimum_ms: i64,
-    concurrent: HashMap<(i64, Arc<str>), u64>,
+    /// Counts process batches, so an open bucket can tell which one an app's memory sum
+    /// is of.
+    batch: u64,
     /// How many apps and processes the last closed bucket held: the next one's size.
     size: Sizes,
-    spare: Vec<Open>,
+    spare: Vec<OpenBucket>,
 }
 
-/// Entry counts to preallocate an open bucket with.
-#[derive(Clone, Copy, Default)]
-struct Sizes {
-    apps: usize,
-    processes: usize,
-}
 impl UsageRecorder {
     pub fn restart(&mut self, minimum_ms: i64) {
         self.minimum_ms = minimum_ms;
@@ -159,7 +51,10 @@ impl UsageRecorder {
         self.open.retain(|_, b| b.bucket.to_ms <= at);
         self.minimum_ms = at;
     }
-    fn ranges(&self, from: i64, to: i64) -> impl Iterator<Item = (i64, i64, i64)> + use<> {
+
+    /// `[from, to)` from the recording start on, split at bucket edges: each bucket's
+    /// start and the part that falls in it.
+    fn parts(&self, from: i64, to: i64) -> impl Iterator<Item = (i64, Part)> + use<> {
         let from = from.max(self.minimum_ms);
         let first = floor_to(from, USAGE_BUCKET_MS);
         let count = if to > from {
@@ -169,299 +64,177 @@ impl UsageRecorder {
         };
         (0..count).map(move |i| {
             let start = first + i * USAGE_BUCKET_MS;
-            (start, from.max(start), to.min(start + USAGE_BUCKET_MS))
+            let part = Part {
+                from: from.max(start),
+                to: to.min(start + USAGE_BUCKET_MS),
+            };
+            (start, part)
         })
     }
-    fn slot(&mut self, start: i64) -> &mut Open {
+
+    /// The open bucket at `start`, opened when there is none.
+    fn slot(&mut self, start: i64) -> &mut OpenBucket {
         let size = self.size;
         let spare = &mut self.spare;
         self.open.entry(start).or_insert_with(|| {
             if let Some(mut slot) = spare.pop() {
-                slot.bucket.from_ms = start;
-                slot.bucket.to_ms = start + USAGE_BUCKET_MS;
-                slot.bucket.source = Default::default();
-                slot.bucket.apps = Vec::with_capacity(size.apps);
-                slot.bucket.processes = Vec::with_capacity(size.processes);
-                slot.source = Coverage::default();
-                slot.apps.clear();
-                slot.processes.clear();
+                slot.reopen(start, size);
                 slot
             } else {
-                Open::new(start, size)
+                OpenBucket::new(start, size)
             }
         })
     }
 
+    /// Records one tick: what each source observed, the process rows and the network
+    /// entries.
     pub fn record(
         &mut self,
         tick: Tick,
         rows: &[ProcessSample],
         buf: &SampleBuf,
-        enabled: [bool; 5],
-        supported: [bool; 5],
+        recorded: &RecordedResources,
     ) {
-        self.sources(tick.wall_ms, buf, enabled, supported);
-        self.processes(tick.wall_ms, rows, buf, enabled, supported);
-        self.network(tick, buf, enabled[4], supported[4]);
+        self.sources(tick.wall_ms, buf, recorded);
+        self.processes(tick.wall_ms, rows, buf, recorded);
+        self.network(tick, buf, recorded);
         for slot in self.open.values_mut() {
-            for (source, supported) in slot.bucket.source.iter_mut().zip(supported) {
-                source.supported |= supported;
+            for (metric, source) in slot.bucket.source.iter_mut() {
+                source.supported |= recorded.supported[metric];
             }
         }
     }
-    fn sources(&mut self, ts: i64, buf: &SampleBuf, enabled: [bool; 5], supported: [bool; 5]) {
-        for (resource, observation) in buf.usage_observations().iter().enumerate() {
-            if !enabled.get(resource).copied().unwrap_or(false) {
-                continue;
-            }
+
+    fn sources(&mut self, ts: i64, buf: &SampleBuf, recorded: &RecordedResources) {
+        for (metric, observation) in buf.usage_observations().iter() {
             let Some(observation) = observation else {
                 continue;
             };
+            if !recorded.enabled[metric] {
+                continue;
+            }
+            let causes = observation
+                .causes
+                .iter()
+                .flatten()
+                .fold(0, |mask, cause| mask | cause_mask(*cause));
             let span = i64::try_from(observation.span_ms).unwrap_or(i64::MAX);
-            let ranges = self.ranges(ts.saturating_sub(span.max(1)), ts);
-            for (start, from, to) in ranges {
+            for (start, part) in self.parts(ts.saturating_sub(span.max(1)), ts) {
                 let slot = self.slot(start);
-                let measured = if span > 0 {
-                    slot.source.add(resource, from, to)
+                let measured_ms = if span > 0 {
+                    slot.source.measured[metric].add(part.from, part.to)
                 } else {
                     0
                 };
-                if let Some(source) = slot.bucket.source.get_mut(resource) {
-                    source.supported = supported.get(resource).copied().unwrap_or(false);
-                    source.measured_ms += measured;
-                    source.causes |= observation
-                        .causes
-                        .iter()
-                        .flatten()
-                        .fold(0, |m, c| m | cause_mask(*c));
-                }
+                let source = &mut slot.bucket.source[metric];
+                source.supported = recorded.supported[metric];
+                source.measured_ms += measured_ms;
+                source.causes |= causes;
             }
         }
     }
+
     fn processes(
         &mut self,
         ts: i64,
         rows: &[ProcessSample],
         buf: &SampleBuf,
-        enabled: [bool; 5],
-        supported: [bool; 5],
+        recorded: &RecordedResources,
     ) {
-        let mut concurrent = std::mem::take(&mut self.concurrent);
-        concurrent.clear();
+        self.batch += 1;
+        let gpu_span = buf
+            .process_gpu_span_ms()
+            .and_then(|ms| i64::try_from(ms).ok())
+            .filter(|_| recorded.enabled[HistoricalUsageMetric::Gpu]);
         for row in rows {
             let app = row.app.clone().unwrap_or_else(|| row.name.clone());
             let span = (f64::from(row.interval_s) * 1000.0).round() as i64;
             if span <= 0 {
                 continue;
             }
-            for (start, from, to) in self.ranges(ts.saturating_sub(span), ts) {
-                let slot = self.slot(start);
-                let source = slot.bucket.source;
-                let (facts, coverage) = slot.process(row, &app);
-                add_process(facts, coverage, row, (from, to), enabled, supported, source);
-                let (facts, coverage) = slot.app(&app);
-                add_process(facts, coverage, row, (from, to), enabled, supported, source);
-                if enabled[2] {
-                    *concurrent.entry((start, app.clone())).or_default() += row.mem_bytes;
-                }
-            }
-            if enabled[1]
-                && let Some(span) = buf
-                    .process_gpu_span_ms()
-                    .and_then(|v| i64::try_from(v).ok())
-            {
-                for (start, from, to) in self.ranges(ts.saturating_sub(span), ts) {
-                    let slot = self.slot(start);
-                    let source = slot.bucket.source.get(1).copied().unwrap_or_default();
-                    let Some(pct) = row.gpu_pct else {
-                        continue;
-                    };
-                    let pct = f64::from(pct);
-                    let (facts, coverage) = slot.process(row, &app);
-                    add_gpu(facts, coverage, pct, from, to, source);
-                    let (facts, coverage) = slot.app(&app);
-                    add_gpu(facts, coverage, pct, from, to, source);
-                }
+            self.process_use(ts.saturating_sub(span), ts, row, &app, recorded);
+            if let (Some(gpu_span), Some(pct)) = (gpu_span, row.gpu_pct) {
+                self.process_gpu(ts.saturating_sub(gpu_span), ts, row, &app, f64::from(pct));
             }
         }
-        for ((start, app), &memory) in &concurrent {
-            let (facts, _) = self.slot(*start).app(app);
-            facts.mem_peak_bytes = facts.mem_peak_bytes.max(memory);
+        self.mark_unlisted_gpu(ts, rows, buf);
+    }
+
+    /// Adds a row's CPU, memory and energy over `[from, ts)` to its process and its app.
+    fn process_use(
+        &mut self,
+        from: i64,
+        ts: i64,
+        row: &ProcessSample,
+        name: &Arc<str>,
+        recorded: &RecordedResources,
+    ) {
+        let batch = self.batch;
+        for (start, part) in self.parts(from, ts) {
+            let slot = self.slot(start);
+            let source = slot.bucket.source;
+            let (facts, coverage) = slot.process(row, name);
+            add_process(facts, coverage, row, part, recorded, &source);
+            let (facts, app) = slot.app(name);
+            add_process(facts, &mut app.coverage, row, part, recorded, &source);
+            if recorded.enabled[HistoricalUsageMetric::Memory] {
+                let held = app.add_memory(batch, row.mem_bytes);
+                facts.mem_peak_bytes = facts.mem_peak_bytes.max(held);
+            }
         }
-        self.concurrent = concurrent;
-        // GPU evidence for a pid missing from process rows cannot acquire an invented
-        // process instance or app identity. Keep the source explicitly incomplete.
-        if buf
+    }
+
+    /// Adds a row's GPU share over `[from, ts)`, the GPU read's own span.
+    fn process_gpu(&mut self, from: i64, ts: i64, row: &ProcessSample, name: &Arc<str>, pct: f64) {
+        for (start, part) in self.parts(from, ts) {
+            let slot = self.slot(start);
+            let source = slot.bucket.source[HistoricalUsageMetric::Gpu];
+            let (facts, coverage) = slot.process(row, name);
+            add_gpu(facts, coverage, pct, part, source);
+            let (facts, app) = slot.app(name);
+            add_gpu(facts, &mut app.coverage, pct, part, source);
+        }
+    }
+
+    /// GPU evidence for a pid missing from process rows cannot acquire an invented
+    /// process instance or app identity. Keep the source explicitly incomplete.
+    fn mark_unlisted_gpu(&mut self, ts: i64, rows: &[ProcessSample], buf: &SampleBuf) {
+        let all_listed = buf
             .process_gpu()
             .iter()
-            .any(|g| !rows.iter().any(|p| p.pid == g.pid))
-        {
-            for slot in self.open.values_mut().filter(|s| {
-                s.bucket.from_ms < ts
-                    && s.bucket.to_ms
-                        >= ts.saturating_sub(buf.process_gpu_span_ms().unwrap_or(0) as i64)
-            }) {
-                if let Some(source) = slot.bucket.source.get_mut(1) {
-                    source.causes |= cause_mask(UsageIncompleteCause::UnresolvedIdentity);
-                }
+            .all(|g| rows.iter().any(|p| p.pid == g.pid));
+        if all_listed {
+            return;
+        }
+        let from = ts.saturating_sub(buf.process_gpu_span_ms().unwrap_or(0) as i64);
+        for slot in self.open.values_mut() {
+            if slot.bucket.from_ms < ts && slot.bucket.to_ms >= from {
+                slot.bucket.source[HistoricalUsageMetric::Gpu].causes |=
+                    cause_mask(UsageIncompleteCause::UnresolvedIdentity);
             }
         }
     }
-    fn network(&mut self, tick: Tick, buf: &SampleBuf, enabled: bool, supported: bool) {
-        if !enabled {
-            return;
-        }
-        let Some(interval) = buf.process_net_interval() else {
-            return;
-        };
-        let span = i64::try_from(interval.now_ns.saturating_sub(interval.prev_ns) / 1_000_000)
-            .unwrap_or(i64::MAX);
-        if span <= 0 {
-            return;
-        }
-        for row in buf.process_net() {
-            for (start, from, to) in self.ranges(tick.wall_ms.saturating_sub(span), tick.wall_ms) {
-                let slot = self.slot(start);
-                let source = slot.bucket.source.get(4).copied().unwrap_or_default();
-                let Some(app) = &row.identity else {
-                    if let Some(source) = slot.bucket.source.get_mut(4) {
-                        source.causes |= cause_mask(UsageIncompleteCause::UnresolvedIdentity);
-                    }
-                    continue;
-                };
-                let (facts, coverage) = slot.app(app);
-                let origin = tick.wall_ms.saturating_sub(span);
-                let portion = |bytes: u64| {
-                    let before = u128::from(bytes) * u128::try_from(from - origin).unwrap_or(0)
-                        / span as u128;
-                    let after =
-                        u128::from(bytes) * u128::try_from(to - origin).unwrap_or(0) / span as u128;
-                    u64::try_from(after.saturating_sub(before)).unwrap_or(u64::MAX)
-                };
-                facts.network_rx_bytes =
-                    facts.network_rx_bytes.saturating_add(portion(row.rx_bytes));
-                facts.network_tx_bytes =
-                    facts.network_tx_bytes.saturating_add(portion(row.tx_bytes));
-                add_coverage(
-                    facts,
-                    coverage,
-                    4,
-                    from,
-                    to,
-                    UsageSourceCoverage {
-                        supported,
-                        ..source
-                    },
-                );
-            }
-            if row.late_rx_bytes > 0 || row.late_tx_bytes > 0 {
-                let since = buf.net_session_from_ns().unwrap_or(interval.prev_ns);
-                let ago = i64::try_from(tick.continuous_ns.saturating_sub(since) / 1_000_000)
-                    .unwrap_or(i64::MAX);
-                let start = floor_to(tick.wall_ms.saturating_sub(1), USAGE_BUCKET_MS);
-                self.slot(start)
-                    .bucket
-                    .uncertain_network
-                    .push(UsageNetworkUncertainty {
-                        app_name: row.identity.as_ref().map(ToString::to_string),
-                        possible_from_ms: tick.wall_ms.saturating_sub(ago),
-                        possible_to_ms: tick.wall_ms,
-                        rx_bytes: row.late_rx_bytes,
-                        tx_bytes: row.late_tx_bytes,
-                        records: 1,
-                    });
-            }
-        }
-    }
+
     pub fn buckets(&self) -> impl Iterator<Item = &UsageBucket> {
         self.open.values().map(|s| &s.bucket)
     }
     pub fn snapshots(&self) -> Vec<UsageBucket> {
-        self.open.values().map(|s| s.bucket.clone()).collect()
+        self.buckets().cloned().collect()
     }
-    pub fn close_before(&mut self, before: i64) -> Vec<UsageBucket> {
+
+    /// Closes the buckets that end at or before `before` and returns them, oldest first.
+    pub fn close_before(&mut self, before: i64) -> Vec<Arc<UsageBucket>> {
         let spare = &mut self.spare;
         let size = &mut self.size;
         self.open
             .extract_if(.., |_, slot| slot.bucket.to_ms <= before)
             .map(|(_, mut slot)| {
-                let bucket = std::mem::replace(
-                    &mut slot.bucket,
-                    UsageBucket {
-                        from_ms: 0,
-                        to_ms: 0,
-                        source: Default::default(),
-                        apps: Vec::new(),
-                        processes: Vec::new(),
-                        uncertain_network: Vec::new(),
-                    },
-                );
+                let bucket = slot.close();
                 spare.push(slot);
-                *size = Sizes {
-                    apps: bucket.apps.len(),
-                    processes: bucket.processes.len(),
-                };
-                bucket
+                *size = Sizes::of(&bucket);
+                Arc::new(bucket)
             })
             .collect()
-    }
-}
-
-fn add_coverage(
-    facts: &mut UsageFacts,
-    coverage: &mut Coverage,
-    resource: usize,
-    from: i64,
-    to: i64,
-    source: UsageSourceCoverage,
-) {
-    let measured = coverage.add(resource, from, to);
-    if let Some(c) = facts.coverage.get_mut(resource) {
-        c.supported |= source.supported;
-        c.measured_ms += measured;
-        c.causes |= source.causes;
-    }
-}
-fn add_gpu(
-    facts: &mut UsageFacts,
-    coverage: &mut Coverage,
-    pct: f64,
-    from: i64,
-    to: i64,
-    source: UsageSourceCoverage,
-) {
-    if pct.is_finite() && pct >= 0.0 {
-        facts.gpu_seconds += pct / 100.0 * (to - from) as f64 / 1000.0;
-        add_coverage(facts, coverage, 1, from, to, source);
-    }
-}
-fn add_process(
-    facts: &mut UsageFacts,
-    coverage: &mut Coverage,
-    row: &ProcessSample,
-    bounds: (i64, i64),
-    enabled: [bool; 5],
-    supported: [bool; 5],
-    source: [UsageSourceCoverage; 5],
-) {
-    let (from, to) = bounds;
-    let ms = (to - from) as f64;
-    for resource in [0, 2, 3] {
-        if enabled[resource] && supported[resource] {
-            add_coverage(facts, coverage, resource, from, to, source[resource]);
-        }
-    }
-    if enabled[0] && row.cpu_pct.is_finite() {
-        facts.cpu_seconds += f64::from(row.cpu_pct.max(0.0)) / 100.0 * ms / 1000.0;
-    }
-    if enabled[3] && supported[3] && row.energy_j.is_finite() && row.interval_s > 0.0 {
-        facts.energy_j +=
-            f64::from(row.energy_j.max(0.0)) / f64::from(row.interval_s) * ms / 1000.0;
-    }
-    if enabled[2] {
-        facts.mem_byte_ms += row.mem_bytes as f64 * ms;
-        facts.mem_peak_bytes = facts.mem_peak_bytes.max(row.mem_bytes);
-        facts.present_ms += coverage.add(5, from, to);
     }
 }
 

@@ -256,7 +256,7 @@ pub type PrimaryIface = Option<Arc<str>>;
 /// size.
 #[derive(Debug, Default)]
 pub struct SampleBuf {
-    usage: [Option<UsageObservation>; 5],
+    usage: statglass_schema::durable_usage::PerMetric<Option<UsageObservation>>,
     net_session_from_ns: Option<u64>,
     values: Vec<Sample>,
     processes: Vec<ProcessSample>,

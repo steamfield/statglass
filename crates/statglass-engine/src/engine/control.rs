@@ -39,6 +39,14 @@ pub(super) struct Shared {
     pub(super) net_history: AtomicBool,
 }
 
+impl Shared {
+    /// How often process rows are wanted, ms; `None` when no visible window wants them.
+    pub(super) fn process_period_ms(&self) -> Option<u32> {
+        let period = self.process_period.load(Ordering::Acquire);
+        (period != NO_PROCESS_INTEREST).then_some(period)
+    }
+}
+
 /// Adds or removes one unit of a counted interest; never goes below zero. Returns the
 /// count before.
 fn count_interest(n: &AtomicU32, interested: bool) -> u32 {
@@ -107,8 +115,7 @@ impl EngineControl {
     }
 
     pub fn process_interest(&self) -> Option<u32> {
-        let p = self.shared.process_period.load(Ordering::Acquire);
-        (p != NO_PROCESS_INTEREST).then_some(p)
+        self.shared.process_period_ms()
     }
 
     /// Counts visible windows that show detail the tray does not (cluster frequency and

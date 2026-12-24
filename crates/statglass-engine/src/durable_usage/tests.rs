@@ -1,5 +1,17 @@
 use super::*;
+use HistoricalUsageMetric::{Cpu, Energy, Gpu, Memory, Network};
 use statglass_collect::{Interval, ProcessNet, UsageObservation};
+
+/// Every resource supported, and enabled but for `disabled`.
+fn all_but(disabled: Option<HistoricalUsageMetric>) -> RecordedResources {
+    RecordedResources {
+        enabled: PerMetric::from_fn(|metric| Some(metric) != disabled),
+        supported: PerMetric::from_fn(|_| true),
+    }
+}
+fn all() -> RecordedResources {
+    all_but(None)
+}
 
 fn row(pid: i32, cpu: f32, mem: u64, secs: f32) -> ProcessSample {
     ProcessSample {
@@ -35,7 +47,7 @@ fn tick(ts: i64) -> Tick {
 }
 fn buf(span: u64) -> SampleBuf {
     let mut buf = SampleBuf::new();
-    for resource in [0, 1, 2, 3] {
+    for resource in [Cpu, Gpu, Memory, Energy] {
         buf.set_usage_observation(
             resource,
             UsageObservation {
@@ -51,12 +63,12 @@ fn buf(span: u64) -> SampleBuf {
 fn concurrent_app_durations_are_a_union_and_ram_is_a_simultaneous_sum() {
     let mut recorder = UsageRecorder::default();
     let rows = [row(1, 10.0, 100, 10.0), row(2, 20.0, 200, 5.0)];
-    recorder.record(tick(10_000), &rows, &buf(10_000), [true; 5], [true; 5]);
+    recorder.record(tick(10_000), &rows, &buf(10_000), &all());
     let snapshots = recorder.snapshots();
     let b = &snapshots[0];
     let app = &b.apps[0].facts;
     assert_eq!(app.present_ms, 10_000);
-    assert_eq!(app.coverage[0].measured_ms, 10_000);
+    assert_eq!(app.coverage[Cpu].measured_ms, 10_000);
     assert_eq!(app.mem_peak_bytes, 300);
     assert_eq!(app.mem_byte_ms, 2_000_000.0);
     assert_eq!(app.cpu_seconds, 2.0);
@@ -64,13 +76,7 @@ fn concurrent_app_durations_are_a_union_and_ram_is_a_simultaneous_sum() {
     assert_eq!(b.processes.len(), 2);
     // Another sample can have a larger helper after the other has left; maxima
     // across samples never add the departed helper's historical maximum.
-    recorder.record(
-        tick(15_000),
-        &[row(2, 0.0, 400, 5.0)],
-        &buf(5000),
-        [true; 5],
-        [true; 5],
-    );
+    recorder.record(tick(15_000), &[row(2, 0.0, 400, 5.0)], &buf(5000), &all());
     let snapshots = recorder.snapshots();
     assert_eq!(snapshots[1].apps[0].facts.mem_peak_bytes, 400);
 }
@@ -80,13 +86,7 @@ fn gpu_uses_its_own_read_span_and_pid_reuse_retains_both_instances() {
     let mut recorder = UsageRecorder::default();
     let mut buf = buf(1000);
     buf.set_process_gpu_measured(30_000);
-    recorder.record(
-        tick(30_000),
-        &[row(1, 10.0, 100, 1.0)],
-        &buf,
-        [true; 5],
-        [true; 5],
-    );
+    recorder.record(tick(30_000), &[row(1, 10.0, 100, 1.0)], &buf, &all());
     let snapshots = recorder.snapshots();
     assert_eq!(snapshots.len(), 3);
     assert!(
@@ -109,7 +109,7 @@ fn gpu_uses_its_own_read_span_and_pid_reuse_retains_both_instances() {
     );
     let mut reused = row(1, 10.0, 100, 1.0);
     reused.start_time_us = 999;
-    recorder.record(tick(31_000), &[reused], &buf, [true; 5], [true; 5]);
+    recorder.record(tick(31_000), &[reused], &buf, &all());
     assert!(
         recorder
             .snapshots()
@@ -135,7 +135,7 @@ fn exact_network_bytes_are_conserved_and_late_bytes_stay_out_of_exact_totals() {
         now_ns: 30_000_000_000,
     });
     buf.set_usage_observation(
-        4,
+        Network,
         UsageObservation {
             span_ms: 30_000,
             causes: [Some(UsageIncompleteCause::IdentityLimit), None, None, None],
@@ -152,7 +152,7 @@ fn exact_network_bytes_are_conserved_and_late_bytes_stay_out_of_exact_totals() {
         late_rx_bytes: 100,
         late_tx_bytes: 70,
     });
-    recorder.record(tick(30_000), &[], &buf, [true; 5], [true; 5]);
+    recorder.record(tick(30_000), &[], &buf, &all());
     let snapshots = recorder.snapshots();
     assert_eq!(
         snapshots
@@ -171,7 +171,11 @@ fn exact_network_bytes_are_conserved_and_late_bytes_stay_out_of_exact_totals() {
         7
     );
     let mut ring = UsageRecent::default();
-    ring.update_owned(snapshots.iter().cloned().map(|b| (None, b)), 30_000, None);
+    ring.update_owned(
+        snapshots.iter().cloned().map(|b| (None, Arc::new(b))),
+        30_000,
+        None,
+    );
     assert_eq!(ring.snapshot(0, 30_000), snapshots);
     let selected = ring.snapshot(0, 10_000);
     assert!(
@@ -189,9 +193,9 @@ fn exact_network_bytes_are_conserved_and_late_bytes_stay_out_of_exact_totals() {
     );
     assert_eq!(uncertainty.rx_bytes, 100);
     assert!(
-        snapshots
-            .iter()
-            .all(|b| b.source[4].causes & cause_mask(UsageIncompleteCause::IdentityLimit) != 0)
+        snapshots.iter().all(|b| b.source[Network].causes
+            & cause_mask(UsageIncompleteCause::IdentityLimit)
+            != 0)
     );
     ring.clear();
     assert!(ring.snapshot(0, 30_000).is_empty());
@@ -205,14 +209,13 @@ fn restarted_recorder_excludes_the_prior_partial_bucket_and_disabled_resources()
         tick(15_000),
         &[row(1, 10.0, 100, 15.0)],
         &buf(15_000),
-        [false, true, true, true, true],
-        [true; 5],
+        &all_but(Some(Cpu)),
     );
     let snapshots = recorder.snapshots();
     assert_eq!(snapshots.len(), 1);
     let b = &snapshots[0];
     assert_eq!(b.from_ms, 10_000);
-    assert_eq!(b.source[0].measured_ms, 0);
+    assert_eq!(b.source[Cpu].measured_ms, 0);
     assert_eq!(b.apps[0].facts.cpu_seconds, 0.0);
     assert_eq!(b.apps[0].facts.present_ms, 5000);
     recorder.drop_after(12_000);
@@ -225,7 +228,7 @@ fn a_partial_gpu_read_never_turns_an_unobserved_process_into_measured_zero() {
     let mut buf = buf(10_000);
     buf.set_process_gpu_measured(10_000);
     buf.set_usage_observation(
-        1,
+        Gpu,
         UsageObservation {
             span_ms: 10_000,
             causes: [Some(UsageIncompleteCause::ReadFailed), None, None, None],
@@ -234,23 +237,17 @@ fn a_partial_gpu_read_never_turns_an_unobserved_process_into_measured_zero() {
     let mut unknown = row(1, 10.0, 100, 10.0);
     unknown.gpu_pct = None;
     let measured = row(2, 10.0, 100, 10.0);
-    recorder.record(
-        tick(10_000),
-        &[unknown, measured],
-        &buf,
-        [true; 5],
-        [true; 5],
-    );
+    recorder.record(tick(10_000), &[unknown, measured], &buf, &all());
     let b = recorder.snapshots().remove(0);
     let unknown = b.processes.iter().find(|p| p.pid == 1).unwrap();
-    assert_eq!(unknown.facts.coverage[1].measured_ms, 0);
+    assert_eq!(unknown.facts.coverage[Gpu].measured_ms, 0);
     assert_eq!(b.apps[0].facts.gpu_seconds, 1.0);
     assert_ne!(
-        b.apps[0].facts.coverage[1].causes & cause_mask(UsageIncompleteCause::ReadFailed),
+        b.apps[0].facts.coverage[Gpu].causes & cause_mask(UsageIncompleteCause::ReadFailed),
         0
     );
     assert_ne!(
-        b.source[1].causes & cause_mask(UsageIncompleteCause::ReadFailed),
+        b.source[Gpu].causes & cause_mask(UsageIncompleteCause::ReadFailed),
         0
     );
 }
@@ -260,20 +257,8 @@ fn late_app_resolution_preserves_each_observed_membership_within_one_bucket() {
     let mut recorder = UsageRecorder::default();
     let mut unresolved = row(1, 10.0, 100, 5.0);
     unresolved.app = None;
-    recorder.record(
-        tick(5_000),
-        &[unresolved],
-        &buf(5_000),
-        [true; 5],
-        [true; 5],
-    );
-    recorder.record(
-        tick(10_000),
-        &[row(1, 10.0, 100, 5.0)],
-        &buf(5_000),
-        [true; 5],
-        [true; 5],
-    );
+    recorder.record(tick(5_000), &[unresolved], &buf(5_000), &all());
+    recorder.record(tick(10_000), &[row(1, 10.0, 100, 5.0)], &buf(5_000), &all());
     let snapshots = recorder.snapshots();
     assert_eq!(snapshots.len(), 1);
     let bucket = &snapshots[0];
@@ -292,19 +277,19 @@ fn late_app_resolution_preserves_each_observed_membership_within_one_bucket() {
         assert_eq!((process.pid, process.start_time_us), (1, 1));
         assert_eq!(process.facts.cpu_seconds, 0.5);
         assert_eq!(app.facts.cpu_seconds, process.facts.cpu_seconds);
-        assert_eq!(process.facts.coverage[0].measured_ms, 5_000);
+        assert_eq!(process.facts.coverage[Cpu].measured_ms, 5_000);
     }
 }
 
-fn closed_bucket(from_ms: i64) -> UsageBucket {
-    UsageBucket {
+fn closed_bucket(from_ms: i64) -> Arc<UsageBucket> {
+    Arc::new(UsageBucket {
         from_ms,
         to_ms: from_ms + 10_000,
-        source: UsageFacts::default().coverage,
+        source: PerMetric::default(),
         apps: Vec::new(),
         processes: Vec::new(),
         uncertain_network: Vec::new(),
-    }
+    })
 }
 
 fn kept(ring: &UsageRecent) -> Vec<i64> {

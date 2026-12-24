@@ -60,7 +60,8 @@ impl Engine {
     }
 
     pub(super) fn write_rows(&mut self, now_ms: i64) {
-        let rows = std::mem::take(&mut self.rows);
+        // Without a store the rows are dropped: the hub keeps its own copies.
+        let rows = self.rows.drain(..);
         if let Some(store) = &self.sink.store {
             for row in rows {
                 if let Err(e) = store.write_bucket(row)

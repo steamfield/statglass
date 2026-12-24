@@ -4,11 +4,19 @@ use std::io::{Read, Write};
 
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 
+use statglass_schema::durable_usage::{HistoricalUsageMetric, PerMetric};
+
 use super::{UsageFacts, UsageSourceCoverage};
 use crate::{Result, StoreError};
 
 const VERSION: u8 = 1;
-const ROW_BYTES: usize = 133;
+/// Where a row's coverage starts, after its id and eight amounts of 8 bytes: each
+/// resource's measured time, then each one's causes, then one bit per supported resource,
+/// all in the order of [`HistoricalUsageMetric::ALL`].
+const MEASURED_COLUMN: usize = 72;
+const CAUSES_COLUMN: usize = MEASURED_COLUMN + 8 * HistoricalUsageMetric::ALL.len();
+const SUPPORTED_COLUMN: usize = CAUSES_COLUMN + 4 * HistoricalUsageMetric::ALL.len();
+const ROW_BYTES: usize = SUPPORTED_COLUMN + 1;
 const MAX_ROWS: usize = 1_000_000;
 
 pub(crate) fn encode(rows: &[(u64, UsageFacts)]) -> Result<Vec<u8>> {
@@ -34,18 +42,15 @@ pub(crate) fn encode(rows: &[(u64, UsageFacts)]) -> Result<Vec<u8>> {
         for v in [f.present_ms, f.network_rx_bytes, f.network_tx_bytes] {
             raw.extend_from_slice(&v.to_le_bytes());
         }
-        for c in f.coverage {
+        for (_, c) in f.coverage.iter() {
             raw.extend_from_slice(&c.measured_ms.to_le_bytes());
         }
-        for c in f.coverage {
+        for (_, c) in f.coverage.iter() {
             raw.extend_from_slice(&c.causes.to_le_bytes());
         }
-        raw.push(
-            f.coverage
-                .iter()
-                .enumerate()
-                .fold(0, |m, (i, c)| m | (u8::from(c.supported) << i)),
-        );
+        raw.push(f.coverage.iter().fold(0, |bits, (metric, c)| {
+            bits | (u8::from(c.supported) << metric.index())
+        }));
     }
     let mut shuffled = Vec::with_capacity(raw.len());
     for column in 0..ROW_BYTES {
@@ -115,16 +120,17 @@ pub(crate) fn decode_indexed(
         if include.is_some_and(|ids| !ids.contains(&id)) {
             continue;
         }
-        let supported = byte(132)?;
-        let mut coverage = [UsageSourceCoverage::default(); 5];
-        for (i, c) in coverage.iter_mut().enumerate() {
+        let supported = byte(SUPPORTED_COLUMN)?;
+        let mut coverage = PerMetric::<UsageSourceCoverage>::default();
+        for (metric, c) in coverage.iter_mut() {
+            let i = metric.index();
             let mut causes = [0; 4];
             for (j, b) in causes.iter_mut().enumerate() {
-                *b = byte(112 + i * 4 + j)?;
+                *b = byte(CAUSES_COLUMN + i * 4 + j)?;
             }
             *c = UsageSourceCoverage {
                 supported: supported & (1 << i) != 0,
-                measured_ms: u64::from_le_bytes(word(72 + i * 8)?),
+                measured_ms: u64::from_le_bytes(word(MEASURED_COLUMN + i * 8)?),
                 causes: u32::from_le_bytes(causes),
             };
         }

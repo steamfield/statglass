@@ -63,6 +63,15 @@ impl LayoutAcc {
         }
     }
 
+    /// Forgets every value, for the next bucket of the same layout.
+    fn clear(&mut self) {
+        self.min.fill(f32::INFINITY);
+        self.max.fill(f32::NEG_INFINITY);
+        self.sum.fill(0.0);
+        self.weight.fill(0.0);
+        self.count.fill(0);
+    }
+
     /// `values` are `(value, weight)`; a weight that is not positive counts as 1.
     fn add(&mut self, values: impl Iterator<Item = (f32, f64)>) {
         for (i, (v, w)) in values.enumerate() {
@@ -161,7 +170,7 @@ impl TierAcc {
                 self.emit(host, old, out);
                 closed = true;
             }
-            self.layouts.clear();
+            self.clear_values();
             self.bucket = Some(bucket);
         }
         let idx = match self.layouts.get(self.current) {
@@ -185,12 +194,24 @@ impl TierAcc {
         closed
     }
 
+    /// Forgets every layout's values. The current layout stays with nothing in it, since
+    /// the next bucket almost always has the same one; a layout without values has no row.
+    fn clear_values(&mut self) {
+        if self.current < self.layouts.len() {
+            self.layouts.swap(0, self.current);
+        }
+        self.layouts.truncate(1);
+        self.current = 0;
+        if let Some(acc) = self.layouts.first_mut() {
+            acc.clear();
+        }
+    }
+
     /// Forgets the open bucket and every layout's partial state. The engine flushes
     /// first; the next tick starts a new bucket wherever the wall clock now is.
     pub(crate) fn reset(&mut self) {
         self.bucket = None;
-        self.layouts.clear();
-        self.current = 0;
+        self.clear_values();
     }
 
     /// End of the open bucket: rows have been (or will be) written up to here.
@@ -547,6 +568,30 @@ mod tests {
         acc.flush(host, &mut out);
         assert_eq!(out.len(), 1);
         assert!(out[0].stats[3..6].iter().all(|v| v.is_nan()));
+    }
+
+    /// Buckets of one layout share storage, so nothing of the last bucket may show in the
+    /// next, neither in a series that went quiet nor as a row of a layout nobody uses.
+    #[test]
+    fn a_bucket_starts_empty_after_the_one_before_it() {
+        let host = HostId(Uuid::nil());
+        let both = keys(&["cpu.total", "cpu.user"]);
+        let other = keys(&["cpu.system"]);
+        let mut acc = TierAcc::new(Tier::S10);
+        let mut out = Vec::new();
+        acc.add(host, 0, &both, w1([90.0, 80.0]), &mut out);
+        acc.add(host, 10_000, &both, w1([10.0, f32::NAN]), &mut out);
+        out.clear();
+        acc.add(host, 20_000, &other, w1([5.0]), &mut out);
+        let [row] = out.as_slice() else {
+            panic!("one row for the second bucket, got {}", out.len())
+        };
+        assert_eq!(row.stats[..3], [10.0, 10.0, 10.0]);
+        assert!(row.stats[3..].iter().all(|v| v.is_nan()), "{:?}", row.stats);
+        out.clear();
+        acc.add(host, 30_000, &other, w1([5.0]), &mut out);
+        assert_eq!(out.len(), 1, "no row for the layout of the bucket before");
+        assert_eq!(out[0].series, other);
     }
 
     #[test]

@@ -3,7 +3,9 @@
 
 use std::sync::Arc;
 
-use super::{AppSlot, USAGE_BUCKET_MS, UsageKey, UsageRing};
+use statglass_schema::usage::UsageKey;
+
+use super::{AppSlot, USAGE_BUCKET_MS, UsageRing};
 
 /// One app's use bucket by bucket ([`UsageRing::series_by_app`]).
 #[derive(Clone, Debug, PartialEq)]
@@ -23,7 +25,7 @@ pub struct UsageSeries {
     /// The first bucket's start: the request widened to whole buckets.
     pub from_ms: i64,
     pub bucket_ms: i64,
-    /// As in [`super::UsageByApp`].
+    /// As in [`statglass_schema::usage::UsageByApp`].
     pub since_ms: Option<i64>,
     pub complete_to_ms: Option<i64>,
     pub latest_ms: Option<i64>,

@@ -76,6 +76,7 @@ use std::collections::HashMap;
 use std::ffi::CStr;
 use std::time::Duration;
 
+use statglass_schema::durable_usage::{HistoricalUsageMetric, UsageIncompleteCause};
 use statglass_schema::lock::LockExt;
 use statglass_schema::{Entitlement, Module, UnsupportedReason};
 
@@ -88,7 +89,7 @@ use crate::{
     SampleBuf, Tick,
 };
 
-pub const ID: CollectorId = CollectorId("net_per_process");
+pub const ID: CollectorId = CollectorId::NET_PER_PROCESS;
 
 /// How long a sample waits for the query's completion block. A query took 0.6 to 2.4 ms
 /// in the D-081 spike.
@@ -255,7 +256,6 @@ impl Collector for NetPerProcess {
             return Err(e);
         }
         self.breaker.succeeded();
-        use statglass_schema::durable_usage::UsageIncompleteCause;
         let ledger = session.ledger.lock_ok();
         let span_ms = span_ms(self.last_ns, now);
         let causes = [
@@ -267,7 +267,10 @@ impl Collector for NetPerProcess {
             (span_ms == 0).then_some(UsageIncompleteCause::NoBaseline),
         ];
         drop(ledger);
-        out.set_usage_observation(4, crate::UsageObservation { span_ms, causes });
+        out.set_usage_observation(
+            HistoricalUsageMetric::Network,
+            crate::UsageObservation { span_ms, causes },
+        );
         if let Some(from_ns) = self.session_from_ns {
             out.set_net_session_from_ns(from_ns);
         }
