@@ -56,7 +56,7 @@ pub use {discard::HistoryCacheEpoch, intern::NET_NEW_NAMES_PER_HOUR};
 type Reply<T> = mpsc::SyncSender<Result<T>>;
 
 enum Op {
-    Usage(HostId, crate::usage::UsageBucket, u64),
+    Usage(HostId, Arc<crate::usage::UsageBucket>, u64),
     Docker(Box<docker::Pending>),
     ResetDocker(HostId, i64, Reply<()>),
     UpsertHost(HostRecord, Reply<()>),

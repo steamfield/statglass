@@ -219,8 +219,9 @@ impl Writer {
     pub fn write_usage_bucket(
         &self,
         host: HostId,
-        bucket: crate::usage::UsageBucket,
+        bucket: impl Into<Arc<UsageBucket>>,
     ) -> Result<u64> {
+        let bucket = bucket.into();
         crate::usage::validate_bucket(&bucket)?;
         // Numbered and sent under one lock, so tickets reach the writer in order.
         let mut next = self.usage_tickets.next.lock_ok();

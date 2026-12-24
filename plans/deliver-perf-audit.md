@@ -65,29 +65,30 @@ Phase 1 adds no contract.
 Phase 2 scaffold:
 
 - `statglass_schema::durable_usage`: `HistoricalUsageMetric::ALL` and `index()`, and
-  `PerMetric<T>`, a five-slot array indexed by the metric. `ALL`'s order is the order the usage
-  codec writes coverage in, so a test pins it.
-- `statglass_store`: `Writer::write_usage_bucket` takes `impl Into<Arc<UsageBucket>>`, so by-value callers stay as they are; `ProcRow.name` is
-  `Arc<str>` and `NetApp.name` is `Option<Arc<str>>`.
-
-- `SampleBuf::set_usage_observation` takes the metric; the two engine tests that pass an index change with it.
+  `PerMetric<T>`, one value per resource, indexed by the resource. `ALL`'s order is the order the
+  usage codec writes coverage in, so a test pins it.
+- `statglass_store`: `Writer::write_usage_bucket` takes `impl Into<Arc<UsageBucket>>`, so by-value
+  callers stay as they are and the engine can share the bucket it keeps.
 
 Layout, new modules:
 
     crates/statglass-collect/src/macos/nstat/dict.rs  reads NetworkStatistics dictionaries (phase 1)
     crates/statglass-engine/src/engine/demand.rs      which interests are due and held this tick
-    crates/statglass-engine/src/engine/slot.rs        one collector's cadence, period and read
+    crates/statglass-engine/src/engine/sampling.rs    reads the collectors due on a tick into the scratch frame
     crates/statglass-engine/src/engine/clock_step.rs  wall-clock steps, stalls and layout bumps
     crates/statglass-engine/src/usage/by_app.rs       reads the live usage ring per app
     crates/statglass-store/src/reader/merge.rs        joins history rows and recent rows per series
     crates/statglass-schema/src/settings/menu_bar.rs  menu bar settings types
     src-tauri/src/tray/follow.rs                      the tray thread's loop over the bus
-    src-tauri/src/tray/render/metrics.rs              sizes that depend only on the scale
+    src-tauri/src/tray/render/layout.rs               sizes and positions of the parts of an item
+    src-tauri/src/tray/render/graphs.rs               draws the five graph kinds
+    src-tauri/src/tray/model/build.rs                 turns readings and settings into tray items
 
 ## Phases
 
 ### Phase 1: cheaper collectors (MVP)
 
+Tag: deliver-perf-audit-phase-1
 Demo: base and new `dump --perf` run in parallel; per-thread CPU and per-app network bytes compared.
 Test cases:
 - TCP is added with a filter that leaves out loopback; UDP is not filtered. UDP counts cover every
@@ -103,7 +104,7 @@ Test cases:
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | crates/statglass-collect/src/macos/, scripts/perf.sh, perf-budget.json, crates/statglass-engine/tests/perf_gates.rs | contracts | crates/statglass-collect/src/macos/nstat/tests.rs | opus | pending | | parallel runs show the drop; perf gates pass |
+| a | M | crates/statglass-collect/src/macos/, scripts/perf.sh, perf-budget.json, crates/statglass-engine/tests/perf_gates.rs | contracts | crates/statglass-collect/src/macos/nstat/tests.rs | opus | merged | deliver/perf-audit | parallel runs show the drop; perf gates pass |
 
 Inline: one unit of work, and it needs live measurement on this Mac.
 
@@ -114,12 +115,162 @@ Depends on: phase 1
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | crates/statglass-engine/src/, crates/statglass-collect/src/, crates/statglass-store/src/usage/, crates/statglass-store/src/reader/usage.rs | contracts | crates/statglass-engine/tests/ | opus | pending | | engine and collect tests pass; no resource index or id string left |
-| b | M | crates/statglass-store/src/writer/, crates/statglass-store/src/reader.rs, crates/statglass-store/src/reader/merge.rs, crates/statglass-schema/src/catalog.rs, crates/statglass-schema/src/settings.rs, crates/statglass-schema/src/settings/ | contracts | crates/statglass-store/tests/ | opus | pending | | store and schema tests pass; rows identical |
-| c | M | src-tauri/src/, crates/statglass-ipc/src/live/registry.rs | contracts | | opus | pending | | shell tests pass; tray pixels identical |
-| d | M | src/app/, packages/core/src/ | contracts | src/app/stores/host-store.test.tsx | opus | pending | | vitest and typecheck pass |
+| a | M | crates/statglass-engine/src/, crates/statglass-engine/tests/durable_usage.rs, crates/statglass-engine/tests/memory_gates.rs, crates/statglass-collect/src/, crates/statglass-store/src/usage/, crates/statglass-store/src/reader/usage.rs, crates/statglass-store/tests/usage.rs, crates/statglass-store/tests/usage_volume.rs, crates/statglass-store/tests/usage_codec.rs, crates/statglass-store/tests/sync.rs, crates/statglass-store/tests/disk_limits.rs, crates/statglass-remote/src/host_server.rs | crates/statglass-schema/src/durable_usage.rs | crates/statglass-engine/tests/engine_cadence.rs, crates/statglass-engine/tests/engine_processes.rs, crates/statglass-engine/tests/net_history.rs, crates/statglass-engine/tests/engine.rs | opus | pending | | engine, collect and store tests pass; no resource index or collector id string outside its definition |
+| b | M | crates/statglass-store/src/writer/, crates/statglass-store/src/db.rs, crates/statglass-store/src/lib.rs, crates/statglass-store/src/disk_io.rs, crates/statglass-store/src/reader.rs, crates/statglass-store/src/reader/merge.rs, crates/statglass-schema/src/lib.rs, crates/statglass-schema/src/catalog.rs, crates/statglass-schema/src/settings.rs, crates/statglass-schema/src/settings/, crates/statglass-ipc/src/vitals.rs, crates/statglass-session/src/mirror_policy.rs, crates/statglass-session/src/source/recent.rs, crates/statglass-remote/src/history_query/read.rs | crates/statglass-schema/src/durable_usage.rs | crates/statglass-store/tests/store.rs, crates/statglass-store/tests/net.rs | opus | pending | | store and schema tests pass; rows and bindings identical |
+| c | M | src-tauri/src/, crates/statglass-ipc/src/live/ | plan/design-system.md | src-tauri/src/tray/model/tests.rs, crates/statglass-ipc/src/live/tests.rs | opus | pending | | shell tests pass; tray pixels identical |
+| d | M | src/app/, packages/core/src/popover/series.ts | packages/core/src/live-session.ts | src/app/stores/host-store.test.tsx, src/app/stores/host-store-live.test.tsx, src/app/routes/popover/render-counts.test.tsx | opus | pending | | vitest and typecheck pass; screens unchanged |
 
-(Briefs are written after phase 1 lands.)
+Rules for every lane: behavior stays the same, so tests listed under Tests pass unedited, and an
+edit to any other existing test is only for a changed type or a moved path. No new dependency.
+`scripts/architecture/rust-size-ceilings.txt` belongs to the orchestrator: report the new line count
+of any file listed there. Skip an item when the code shows it is wrong or not worth its risk, and
+say so in the report.
+
+#### Lane a brief: usage resources by name, and the tick split up
+
+- Goal: no array index or string id stands for a usage resource, and `Engine::sample` (now one
+  function under a `too_many_lines` expectation in `engine/tick.rs`) is split by responsibility.
+- Interface: `HistoricalUsageMetric::{ALL, index}` and `PerMetric<T>` from the scaffold.
+  `SampleBuf::set_usage_observation(metric, UsageObservation)`, `SampleBuf::usage_observations() ->
+  &PerMetric<Option<UsageObservation>>`, `UsageFacts.coverage` and `UsageBucket.source` become
+  `PerMetric<UsageSourceCoverage>`. `CollectorId` gets the constants for the three collectors that
+  feed usage and one function from id to the resources it measures
+  (`fn usage_metrics(self) -> &'static [HistoricalUsageMetric]`: processes give Cpu, Memory and
+  Energy; `gpu_per_process` Gpu; `net_per_process` Network; others none). Test fakes use these ids,
+  so the mapping stays by id and is not a `Collector` trait method.
+- Behavior, all as now:
+  - `engine/usage.rs`: `failed_read` releases a collector with usage resources and marks each
+    `ReadFailed`; `sync_usage_generation` releases the network and GPU collectors, not processes;
+    `account_usage` builds enabled and supported as `PerMetric<bool>` from one place that says
+    which module and capability stand behind each resource.
+  - `durable_usage/mod.rs`: `Coverage { spans: [Spans; 6] }`, whose slot 5 means "present", becomes
+    a `PerMetric<Spans>` and a named `present`. Enabled and supported travel together as one named
+    value instead of two arrays. The `concurrent` map (app memory summed per batch, for the peak)
+    may go if the sum can live in the open bucket without changing the result.
+  - `store/usage/codec.rs` writes the same bytes. `METRICS` in `usage/query.rs` and
+    `RESOURCE_COUNT` go away in favor of `ALL`.
+  - `Engine::sample` becomes a short sequence. `engine/demand.rs` decides, as plain functions over
+    the shared interests, the mode and the clock, which interests are due and which are held.
+    `engine/sampling.rs` owns the slot loop (release on lost demand, period with slowdown, due
+    check, read, error log, value spans) and the join of network and GPU columns onto process rows.
+    `slot_period` and `slot_sampled_at` become fields of the slot. `engine/clock_step.rs` takes
+    `check_clock`, `on_clock_step`, `bump_layout` and their constants. `complete` in the GPU join
+    is worked out once per batch, not per process.
+  - `latest`, `sampled_at` and `span_ms`, three vectors indexed by series, may become one vector of
+    a named struct if the held-value and rollup code reads better for it.
+  - `usage.rs` (850 lines): the part that reads the ring per app moves to `usage/by_app.rs`.
+- Allocations: `cargo test -p statglass-engine --test perf_gates -- --nocapture` prints engine-core
+  allocations per tick (now 10 to 13, ceiling 12, noisy with process churn; compare runs with a
+  similar "quiet" count). Find what allocates on an ordinary tick and take out what is avoidable:
+  a closed usage bucket is cloned to be written and kept (share it with `Arc`), layouts and row
+  vectors rebuilt when a buffer could be reused. Report before and after.
+- Entry points: every caller of `set_usage_observation` and `usage_observations` (collect macos and
+  linux, `usage_observation.rs`, engine tests), of `UsageFacts.coverage` and `UsageBucket.source`
+  (engine, store usage, `reader/usage.rs`, `remote/src/host_server.rs`), and of the slot fields:
+  probe, reprobe, sleep and wake, pause and settings paths in `engine/*.rs`. `writer/usage.rs`
+  belongs to lane b and already compiles with either type; if it does not, report it.
+- Invalid inputs: a stored blob with a bad version, count or length stays an error, as its tests say.
+- Mutations: swap Memory and Energy in the codec's coverage loop; release `processes` in
+  `sync_usage_generation`; keep a slot's last sample time after its release; report the GPU of an
+  absent pid as zero when the read was partial.
+- Out of scope: any period, cadence or log text; the `Collector` trait; the usage SQL.
+- Done when: `cargo test -p statglass-engine -p statglass-collect -p statglass-store -p statglass-remote`
+  and `cargo clippy --workspace --all-targets -- -D warnings` pass.
+
+#### Lane b brief: fewer statements in the writer, and long files split on their seams
+
+- Goal: the usage writer asks SQLite once where it asks twice, the metric catalog is built once,
+  and `reader.rs` and `settings.rs` each hold one subject.
+- Interface: `Catalog::shared() -> &'static Catalog`, built once; `Catalog::builtin()` stays for
+  callers that need their own copy.
+- Behavior:
+  - `writer/usage.rs`: `usage_app_id` and the process row upsert end in `RETURNING id` instead of a
+    second `SELECT`. The upserts keep `last_ms=max(...)`, which always updates, so a row always
+    returns. `write_usage`'s first insert, its `DELETE` and the deletes in `flush_usage_pending`
+    use `prepare_cached`, as does the `next_seq` update in `writer/txn.rs`. Check the connection's
+    statement cache holds the statements an ordinary batch uses (rusqlite's default is 16) and
+    raise it where the writer connection is opened if it does not.
+  - `reader.rs`: `Merge`, `SeriesMerge`, `gap_spans` and their helpers move to `reader/merge.rs`,
+    with their tests.
+  - `Catalog::shared()` replaces `Catalog::builtin()` where it only reads: `reader.rs:584`,
+    `disk_io.rs:100`, `ipc/src/vitals.rs:99`, `session/src/source/recent.rs:176`,
+    `remote/src/history_query/read.rs:92`.
+  - `schema/settings.rs`: `MenuBarSettings`, `BarSettings`, `Readout`, `ReadoutSettings`,
+    `ItemMode` and `ItemSettings` move to `settings/menu_bar.rs`, re-exported from the same paths.
+  - Dead code out: `CRATE_NAME` in `schema/lib.rs`; `MirrorPolicy::auto_choice` if nothing calls it.
+- Entry points: every path that writes a usage bucket (`Op::Usage`, sync import, prune and rolldown
+  if they call `usage_upsert` or `usage_app_id`).
+- Invalid inputs: an empty, NUL-holding or over-long app name is still the same error, before any
+  statement runs.
+- Mutations: return a new id for an app that already has a row; merge recent rows without their gaps.
+- Out of scope: the SQLite schema, an id cache that outlives one bucket, `writer/mod.rs` splits,
+  `reader/usage.rs` (lane a).
+- Done when: `cargo test -p statglass-store -p statglass-schema -p statglass-ipc -p statglass-session`,
+  `make bindings-check` and clippy pass.
+
+#### Lane c brief: the tray loop and renderer, and settings shared per frame
+
+- Goal: a frame reaching the tray copies no settings, and `tray::follow`, `tray::render::render`
+  and `tray::model::build` each lose their `too_many_lines` expectation by being split.
+- Interface: the settings owner keeps an `Arc<Settings>` and `settings()` returns it. The wire type
+  `SettingsSnapshot` stays as it is.
+- Behavior, all as now:
+  - `tray/follow.rs`: the loop as a struct holding what the locals hold (items, status, series,
+    readings, history, counters), one method per event: frame, status, settings changed, timer.
+    Settings are read once per event. While the display is idle or the menu bar is off, a frame
+    only counts as idle.
+  - `tray/render.rs`: measuring (widths, gaps) in `render/layout.rs`, the graph kinds in
+    `render/graphs.rs`, and text sizes that depend only on the scale worked out once per scale.
+  - `tray/model.rs`: `build` moves to `model/build.rs`, with one function per kind of item. The
+    order of items, the words for VoiceOver and the empty combined item stay.
+  - Item ids and menu ids that are string literals in `tray/mod.rs` become constants.
+  - The "attach the Docker recorder to the store" step is repeated in `state.rs` (two places) and
+    `history/retry.rs`: one method. The clear-history sequence keeps its order and is not otherwise
+    touched, since its order is a recovery invariant.
+  - `ipc/src/live/registry.rs`: the `(Option<u32>, bool, bool, bool, bool)` in `Inner::applied`
+    becomes a named struct.
+  - `docker.rs`: the stream clones the snapshot only when it will send it.
+  - Stale comment: `commands.rs` says `query_events` is not there; check and correct it.
+- Entry points: every caller of `settings.settings()` in `src-tauri/src`; every path that builds or
+  redraws tray items (frames, status, settings change, retry timer, pause, display wake).
+- Check for pixels: before changing the renderer, write a throwaway test that hashes the RGBA of
+  every frame the existing render tests build, at scale 1 and 2, and compare the hashes after. Do
+  not commit it. Report the result.
+- Mutations: keep the history when the display goes idle; draw a held frame while the display is
+  idle; swap up and down in the rates graph.
+- Out of scope: the `setImage:` path, pacing rules, moving the tray into a crate, windows and popover.
+- Done when: `cargo test -p statglass -p statglass-ipc` and clippy pass.
+
+#### Lane d brief: less work for hidden and unchanged views
+
+- Goal: a hidden window stops asking for frames it will not get, a clock redraws only its own text,
+  and dead components are gone.
+- Behavior:
+  - `stores/host-store.tsx`: the live session's `visible` and `onVisible` read only
+    `document.visibilityState`, which stays "visible" in a hidden Tauri window, so the watchdog
+    resubscribes while hidden. Use the transport's `windowVisible` and `onWindowVisibility` as well:
+    visible means both say so. Until the native answer arrives, go by the document. A browser and
+    the tests, whose mock says visible, behave as now.
+  - `popover/route.tsx` calls `useNow(MINUTE_MS)` for the uptime, which redraws the whole popover
+    once a minute. Move the clock to a small component that shows the uptime.
+  - `OverviewHistoryChart` and `OverviewNetworkChart`: `React.memo` only if a render count shows
+    the parent redrawing them with equal props; say what you measured.
+  - `process-group-table/use-group-order.ts` sorts twice while rows are held. Sort the live rows
+    only when no order is carried.
+  - The selectors that parse series labels on every frame (`overview/_lib/selectors.ts` and
+    others you find): parse once per layout if they do it per frame; report which.
+  - `containers/_components/docker-surfaces.tsx` imports `PresentationProps` from the popover, which
+    imports it back. The type moves to a file both can import, and the popover summary and the
+    timeline lane become two files if nothing else ties them.
+  - Dead code out, after checking `src`, `packages`, `apps/mobile` and `tests` for uses:
+    `components/ui/scroll-area.tsx`, `CollectingNote`, `topRowsView`, `useCpuCores`, `useSelfCpu`,
+    `POPOVER_CARD_SERIES`.
+- Tests to add: a hidden native window with a visible document does not resubscribe, and starts
+  again when shown (in `stores/host-store-regressions.test.tsx`); held rows keep their order (if not
+  covered).
+- Mutations: use only the native answer; ignore the native answer.
+- Out of scope: visual changes, `packages/core` beyond `popover/series.ts`, mobile.
+- Done when: `bun run test -- src/app packages/core`, `bun run typecheck` and `bun run lint` pass.
 
 ## Log
 
@@ -152,4 +303,13 @@ Depends on: phase 1
   `review: lane` for the usage codec, because no lane changes its bytes and `ALL`'s order is
   pinned by a scaffold test.
 
+- Phase 2, cut from the plan: `Arc<str>` names in `ProcRow` and `NetApp`. It would save 30 small
+  strings every 10 to 30 s and touch a dozen tests. Also cut: `useHostRecentHistory`'s refetch
+  delay, which the library works out again after every fetch, so it is not a bug.
+
 ## Follow-ups
+
+- Nothing says at run time which mode the network collector opened in; the collect crate has no logger.
+- The memory-pressure decoder exists twice (Rust and TypeScript) with different rules for unknown codes.
+- The live test `live_traffic_off_the_reported_interfaces_is_not_charged` hangs at a Tailscale address
+  on this Mac, before and after this change.
