@@ -358,13 +358,13 @@ impl Reader {
                 }
             }
         };
-        let mut names: HashMap<u32, String> = HashMap::new();
+        let mut names: HashMap<u32, Arc<str>> = HashMap::new();
         let mut rows = Vec::new();
         for p in blob::unpack_procs(&packed)? {
             let name = match names.get(&p.name_id) {
                 Some(n) => n.clone(),
                 None => {
-                    let n: String = self
+                    let n: Arc<str> = self
                         .conn
                         .prepare_cached("SELECT name FROM proc_names WHERE id = ?1")?
                         .query_row([p.name_id], |r| r.get(0))

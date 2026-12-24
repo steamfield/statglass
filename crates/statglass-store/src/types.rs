@@ -26,7 +26,8 @@ pub struct BucketRow {
 /// One process in a snapshot (v1-local-monitor.md 6.2, the fields the store keeps).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProcRow {
-    pub name: String,
+    /// Shared with the process sample it came from.
+    pub name: Arc<str>,
     pub pid: i32,
     /// Percent of one core.
     pub cpu_pct: f32,

@@ -32,7 +32,7 @@ fn stats(seed: i64) -> Vec<f32> {
 fn procs(seed: i64) -> Vec<ProcRow> {
     (0..12)
         .map(|i| ProcRow {
-            name: format!("process-{}", (seed / 10_000 + i) % 40),
+            name: format!("process-{}", (seed / 10_000 + i) % 40).into(),
             pid: 1000 + i as i32,
             cpu_pct: (12 - i) as f32 * 1.5,
             mem_bytes: ((i as u64 + 1) * 50) << 20,

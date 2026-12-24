@@ -22,7 +22,7 @@ fn top_processes(procs: &[ProcessSample], by_cpu: &mut Vec<RankedProcess>) -> Ve
         .take(PROC_SNAPSHOT_TOP)
         .filter_map(|&(_, i)| procs.get(i))
         .map(|p| ProcRow {
-            name: p.name.to_string(),
+            name: Arc::clone(&p.name),
             pid: p.pid,
             cpu_pct: p.cpu_pct,
             mem_bytes: p.mem_bytes,

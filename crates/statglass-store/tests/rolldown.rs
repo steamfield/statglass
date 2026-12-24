@@ -314,11 +314,7 @@ fn process_minutes_roll_into_15_minute_top_5() {
     let at = r.processes_at(h.id, T0 + 7 * MIN).unwrap().unwrap();
     assert_eq!(at.resolution, ProcResolution::Top5Per15Minutes);
     assert_eq!(at.ts_ms, T0);
-    let got: Vec<(&str, f32)> = at
-        .rows
-        .iter()
-        .map(|p| (p.name.as_str(), p.cpu_pct))
-        .collect();
+    let got: Vec<(&str, f32)> = at.rows.iter().map(|p| (&*p.name, p.cpu_pct)).collect();
     // Means over the two minutes present; each process was missing from one.
     assert_eq!(got, [("b", 30.0), ("a", 15.0)]);
 }

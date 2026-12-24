@@ -1325,7 +1325,7 @@ impl Sim {
             }
             let cpu = (p.base * (0.5 + rng.f()) + boost * rng.range(0.8, 1.2)).max(0.0);
             rows.push(ProcRow {
-                name: p.name.to_string(),
+                name: p.name.into(),
                 pid: p.pid,
                 cpu_pct: cpu,
                 mem_bytes: (p.mem_mb * rng.range(0.95, 1.08) * 1_048_576.0) as u64,
@@ -1347,7 +1347,7 @@ impl Sim {
         }
         if let Some((lvl, game)) = tick.active.get(&Kind::Gaming) {
             rows.push(ProcRow {
-                name: (*game).to_string(),
+                name: (*game).into(),
                 pid: 48_311,
                 cpu_pct: lvl * rng.range(140.0, 220.0),
                 mem_bytes: (rng.range(7000.0, 9500.0) * 1_048_576.0) as u64,
