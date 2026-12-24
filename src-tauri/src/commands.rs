@@ -3,8 +3,6 @@
 //!
 //! Commands that touch SQLite are `async` and run the query on a blocking thread, so they
 //! never hold the main thread or a runtime worker.
-//!
-//! Not here: `query_events` is v1.2.
 
 use std::sync::Arc;
 

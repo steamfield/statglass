@@ -43,14 +43,7 @@ fn retry(state: &AppState, app: &AppHandle) {
         Ok(None) => {}
         Err(e) => tracing::warn!("history still unavailable: {e}"),
         Ok(Some(health)) => {
-            if let Ok(writer) = state.history.writer()
-                && let Ok(dir) = app.path().app_data_dir()
-            {
-                state
-                    .docker
-                    .recorder
-                    .attach(writer, dir.join(super::DB_FILE));
-            }
+            state.attach_docker_recorder(app);
             // Windows showing the unavailable banner ask again and find history back.
             state.emit_history_health(app, health);
             tracing::info!("history reopened; recording again");

@@ -9,7 +9,7 @@
 //! order.
 
 use std::collections::BTreeMap;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::Deserialize;
 use statglass_engine::EngineSettings;
@@ -303,7 +303,8 @@ pub const SETTINGS_KEY: &str = "settings";
 
 struct Current {
     revision: u64,
-    settings: Settings,
+    /// Shared with every reader; an update replaces it rather than changing it.
+    settings: Arc<Settings>,
 }
 
 pub struct SettingsOwner {
@@ -360,7 +361,7 @@ impl SettingsOwner {
             file,
             current: Mutex::new(Current {
                 revision: 1,
-                settings,
+                settings: Arc::new(settings),
             }),
             first_run,
         }
@@ -382,12 +383,14 @@ impl SettingsOwner {
         let c = self.lock();
         SettingsSnapshot {
             revision: c.revision,
-            settings: c.settings.clone(),
+            settings: Settings::clone(&c.settings),
         }
     }
 
-    pub fn settings(&self) -> Settings {
-        self.lock().settings.clone()
+    /// The settings in effect now. Shares them rather than copying, so a caller on a
+    /// per-frame path can read them each time.
+    pub fn settings(&self) -> Arc<Settings> {
+        Arc::clone(&self.lock().settings)
     }
 
     /// Applies `patch`. A patch that changes nothing returns the current snapshot without
@@ -399,7 +402,7 @@ impl SettingsOwner {
     ) -> Result<SettingsSnapshot, CommandError> {
         let mut c = self.lock();
         let new = patch.apply(&c.settings)?;
-        if new == c.settings {
+        if new == *c.settings {
             return Ok(SettingsSnapshot {
                 revision: c.revision,
                 settings: new,
@@ -413,11 +416,11 @@ impl SettingsOwner {
         self.file
             .save(value)
             .map_err(|message| CommandError::SettingsNotSaved { message })?;
-        let old = std::mem::replace(&mut c.settings, new);
+        let old = std::mem::replace(&mut c.settings, Arc::new(new));
         c.revision += 1;
         let now = SettingsSnapshot {
             revision: c.revision,
-            settings: c.settings.clone(),
+            settings: Settings::clone(&c.settings),
         };
         effects.committed(&old, &now);
         Ok(now)
@@ -431,7 +434,7 @@ pub const SETTINGS_FILE: &str = "settings.json";
 /// directory). Auto-save is off: the owner saves explicitly, so a failed save is reported
 /// to the caller.
 pub struct PluginStoreFile<R: tauri::Runtime> {
-    store: std::sync::Arc<tauri_plugin_store::Store<R>>,
+    store: Arc<tauri_plugin_store::Store<R>>,
     /// Where the plugin keeps it, to make it owner-only after it writes (D-074).
     path: std::path::PathBuf,
 }
@@ -473,7 +476,6 @@ impl<R: tauri::Runtime> SettingsFile for PluginStoreFile<R> {
 #[cfg(test)]
 pub(crate) mod tests {
     use std::cell::RefCell;
-    use std::sync::Arc;
 
     use statglass_schema::settings::{ItemMode, ModuleSettings};
 
@@ -797,7 +799,7 @@ pub(crate) mod tests {
             );
         }
         assert_eq!(owner.get().revision, 1);
-        assert_eq!(owner.settings(), Settings::default());
+        assert_eq!(*owner.settings(), Settings::default());
         assert!(fx.calls.borrow().is_empty(), "no effects, no event");
         assert_eq!(*file.saves.lock().unwrap(), 0);
     }
@@ -913,7 +915,7 @@ pub(crate) mod tests {
             *file.value.lock().unwrap() = Some(value);
             let owner = SettingsOwner::load(Box::new(file));
             assert!(!owner.first_run());
-            assert_eq!(owner.settings(), Settings::default());
+            assert_eq!(*owner.settings(), Settings::default());
         }
     }
 
