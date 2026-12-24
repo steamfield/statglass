@@ -277,6 +277,8 @@ const MIGRATIONS: &[&str] = &[
 pub(crate) fn open_writer(path: &Path, now_ms: i64) -> Result<(Connection, Uuid)> {
     let conn = Connection::open(path)?;
     conn.busy_timeout(BUSY_TIMEOUT)?;
+    // A writer batch uses about 37 distinct statements; rusqlite keeps only 16 by default.
+    conn.set_prepared_statement_cache_capacity(64);
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if version > SCHEMA_VERSION {
         return Err(StoreError::TooNew {

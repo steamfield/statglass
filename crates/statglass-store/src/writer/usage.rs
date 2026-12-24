@@ -8,7 +8,7 @@ use rusqlite::{OptionalExtension, params};
 use statglass_schema::{HostId, lock::LockExt};
 
 use super::{Op, State, Writer, log_queued, widen};
-use crate::usage::{UsageBucket, UsageCommits, UsageFacts, frames};
+use crate::usage::{UsageBucket, UsageCommits, UsageFacts, UsageProcessFacts, frames};
 pub(super) type Pending = BTreeMap<(i64, i64), BTreeMap<i64, [Vec<(u64, UsageFacts)>; 3]>>;
 use crate::{Result, StoreError};
 
@@ -65,7 +65,12 @@ impl State {
 
     pub(super) fn write_usage(&mut self, host: HostId, bucket: &UsageBucket) -> Result<()> {
         let host = self.host_ref(host)?;
-        self.conn.execute("INSERT INTO usage_recording_start(host_id,from_ms) VALUES(?1,?2) ON CONFLICT(host_id) DO UPDATE SET from_ms=min(from_ms,excluded.from_ms)",params![host,bucket.from_ms])?;
+        self.conn
+            .prepare_cached(
+                "INSERT INTO usage_recording_start(host_id,from_ms) VALUES(?1,?2)
+                 ON CONFLICT(host_id) DO UPDATE SET from_ms=min(from_ms,excluded.from_ms)",
+            )?
+            .execute(params![host, bucket.from_ms])?;
         let mut app_ids = BTreeMap::new();
         let mut apps = BTreeMap::new();
         for app in &bucket.apps {
@@ -82,8 +87,7 @@ impl State {
             .filter(|p| p.facts.is_active_process(width))
         {
             let app = self.usage_app_id(host, &p.app_name, bucket.to_ms, &mut app_ids)?;
-            self.conn.prepare_cached("INSERT INTO usage_processes(host_id,app_id,pid,start_time_us,name,last_ms) VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(host_id,app_id,pid,start_time_us) DO UPDATE SET last_ms=max(last_ms,excluded.last_ms)")?.execute(params![host,app,p.pid,p.start_time_us,&*p.name,bucket.to_ms])?;
-            let id:i64 = self.conn.prepare_cached("SELECT id FROM usage_processes WHERE host_id=?1 AND pid=?2 AND start_time_us=?3 AND app_id=?4")?.query_row(params![host,p.pid,p.start_time_us,app],|r| r.get(0))?;
+            let id = self.usage_process_id(host, app, p, bucket.to_ms)?;
             processes
                 .entry(id as u64)
                 .or_insert_with(UsageFacts::default)
@@ -93,10 +97,11 @@ impl State {
             coverage: bucket.source,
             ..UsageFacts::default()
         };
-        self.conn.execute(
-            "DELETE FROM usage_uncertain WHERE host_id=?1 AND discovery_bucket_ts=?2",
-            params![host, bucket.from_ms],
-        )?;
+        self.conn
+            .prepare_cached(
+                "DELETE FROM usage_uncertain WHERE host_id=?1 AND discovery_bucket_ts=?2",
+            )?
+            .execute(params![host, bucket.from_ms])?;
         for u in crate::usage::grouped_uncertainty(&bucket.uncertain_network)? {
             if u.possible_to_ms <= u.possible_from_ms || u.records == 0 {
                 return Err(StoreError::Usage(
@@ -150,7 +155,12 @@ impl State {
                         frames.insert(*at, rows[index].clone());
                     }
                     let blob = frames::encode(&frames.into_iter().collect::<Vec<_>>())?;
-                    self.conn.execute(&format!("DELETE FROM {table} WHERE host_id=?1 AND width_ms=10000 AND bucket_ts>?2 AND bucket_ts<?3"),params![host,batch,batch+frames::BATCH_MS])?;
+                    self.conn
+                        .prepare_cached(&format!(
+                            "DELETE FROM {table}
+                             WHERE host_id=?1 AND width_ms=10000 AND bucket_ts>?2 AND bucket_ts<?3"
+                        ))?
+                        .execute(params![host, batch, batch + frames::BATCH_MS])?;
                     self.usage_upsert(table, host, 10_000, batch, &blob)?;
                 }
             }
@@ -162,6 +172,8 @@ impl State {
         result
     }
 
+    /// The ID of the app `name`, seen at `at`: its existing row, or a new one. `ids` holds
+    /// the apps this bucket already resolved.
     fn usage_app_id(
         &mut self,
         host: i64,
@@ -175,12 +187,49 @@ impl State {
         if name.is_empty() || name.len() > 1024 || name.contains('\0') {
             return Err(StoreError::Usage("invalid app identity".into()));
         }
-        self.conn.prepare_cached("INSERT INTO usage_apps(host_id,name,last_ms) VALUES(?1,?2,?3) ON CONFLICT(host_id,name) DO UPDATE SET last_ms=max(last_ms,excluded.last_ms)")?.execute(params![host,name,at])?;
+        // The update always runs, so a row comes back whether or not the app was known.
         let id = self
             .conn
-            .prepare_cached("SELECT id FROM usage_apps WHERE host_id=?1 AND name=?2")?
-            .query_row(params![host, name], |r| r.get(0))?;
+            .prepare_cached(
+                "INSERT INTO usage_apps(host_id,name,last_ms) VALUES(?1,?2,?3)
+                 ON CONFLICT(host_id,name) DO UPDATE SET last_ms=max(last_ms,excluded.last_ms)
+                 RETURNING id",
+            )?
+            .query_row(params![host, name, at], |r| r.get(0))?;
         ids.insert(name.to_owned(), id);
+        Ok(id)
+    }
+
+    /// The ID of one process instance of `app`, seen at `at`: its existing row, which keeps
+    /// the name it was first recorded under, or a new one.
+    fn usage_process_id(
+        &self,
+        host: i64,
+        app: i64,
+        process: &UsageProcessFacts,
+        at: i64,
+    ) -> Result<i64> {
+        // The update always runs, so a row comes back whether or not the process was known.
+        let id = self
+            .conn
+            .prepare_cached(
+                "INSERT INTO usage_processes(host_id,app_id,pid,start_time_us,name,last_ms)
+                 VALUES(?1,?2,?3,?4,?5,?6)
+                 ON CONFLICT(host_id,app_id,pid,start_time_us)
+                 DO UPDATE SET last_ms=max(last_ms,excluded.last_ms)
+                 RETURNING id",
+            )?
+            .query_row(
+                params![
+                    host,
+                    app,
+                    process.pid,
+                    process.start_time_us,
+                    &*process.name,
+                    at
+                ],
+                |r| r.get(0),
+            )?;
         Ok(id)
     }
 
@@ -236,5 +285,115 @@ impl Writer {
             committed: self.usage_tickets.committed.load(Ordering::Acquire),
             failed_through: self.usage_tickets.failed_through.load(Ordering::Acquire),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::db;
+    use crate::usage::UsageAppFacts;
+
+    const HOST: HostId = HostId(uuid::Uuid::from_u128(1));
+
+    /// A writer state on a new file with [`HOST`] registered.
+    fn state(name: &str) -> (tempfile::TempDir, State) {
+        let dir = crate::test_dir(name);
+        let path = dir.path().join("h.sqlite");
+        let (conn, _) = db::open_writer(&path, 0).unwrap();
+        conn.execute(
+            "INSERT INTO hosts(id,uuid,is_local,name,info,created_ms) VALUES(1,?1,1,'h',x'',0)",
+            [HOST.to_string()],
+        )
+        .unwrap();
+        let (_tx, rx) = std::sync::mpsc::channel();
+        let state = State::new(conn, path, Duration::from_secs(3600), rx).unwrap();
+        (dir, state)
+    }
+
+    /// The ten seconds from `at` in which only the app `name` ran, as one busy process.
+    fn bucket(at: i64, name: &str) -> UsageBucket {
+        let facts = UsageFacts {
+            cpu_seconds: 5.0,
+            present_ms: 10_000,
+            ..UsageFacts::default()
+        };
+        UsageBucket {
+            from_ms: at,
+            to_ms: at + 10_000,
+            source: UsageFacts::default().coverage,
+            apps: vec![UsageAppFacts {
+                name: name.into(),
+                facts: facts.clone(),
+            }],
+            processes: vec![UsageProcessFacts {
+                app_name: name.into(),
+                pid: 42,
+                start_time_us: 1_000,
+                name: name.into(),
+                facts,
+            }],
+            uncertain_network: Vec::new(),
+        }
+    }
+
+    /// `(id, last_ms)` of every row of an identity table.
+    fn identities(s: &State, table: &str) -> Vec<(i64, i64)> {
+        s.conn
+            .prepare(&format!("SELECT id,last_ms FROM {table} ORDER BY id"))
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_known_app_and_process_keep_their_ids_and_newest_sighting() {
+        let (_dir, mut s) = state("usage-known-ids");
+        s.write_usage(HOST, &bucket(20_000, "Editor")).unwrap();
+        s.write_usage(HOST, &bucket(30_000, "Browser")).unwrap();
+        // An older bucket of a known app must not move its last sighting back.
+        s.write_usage(HOST, &bucket(10_000, "Editor")).unwrap();
+        s.write_usage(HOST, &bucket(40_000, "Browser")).unwrap();
+
+        let rows = [(1, 30_000), (2, 50_000)];
+        assert_eq!(identities(&s, "usage_apps"), rows);
+        assert_eq!(identities(&s, "usage_processes"), rows);
+        let recorded: Vec<(i64, u64, u64)> = s
+            .usage_pending
+            .values()
+            .flatten()
+            .map(|(at, [apps, processes, _])| (*at, apps[0].0, processes[0].0))
+            .collect();
+        assert_eq!(
+            recorded,
+            [
+                (10_000, 1, 1),
+                (20_000, 1, 1),
+                (30_000, 2, 2),
+                (40_000, 2, 2)
+            ]
+        );
+    }
+
+    #[test]
+    fn an_invalid_app_name_is_refused_and_leaves_nothing_behind() {
+        let (_dir, mut s) = state("usage-invalid-name");
+        for name in ["", "nul\0inside", &"x".repeat(1025)] {
+            let refused = s.apply(|s| s.write_usage(HOST, &bucket(10_000, name)));
+            assert!(
+                matches!(&refused, Err(StoreError::Usage(m)) if m == "invalid app identity"),
+                "{name:?}: {refused:?}"
+            );
+            assert_eq!(identities(&s, "usage_apps"), []);
+            assert_eq!(identities(&s, "usage_processes"), []);
+            assert!(s.usage_pending.is_empty());
+        }
+        s.apply(|s| s.write_usage(HOST, &bucket(10_000, &"x".repeat(1024))))
+            .unwrap();
+        assert_eq!(identities(&s, "usage_apps"), [(1, 20_000)]);
     }
 }

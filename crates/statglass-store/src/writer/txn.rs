@@ -30,10 +30,9 @@ impl State {
         self.conn.execute_batch("SAVEPOINT op")?;
         let res = f(self).and_then(|v| {
             if self.next_seq != seq_before {
-                self.conn.execute(
-                    "UPDATE meta SET value = ?1 WHERE key = 'next_seq'",
-                    [self.next_seq],
-                )?;
+                self.conn
+                    .prepare_cached("UPDATE meta SET value = ?1 WHERE key = 'next_seq'")?
+                    .execute([self.next_seq])?;
             }
             Ok(v)
         });

@@ -11,7 +11,7 @@
 //! | Need | Type |
 //! |---|---|
 //! | Identify a series | [`SeriesKey`] = [`MetricId`] + [`Labels`]; `Display`/[`SeriesKey::parse`] for text, [`Labels::canonical`] for the store's `series.labels` column |
-//! | Know what a metric is | [`Catalog::builtin`], [`Catalog::validate`], [`MetricDef`] (`persisted` decides tier storage), [`Catalog::over_cap`] (`max_cardinality`), [`bound_label_value`] |
+//! | Know what a metric is | [`Catalog::shared`], [`Catalog::validate`], [`MetricDef`] (`persisted` decides tier storage), [`Catalog::over_cap`] (`max_cardinality`), [`bound_label_value`] |
 //! | Identify a host | [`HostId`] (UUID), [`HostRecord`] (controller side, with `is_local`), [`HostIdentity`] (on the wire), [`HostInfo`] |
 //! | Tiers and sync | [`Tier`] (`bucket_ms`, `bucket_start`/`bucket_end`, `PERSISTED`), [`floor_to`]/[`ceil_to`], [`Cursor`] (`epoch` + `seq`), [`SyncRowKind`]/[`SyncKinds`] (row kinds gated on negotiated features) |
 //! | Query ranges | [`TimeRange::new`] (non-empty, bounded), [`RangeError`] |
@@ -95,10 +95,6 @@ pub use snapshot::{
     PowerView, SensorsView, Snapshot, VolumeView,
 };
 pub use time_range::{RangeError, TimeRange};
-
-/// Crate name. The phase 0 placeholder tests in `statglass-store`, `statglass-collect` and
-/// `statglass-engine` link against it; remove it once those crates use real types.
-pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");
 
 /// The largest integer JavaScript represents exactly (`Number.MAX_SAFE_INTEGER`, 2^53 - 1).
 /// Every `i64` timestamp and `seq` sent to the webview stays below it; see the crate docs.

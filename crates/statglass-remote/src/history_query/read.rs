@@ -89,8 +89,8 @@ fn read_history(
     recent: impl Fn(i64, i64) -> Option<Vec<BucketRow>>,
     hold: impl Fn(&SeriesKey, i64, i64) -> i64,
 ) -> Result<(Answer, Option<HistoryGrid>)> {
-    let catalog = Catalog::builtin();
-    let (mut q, mut clamped, series_limit) = bounded_query(query, &catalog, host, now)?;
+    let catalog = Catalog::shared();
+    let (mut q, mut clamped, series_limit) = bounded_query(query, catalog, host, now)?;
     let (snapshot, mut events, complete_to_ms, grid) = store.with_history_snapshot(|reader| {
         let coverage = reader.history_tier_coverage(host, q.to_ms)?;
         let tier = tier_for_budget(q.from_ms, q.to_ms, q.max_points, coverage);
@@ -108,7 +108,7 @@ fn read_history(
                 q.to_ms,
                 HISTORY_MAX_EVENTS + 1,
                 module,
-                &catalog,
+                catalog,
             )?,
             None => Vec::new(),
         };
@@ -142,7 +142,7 @@ fn read_history(
         tier: read.tier,
         bucket_ms: read.bucket_ms,
         complete_to_ms: complete_to_ms.unwrap_or(durable_to_ms),
-        stats: per_key_stats(&mut read, &q, &catalog, now),
+        stats: per_key_stats(&mut read, &q, catalog, now),
         series: wire_series(&read, &hold),
         gaps: read.gaps,
         events: events

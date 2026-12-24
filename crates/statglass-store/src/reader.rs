@@ -2,7 +2,7 @@
 //! sync exporter serves. Any number of readers can run beside the writer (WAL).
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use rusqlite::{Connection, OptionalExtension, ToSql, params, params_from_iter};
@@ -17,23 +17,24 @@ use crate::db::{self, tier_width};
 use crate::error::{Result, StoreError};
 use crate::slots::{Acc, Slots};
 use crate::types::{
-    BucketRow, CursorRead, HistoryQuery, HistoryResult, PageEvent, PageLimit, Point,
-    ProcResolution, ProcRow, ProcessesAt, SeriesPoints,
+    BucketRow, CursorRead, HistoryQuery, HistoryResult, PageEvent, PageLimit, ProcResolution,
+    ProcRow, ProcessesAt,
 };
 
 mod export;
 mod growth;
 mod heatmap;
 mod inventory;
+mod merge;
 mod net;
 mod page;
 mod stats;
 mod summary;
 mod sync_coverage;
 mod tiers;
-use tiers::in_recent_range;
 mod usage;
 mod usage_growth;
+use merge::{Merge, Positions};
 pub use usage_growth::UsageHistoryGrowth;
 
 pub use export::{ExportQuery, ExportSummary};
@@ -498,184 +499,8 @@ pub fn history_recent(q: &HistoryQuery, recent: &[BucketRow]) -> Result<HistoryR
     })
 }
 
-/// A history read in progress: per-series accumulators on the [`Slots`] grid.
-struct Merge<'q> {
-    q: &'q HistoryQuery,
-    slots: Slots,
-    keys: Option<&'q BTreeSet<SeriesKey>>,
-    closed_before: i64,
-    complete_to_ms: i64,
-    /// Result series in key order.
-    index: BTreeMap<SeriesKey, usize>,
-    /// Per series, accumulators by slot index.
-    accs: Vec<SeriesMerge>,
-    gaps: &'q [Gap],
-    module_gaps: HashMap<Option<Module>, GapSpans>,
-}
-
-type GapSpans = Arc<[(i64, i64)]>;
-
-struct SeriesMerge {
-    slots: BTreeMap<i64, Acc>,
-    gaps: Option<GapSpans>,
-}
-
-fn gap_spans(gaps: &[Gap], module: Option<Module>) -> GapSpans {
-    let mut spans: Vec<(i64, i64)> = Vec::new();
-    for g in gaps
-        .iter()
-        .filter(|g| g.module.is_none() || g.module == module)
-    {
-        let end = g.end_ms.unwrap_or(i64::MAX);
-        if let Some((_, previous_end)) = spans.last_mut()
-            && g.start_ms <= *previous_end
-        {
-            *previous_end = (*previous_end).max(end);
-        } else {
-            spans.push((g.start_ms, end));
-        }
-    }
-    spans.into()
-}
-
-impl<'q> Merge<'q> {
-    fn new(q: &'q HistoryQuery, slots: Slots) -> Self {
-        Self {
-            q,
-            slots,
-            keys: None,
-            closed_before: i64::MAX,
-            complete_to_ms: q.from_ms,
-            index: BTreeMap::new(),
-            accs: Vec::new(),
-            gaps: &[],
-            module_gaps: HashMap::new(),
-        }
-    }
-
-    /// The recent rows a read of `tier` takes: that tier's (minutes for an M15 read),
-    /// inside the range.
-    fn recent<'r>(&self, rows: &'r [BucketRow], tier: Tier) -> Vec<&'r BucketRow> {
-        rows.iter()
-            .filter(|r| in_recent_range(r, tier, self.slots.base, self.q.to_ms))
-            .collect()
-    }
-
-    /// (result index, position in layout) of each series in `layout` a selector matches.
-    fn positions(&mut self, layout: &[SeriesKey]) -> Positions {
-        let mut m = Vec::new();
-        for (pos, key) in layout.iter().enumerate() {
-            let selected = self.keys.map_or_else(
-                || self.q.selectors.iter().any(|s| s.matches(key)),
-                |keys| keys.contains(key),
-            );
-            if selected {
-                m.push((self.series_index(key), pos));
-            }
-        }
-        m
-    }
-
-    fn series_index(&mut self, key: &SeriesKey) -> usize {
-        let next = self.index.len();
-        let index = *self.index.entry(key.clone()).or_insert(next);
-        if index == next {
-            let gaps = (!self.gaps.is_empty()).then(|| {
-                let module = Catalog::builtin()
-                    .get(key.metric.as_str())
-                    .map(|def| def.module);
-                self.module_gaps
-                    .entry(module)
-                    .or_insert_with(|| gap_spans(self.gaps, module))
-                    .clone()
-            });
-            self.accs.push(SeriesMerge {
-                slots: BTreeMap::new(),
-                gaps,
-            });
-        }
-        index
-    }
-
-    /// Adds one bucket row; `stat(i)` is the `i`th value of its `(min, max, avg)` triples.
-    fn add(
-        &mut self,
-        ts: i64,
-        positions: &[(usize, usize)],
-        stat: impl Fn(usize) -> Option<f32>,
-        weight: u32,
-    ) -> Result<()> {
-        let slot = self.slots.index(ts);
-        let end = ts.saturating_add(self.slots.unit_w * i64::from(weight));
-        let mut measured = false;
-        for &(i, pos) in positions {
-            let (Some(min), Some(max), Some(avg)) =
-                (stat(pos * 3), stat(pos * 3 + 1), stat(pos * 3 + 2))
-            else {
-                return Err(StoreError::Corrupt(format!(
-                    "bucket at {ts} is shorter than its layout"
-                )));
-            };
-            // NaN: in the layout but never sampled in this bucket. Not a value.
-            if avg.is_nan() {
-                continue;
-            }
-            if let Some(a) = self.accs.get_mut(i) {
-                if a.gaps.as_ref().is_some_and(|gaps| {
-                    let after = gaps.partition_point(|&(start, _)| start <= ts);
-                    after > 0 && gaps[after - 1].1 >= end
-                }) {
-                    continue;
-                }
-                a.slots.entry(slot).or_default().add(min, max, avg, weight);
-                measured = true;
-            }
-        }
-        if measured && end <= self.closed_before {
-            self.complete_to_ms = self.complete_to_ms.max(end);
-        }
-        Ok(())
-    }
-
-    /// Adds the recent rows, each weighing one bucket of its tier.
-    fn add_recent(&mut self, rows: &[&BucketRow]) -> Result<()> {
-        // Rows of one layout share one `Arc`.
-        let mut matches: Vec<(Arc<[SeriesKey]>, Positions)> = Vec::new();
-        for r in rows {
-            let k = match matches.iter().position(|(l, _)| Arc::ptr_eq(l, &r.series)) {
-                Some(k) => k,
-                None => {
-                    let m = self.positions(&r.series);
-                    matches.push((Arc::clone(&r.series), m));
-                    matches.len() - 1
-                }
-            };
-            let positions = matches.get(k).map_or(&[][..], |(_, m)| m.as_slice());
-            self.add(r.bucket_ts, positions, |i| r.stats.get(i).copied(), 1)?;
-        }
-        Ok(())
-    }
-
-    fn finish(mut self) -> Vec<SeriesPoints> {
-        let mut series = Vec::new();
-        for (key, i) in std::mem::take(&mut self.index) {
-            let Some(slots) = self.accs.get_mut(i) else {
-                continue;
-            };
-            let points: Vec<Point> = std::mem::take(&mut slots.slots)
-                .into_iter()
-                .map(|(slot, a)| self.slots.point(slot, &a, key.metric.as_str()))
-                .collect();
-            if !points.is_empty() {
-                series.push(SeriesPoints { key, points });
-            }
-        }
-        series
-    }
-}
-
-/// (result index, position in layout) of each series of a layout a read selects.
-type Positions = Vec<(usize, usize)>;
+/// One stored bucket: start, layout ID, `[min, max, avg]` per captured series, and how many
+/// source buckets it stands for.
 type HistoryBucketRow = (i64, u32, Vec<[f32; 3]>, u32);
 
 /// The series of layout `id`, through `cache`. A free function so a caller can hold a
