@@ -5,7 +5,9 @@ use std::time::Instant;
 
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconEvent};
 
+#[cfg(target_os = "macos")]
 use super::model::ItemKey;
+#[cfg(target_os = "macos")]
 use crate::windows;
 
 /// The Containers item's tray id. A click on it opens the Containers page.
