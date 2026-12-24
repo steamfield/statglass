@@ -1,8 +1,8 @@
-//! Native macOS application menu bar (`Help -> File Feedback / Star on GitHub`) and
+//! Native macOS application menu bar (updates, settings, feedback) and
 //! shared menu-event routing for both the app menu and the tray right-click menu.
 
 #[cfg(target_os = "macos")]
-use tauri::menu::{Menu, PredefinedMenuItem, Submenu};
+use tauri::menu::{HELP_SUBMENU_ID, Menu, PredefinedMenuItem, Submenu, WINDOW_SUBMENU_ID};
 use tauri::menu::{MenuEvent, MenuItem};
 use tauri::{AppHandle, Wry};
 use tauri_plugin_opener::OpenerExt;
@@ -15,6 +15,10 @@ pub const FEEDBACK_MENU_ID: &str = "menu:feedback";
 pub const TRAY_FEEDBACK_MENU_ID: &str = "tray:feedback";
 /// Menu item id for "Star StatGlass on GitHub…" in the macOS Help menu.
 pub const STAR_MENU_ID: &str = "menu:star";
+/// Menu item id for "Check for Updates…" in the macOS application menu.
+pub const UPDATES_MENU_ID: &str = "menu:updates";
+/// The Settings row with the version and the update button (`settings-links.ts`).
+const UPDATES_ROUTE: &str = "/dashboard/settings/general?focus=version";
 /// Menu item id for "Settings…" in the macOS application menu.
 pub const SETTINGS_MENU_ID: &str = "menu:settings";
 /// Menu item id for "Quit StatGlass" in both the macOS application menu and the tray.
@@ -25,6 +29,8 @@ pub const QUIT_MENU_ID: &str = "quit";
 pub enum MenuAction {
     /// Open the dashboard window on `/dashboard/settings`.
     OpenSettings,
+    /// Open the version row in Settings and look for an update.
+    CheckForUpdates,
     /// Open GitHub Issues in the user's default browser.
     OpenFeedback,
     /// Open the GitHub repository and record permanent star opt-out.
@@ -39,6 +45,7 @@ pub fn classify_menu_event(id: &str) -> Option<MenuAction> {
         FEEDBACK_MENU_ID | TRAY_FEEDBACK_MENU_ID => Some(MenuAction::OpenFeedback),
         STAR_MENU_ID => Some(MenuAction::StarOnGitHub),
         SETTINGS_MENU_ID => Some(MenuAction::OpenSettings),
+        UPDATES_MENU_ID => Some(MenuAction::CheckForUpdates),
         QUIT_MENU_ID => Some(MenuAction::Quit),
         _ => None,
     }
@@ -85,6 +92,13 @@ fn app_submenu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
         true,
         &[
             &PredefinedMenuItem::about(app, None, None)?,
+            &MenuItem::with_id(
+                app,
+                UPDATES_MENU_ID,
+                "Check for Updates…",
+                true,
+                None::<&str>,
+            )?,
             &PredefinedMenuItem::separator(app)?,
             &settings_item(app)?,
             &PredefinedMenuItem::separator(app)?,
@@ -120,9 +134,22 @@ fn edit_submenu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
 }
 
 #[cfg(target_os = "macos")]
-fn window_submenu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
+fn view_submenu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
     Submenu::with_items(
         app,
+        "View",
+        true,
+        &[&PredefinedMenuItem::fullscreen(app, None)?],
+    )
+}
+
+/// Tauri hands the submenu with this id to AppKit as the Window menu, which then lists the
+/// open windows in it.
+#[cfg(target_os = "macos")]
+fn window_submenu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
+    Submenu::with_id_and_items(
+        app,
+        WINDOW_SUBMENU_ID,
         "Window",
         true,
         &[
@@ -130,14 +157,17 @@ fn window_submenu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
             &PredefinedMenuItem::close_window(app, None)?,
             &PredefinedMenuItem::separator(app)?,
             &PredefinedMenuItem::maximize(app, None)?,
+            &PredefinedMenuItem::bring_all_to_front(app, None)?,
         ],
     )
 }
 
+/// Tauri hands the submenu with this id to AppKit as the Help menu, which adds its search.
 #[cfg(target_os = "macos")]
 fn help_submenu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
-    Submenu::with_items(
+    Submenu::with_id_and_items(
         app,
+        HELP_SUBMENU_ID,
         "Help",
         true,
         &[
@@ -160,7 +190,7 @@ fn help_submenu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
 }
 
 /// Registers the app's one menu listener and, on macOS, installs the application menu bar
-/// (shown when "Show in Dock" switches to the Regular activation policy).
+/// (shown while StatGlass has a Dock icon, `dock.rs`).
 #[cfg(target_os = "macos")]
 pub fn install(app: &AppHandle) -> anyhow::Result<()> {
     // Once for the app: Tauri delivers every menu's events (app menu and each tray item's
@@ -168,9 +198,13 @@ pub fn install(app: &AppHandle) -> anyhow::Result<()> {
     app.on_menu_event(on_menu_event);
     let app_menu = app_submenu(app)?;
     let edit_menu = edit_submenu(app)?;
+    let view_menu = view_submenu(app)?;
     let window_menu = window_submenu(app)?;
     let help_menu = help_submenu(app)?;
-    let menu = Menu::with_items(app, &[&app_menu, &edit_menu, &window_menu, &help_menu])?;
+    let menu = Menu::with_items(
+        app,
+        &[&app_menu, &edit_menu, &view_menu, &window_menu, &help_menu],
+    )?;
     app.set_menu(menu)?;
     Ok(())
 }
@@ -201,6 +235,12 @@ pub fn handle_menu_event(app: &AppHandle, id: &str) -> bool {
             if let Err(err) = crate::windows::open_dashboard(app, Some("/dashboard/settings")) {
                 tracing::warn!("opening settings from the app menu: {err}");
             }
+        }
+        MenuAction::CheckForUpdates => {
+            if let Err(err) = crate::windows::open_dashboard(app, Some(UPDATES_ROUTE)) {
+                tracing::warn!("opening the version row from the app menu: {err}");
+            }
+            crate::updates::check_from_menu(app);
         }
         MenuAction::OpenFeedback => {
             if let Err(err) = app.opener().open_url(GITHUB_ISSUES_URL, None::<&str>) {
@@ -249,6 +289,10 @@ mod tests {
         assert_eq!(
             classify_menu_event(SETTINGS_MENU_ID),
             Some(MenuAction::OpenSettings)
+        );
+        assert_eq!(
+            classify_menu_event(UPDATES_MENU_ID),
+            Some(MenuAction::CheckForUpdates)
         );
         assert_eq!(classify_menu_event("open"), None);
         assert_eq!(classify_menu_event("pause"), None);

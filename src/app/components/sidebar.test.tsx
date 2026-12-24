@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@tests/test-utils";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Sidebar, type SidebarEntry, type SidebarProps } from "./sidebar";
 
 const utilitiesSidebar: SidebarProps = {
@@ -35,6 +35,7 @@ const utilitiesSidebar: SidebarProps = {
   active: "settings",
   status: { intervalMs: 1000, paused: false, onBattery: false },
   version: "test",
+  versionHref: "/dashboard/settings/general?focus=version",
 };
 
 it("gives labeled groups a heading and a named list", () => {
@@ -129,6 +130,7 @@ it("keeps values, route selection, navigation handlers and keyboard order curren
     onNavigate,
     status: { intervalMs: 1000, paused: false, onBattery: false },
     version: "test",
+    versionHref: "/dashboard/settings/general?focus=version",
   });
   const view = render(
     <Sidebar {...props("10%", true, "overview", navigate)} />
@@ -212,6 +214,7 @@ it("renders an optional footerAction without affecting active-pill navigation or
       active="overview"
       status={{ intervalMs: 1000, paused: false, onBattery: false }}
       version="test"
+      versionHref="/dashboard/settings/general?focus=version"
       footerAction={
         <button type="button" onClick={onFeedback}>
           Feedback
@@ -228,4 +231,26 @@ it("renders an optional footerAction without affecting active-pill navigation or
   screen.getByRole("link", { name: "Overview" }).focus();
   await user.keyboard("{End}");
   expect(screen.getByRole("link", { name: "Settings" })).toHaveFocus();
+});
+
+describe("version link", () => {
+  it("opens the place the app is updated from", async () => {
+    const onNavigate = vi.fn();
+    const { user } = renderWithProviders(
+      <Sidebar {...utilitiesSidebar} version="0.18.1" onNavigate={onNavigate} />
+    );
+    await user.click(screen.getByRole("link", { name: "Version 0.18.1" }));
+    expect(onNavigate).toHaveBeenLastCalledWith(
+      "/dashboard/settings/general?focus=version"
+    );
+  });
+
+  it("says so when an update is waiting", () => {
+    renderWithProviders(
+      <Sidebar {...utilitiesSidebar} version="0.18.1" updateWaiting />
+    );
+    expect(
+      screen.getByRole("link", { name: "Version 0.18.1, update available" })
+    ).toHaveTextContent("v0.18.1 · Update");
+  });
 });

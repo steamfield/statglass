@@ -189,7 +189,14 @@ fn on_main(app: &AppHandle, f: impl FnOnce(&AppHandle) + Send + 'static) {
 
 #[cfg(target_os = "macos")]
 fn popover_show(app: &AppHandle) {
-    crate::popover::toggle(app, std::time::Instant::now(), crate::tray::TRAY_ID);
+    crate::popover::toggle(
+        app,
+        crate::popover::Click {
+            at: std::time::Instant::now(),
+            pointer: None,
+        },
+        crate::tray::TRAY_ID,
+    );
 }
 
 #[cfg(not(target_os = "macos"))]

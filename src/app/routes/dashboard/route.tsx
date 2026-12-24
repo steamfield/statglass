@@ -30,7 +30,7 @@ import { briefDropEndsMs, useBriefDrop } from "./_components/use-brief-drop";
 
 /**
  * An open dashboard window follows `navigate-requested`: Rust sends it when
- * the popover or tray asks for a route (Settings, Activity) while the window
+ * the popover or tray asks for a route (Settings, Processes) while the window
  * already exists. Only `/dashboard/...` routes are accepted.
  */
 function useNavigateRequests() {

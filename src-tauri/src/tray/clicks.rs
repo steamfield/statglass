@@ -22,8 +22,7 @@ pub(super) fn on_tray_event(tray: &TrayIcon, event: TrayIconEvent) {
         ..
     } = event
     {
-        let clicked = Instant::now();
-        left_click(tray, clicked);
+        left_click(tray, Instant::now());
     }
 }
 
@@ -44,7 +43,11 @@ fn left_click(tray: &TrayIcon, clicked: Instant) {
         }
         return;
     }
-    crate::popover::toggle(tray.app_handle(), clicked, tray.id().as_ref());
+    let click = crate::popover::Click {
+        at: clicked,
+        pointer: Some(crate::platform::appkit::pointer()),
+    };
+    crate::popover::toggle(tray.app_handle(), click, tray.id().as_ref());
 }
 
 #[cfg(not(target_os = "macos"))]

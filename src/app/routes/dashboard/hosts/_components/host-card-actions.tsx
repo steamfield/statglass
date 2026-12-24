@@ -72,7 +72,7 @@ export function HostCardActions({
     if (!action) return;
     setError(null);
     if (action.kind === "settings") {
-      void navigate(settingsHref("about"));
+      void navigate(settingsHref("general", "version"));
       return;
     }
     setError(await update.mutateAsync(model.id));

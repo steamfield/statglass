@@ -182,6 +182,29 @@ pub async fn check_for_updates(
     state.check(&app).await
 }
 
+/// "Check for Updates…" in the app menu. With an update already found or downloaded there is
+/// nothing to look for, and a failed check would hide it.
+pub fn check_from_menu(app: &AppHandle) {
+    let status = app.state::<Updates>().status();
+    if !updates_enabled()
+        || status.has_download()
+        || matches!(status, UpdateStatus::Available { .. })
+    {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<Updates>();
+        let Ok(_operation) = state.operation.try_lock() else {
+            return;
+        };
+        // The status event carries the failure to Settings.
+        if let Err(e) = state.check(&app).await {
+            tracing::warn!("checking for updates from the menu: {e}");
+        }
+    });
+}
+
 /// The caller approves the displayed version, never a URL, signature or file path.
 #[tauri::command]
 #[specta::specta]

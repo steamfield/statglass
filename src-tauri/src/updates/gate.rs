@@ -70,7 +70,14 @@ fn policy_allows(check: bool, install: bool, onboarding: bool) -> bool {
 pub(super) fn interactive_window_open(app: &AppHandle) -> bool {
     // Boards do not exist in the current native shell. When added, their ordinary
     // windows must be excluded here and their edit sessions must hold maintenance.
-    // Query native visibility: an occluded dashboard is still an interactive window.
+    // The Dock's record covers a minimized dashboard, which native visibility does not.
+    if app
+        .try_state::<crate::dock::Dock>()
+        .is_some_and(|dock| dock.window_open())
+    {
+        return true;
+    }
+    // Query native visibility: an occluded popover is still an interactive window.
     app.webview_windows()
         .values()
         .any(|window| window.is_visible().unwrap_or(true))

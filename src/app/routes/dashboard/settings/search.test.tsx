@@ -114,7 +114,7 @@ describe("Settings search", () => {
   });
 
   it("changes a unit in place: “fahrenheit”, then °F", async () => {
-    const { user, transport } = renderOn("about");
+    const { user, transport } = renderOn("feedback");
     await search(user, "fahrenheit");
     await user.click(await screen.findByRole("radio", { name: "°F" }));
     await waitFor(() =>
@@ -240,7 +240,7 @@ describe("Settings search navigation", () => {
   });
 
   it("leaves search for a reason link to a row on the same tab", async () => {
-    const { user } = renderOn("about");
+    const { user } = renderOn("general");
     await user.click(
       await screen.findByRole("switch", {
         name: "Check for updates automatically",
@@ -283,12 +283,13 @@ describe("Settings search navigation", () => {
   ])("leaves search for %s when it is clicked", async (_, name, heading) => {
     const { user } = renderOn("general");
     await search(user, "dark");
+    expect(await screen.findByText(/“dark”/)).toBeVisible();
     await user.click(screen.getByRole("tab", { name }));
     expect(
       await screen.findByRole("heading", { name: heading })
     ).toBeInTheDocument();
     expect(searchField()).toHaveValue("");
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByText(/“dark”/)).toBeNull();
   });
 
   it("dims the tabs out of the Tab order but keeps them announced", async () => {
@@ -312,7 +313,7 @@ describe("Settings search navigation", () => {
   it("leaves search when a link changes the tab", async () => {
     const { user, router } = renderOn("general");
     await search(user, "dark");
-    await act(() => router.navigate(settingsHref("about")));
+    await act(() => router.navigate(settingsHref("feedback")));
     expect(searchField()).toHaveValue("");
     expect(await screen.findByRole("tabpanel")).toBeInTheDocument();
 

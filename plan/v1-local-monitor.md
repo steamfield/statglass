@@ -406,7 +406,7 @@ Quit, privilege escalation, remote signals, or process-name kill patterns.
 | Units | Network rate | MB/s, Mb/s | Display only |
 | Units | Memory | GB, GiB | Display only |
 | General | Launch at login | Switch | `SMAppService` register or unregister |
-| General | Show in Dock | Switch | Activation policy Regular or Accessory |
+| General | Show in Dock | Switch | On: always Regular. Off: Regular while the dashboard or onboarding window is open, otherwise Accessory (D-169) |
 | General | Appearance | Select: Match system, Light, Dark | Sets theme in every window |
 | General (not in mock) | Check for updates automatically | Switch, on by default | The only network request StatGlass makes; off means no request at all |
 | General (not in mock) | Version and "Check now" | Text and button | Runs the updater check once |
@@ -748,7 +748,7 @@ Installable result: a working menu bar item with real values, a popover that ope
 App shell
 - [x] `AppState` with `HostRegistry`, the local `HostRecord`, `LocalSource` started at launch, the store opened; if the store fails to open, start in live-only mode with a `history_unavailable` flag (infra 5)
 - [x] Host UUID created on first run, persisted to `host-id` and the `hosts` table, read on later runs; `is_local = true` (infra 2)
-- [x] Accessory activation policy at start; Show in Dock switches between Accessory and Regular
+- [x] Accessory activation policy at start; Show in Dock switches between Accessory and Regular (since D-169 an open window also makes it Regular)
 - [x] Settings owner: `tauri-plugin-store` file written only from Rust, `get_settings`, `update_settings` with validation, `settings-changed` with a revision; engine-affecting changes reconfigure the ticker and collector set before the event fires (infra 8)
 - [x] Every command and event in 6.3 marked v1.0, exported with tauri-specta to `src/core/generated/`; every command takes `HostId` where data is per host (infra 2)
 - [x] Live channel registry keyed by window label and host: `subscribe_live` sends `Layout`, then `Backfill`, then frames; Rust stops sending when the window is hidden, minimized, occluded, or the display sleeps, and resumes with a fresh backfill (infra 8)

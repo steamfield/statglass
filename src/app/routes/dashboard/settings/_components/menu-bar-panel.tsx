@@ -96,7 +96,7 @@ function ShowIconRow({ shown }: { shown: boolean }) {
       <SettingsRow
         id="show-menu-bar-icon"
         label="Show menu-bar icon"
-        sub="Open StatGlass from Finder to show its dashboard when hidden."
+        sub="When it’s hidden, open StatGlass from Finder or Spotlight to see the dashboard."
       >
         <Switch
           checked={shown}

@@ -79,15 +79,8 @@ test("mixed density keeps focus and exposes expanded details without opening a d
   await expect(
     page.getByRole("button", { name: "Expand Containers" })
   ).toBeFocused();
-  await page.getByRole("button", { name: "Popover options" }).click();
-  // Choose the item from the keyboard: a pointer click waits for the menu's
-  // entrance animation to hold still across frames, and on CI's WebKit that
-  // wait stalled until the test timed out (three tries out of three).
-  await page.getByRole("menuitem", { name: "Collapse all" }).press("Enter");
+  await page.getByRole("button", { name: "Collapse CPU" }).click();
   await expect(page.getByText("User", { exact: true })).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: "Expand Containers" })
-  ).toBeVisible();
 });
 
 for (const host of ["default", "linux"]) {

@@ -75,6 +75,7 @@ const SIDEBAR: SidebarProps = {
   active: "cpu",
   status: { intervalMs: 2000, paused: false, onBattery: true },
   version: "0.4.0",
+  versionHref: "/dashboard/settings/general?focus=version",
 };
 
 describe("Sidebar", () => {

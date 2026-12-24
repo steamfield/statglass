@@ -4,7 +4,8 @@
 //!   minimum 1024 × 700, size and position remembered by tauri-plugin-window-state.
 //!   Closing hides it; after 10 seconds hidden it is destroyed. `open_dashboard(route)`
 //!   creates it at `route` (the URL path) or shows it and sends `NavigateRequested`.
-//! - `onboarding`: fixed 820 × 566, shown at launch while `onboarding.completed` is false.
+//! - `onboarding`: fixed 820 × 566, shown at launch, and when the app is opened again, while
+//!   `onboarding.completed` is false.
 //!
 //! Both report visibility to the live registry on show and hide, and through an occlusion
 //! observer for minimize and being covered (D-036, D-049).
@@ -20,6 +21,7 @@ use tauri::{
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 use tauri_specta::Event;
 
+use crate::dock;
 use crate::error::CommandError;
 use crate::ipc::NavigateRequested;
 use crate::state::AppState;
@@ -148,7 +150,8 @@ fn observe_occlusion(app: &AppHandle, window: &WebviewWindow) {
 fn observe_occlusion(_app: &AppHandle, _window: &WebviewWindow) {}
 
 /// Drops per-window observers when a window is destroyed.
-pub fn destroyed(label: &str) {
+pub fn destroyed(app: &AppHandle, label: &str) {
+    dock::window_closed(app, label);
     #[cfg(target_os = "macos")]
     crate::platform::appkit::remove_occlusion_observer(label);
     #[cfg(not(target_os = "macos"))]
@@ -166,12 +169,58 @@ fn check_route(route: &str) -> Result<(), CommandError> {
     }
 }
 
+/// Setup comes first until it is finished, unless the user closed it and has only the
+/// dashboard open: the Dock icon is then that window's, and has to bring it back.
+fn setup_first(onboarded: bool, setup_open: bool, dashboard_open: bool) -> bool {
+    !onboarded && (setup_open || !dashboard_open)
+}
+
+/// What opening the app shows: setup or the dashboard ([`setup_first`]).
+pub fn open_main(app: &AppHandle) -> anyhow::Result<()> {
+    let onboarded = app
+        .try_state::<AppState>()
+        .is_none_or(|s| s.settings.settings().onboarding.completed);
+    let open = |label| {
+        app.try_state::<dock::Dock>()
+            .is_some_and(|d| d.is_open(label))
+    };
+    if setup_first(onboarded, open(ONBOARDING), open(DASHBOARD)) {
+        show_onboarding(app)?;
+    } else {
+        open_dashboard(app, None)?;
+    }
+    Ok(())
+}
+
+/// The app was opened again while running: the Dock icon, Finder, Spotlight or a second
+/// launch.
+pub fn reopen(app: &AppHandle) {
+    if let Err(e) = open_main(app) {
+        tracing::warn!("opening the app again: {e:#}");
+    }
+}
+
 pub fn open_dashboard(app: &AppHandle, route: Option<&str>) -> Result<(), CommandError> {
     let _maintenance = crate::updates::maintenance(app)?;
     if let Some(r) = route {
         check_route(r)?;
     }
     bump(app);
+    // Closed here rather than by losing focus, which the popover may take back just after
+    // it opened.
+    #[cfg(target_os = "macos")]
+    if crate::popover::showing(app) {
+        crate::popover::hide(app);
+    }
+    dock::window_opened(app, DASHBOARD);
+    let shown = show_dashboard(app, route);
+    if shown.is_err() && app.get_webview_window(DASHBOARD).is_none() {
+        dock::window_closed(app, DASHBOARD);
+    }
+    shown
+}
+
+fn show_dashboard(app: &AppHandle, route: Option<&str>) -> Result<(), CommandError> {
     if let Some(w) = app.get_webview_window(DASHBOARD) {
         w.unminimize().map_err(window_err)?;
         w.show().map_err(window_err)?;
@@ -217,6 +266,7 @@ pub fn hide_dashboard(window: &Window) {
     if let Err(e) = window.hide() {
         tracing::warn!("hiding the dashboard: {e}");
     }
+    dock::window_closed(&app, DASHBOARD);
     set_visible(&app, DASHBOARD, false);
     // A scan never runs in the backgrounded app; the report stays until the window goes.
     if let Some(state) = app.try_state::<AppState>() {
@@ -243,15 +293,25 @@ pub fn hide_dashboard(window: &Window) {
     });
 }
 
-/// Shows the onboarding window on a first run. Runs in `setup`.
-pub fn show_onboarding_if_needed(app: &AppHandle) -> anyhow::Result<()> {
+/// Shows the onboarding window: on a first run, and when the app is opened again before
+/// setup is finished.
+fn show_onboarding(app: &AppHandle) -> anyhow::Result<()> {
     let _maintenance = crate::updates::maintenance(app)?;
-    let Some(state) = app.try_state::<AppState>() else {
-        return Ok(());
-    };
-    if state.settings.settings().onboarding.completed {
+    if let Some(w) = app.get_webview_window(ONBOARDING) {
+        w.unminimize()?;
+        w.show()?;
+        w.set_focus()?;
         return Ok(());
     }
+    dock::window_opened(app, ONBOARDING);
+    let shown = build_onboarding(app);
+    if shown.is_err() && app.get_webview_window(ONBOARDING).is_none() {
+        dock::window_closed(app, ONBOARDING);
+    }
+    shown
+}
+
+fn build_onboarding(app: &AppHandle) -> anyhow::Result<()> {
     let w = WebviewWindowBuilder::new(app, ONBOARDING, WebviewUrl::App("onboarding".into()))
         .title("Set up StatGlass")
         .inner_size(820.0, 566.0)
@@ -272,6 +332,15 @@ pub fn show_onboarding_if_needed(app: &AppHandle) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opening_the_app_shows_setup_until_only_the_dashboard_is_open() {
+        // (onboarded, setup window open, dashboard open)
+        assert!(setup_first(false, false, false), "first launch");
+        assert!(setup_first(false, true, true), "setup is still open");
+        assert!(!setup_first(false, false, true), "setup was closed");
+        assert!(!setup_first(true, false, false), "setup is finished");
+    }
 
     #[test]
     fn only_dashboard_routes() {

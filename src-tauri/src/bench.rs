@@ -297,7 +297,14 @@ fn open(app: &AppHandle, scenario: &Scenario) {
         Scenario::Tray => {}
         #[cfg(target_os = "macos")]
         Scenario::Popover => {
-            crate::popover::toggle(app, std::time::Instant::now(), crate::tray::TRAY_ID);
+            crate::popover::toggle(
+                app,
+                crate::popover::Click {
+                    at: std::time::Instant::now(),
+                    pointer: None,
+                },
+                crate::tray::TRAY_ID,
+            );
             disable_motion(app);
         }
         #[cfg(not(target_os = "macos"))]

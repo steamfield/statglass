@@ -1,4 +1,4 @@
-import type { CardDensity, PopoverSettings } from "@core/generated/types";
+import type { PopoverSettings } from "@core/generated/types";
 import { useCallback } from "react";
 import { toast } from "sonner";
 import { useSettings, useUpdateSettings } from "~/stores/settings-store";
@@ -23,13 +23,13 @@ export function usePopoverDensity() {
       const save = async () => {
         const result = await update({ popover: patch }).catch(
           (error: unknown) => {
-            console.error("[popover] options save failed", error);
+            console.error("[popover] card layout save failed", error);
             return null;
           }
         );
         if (result?.status === "ok") toast.dismiss("popover-density");
         else
-          toast.error("Popover options could not be saved.", {
+          toast.error("The card layout could not be saved.", {
             id: "popover-density",
             action: { label: "Retry", onClick: () => void save() },
           });
@@ -42,7 +42,5 @@ export function usePopoverDensity() {
     compact: (card: DisplayCard) => saved?.[card] === "compact",
     toggle: (card: DisplayCard) =>
       write({ [card]: saved?.[card] === "compact" ? "expanded" : "compact" }),
-    setAll: (density: CardDensity) =>
-      write(Object.fromEntries(POPOVER_CARDS.map((card) => [card, density]))),
   };
 }

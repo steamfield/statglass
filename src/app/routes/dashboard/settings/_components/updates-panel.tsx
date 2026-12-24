@@ -1,5 +1,5 @@
 /**
- * The Updates panel on the About tab: the running version and the two
+ * The Updates panel at the top of the General tab: the running version and the two
  * automatic-update switches.
  */
 import type { Settings } from "@core/generated/types";
@@ -12,7 +12,7 @@ import { UpdateRow } from "./update-row";
 const INSTALL_NEEDS_CHECKING = (
   <>
     Needs{" "}
-    <SettingsLink tab="about" row="check-updates">
+    <SettingsLink tab="general" row="check-updates">
       Check for updates automatically
     </SettingsLink>
     .

@@ -6,14 +6,14 @@ export interface PopoverFooterProps {
   /** `self.cpu` 60 s average, percent; `null` until the first sample. */
   selfCpuPct: number | null;
   onOpenDashboard: () => void;
-  onActivity: () => void;
+  onProcesses: () => void;
 }
 
-/** Popover footer: Open dashboard CTA, Activity, StatGlass's own CPU. */
+/** Popover footer: Open dashboard CTA, Processes, StatGlass's own CPU. */
 export function PopoverFooter({
   selfCpuPct,
   onOpenDashboard,
-  onActivity,
+  onProcesses,
 }: PopoverFooterProps) {
   return (
     <footer
@@ -27,13 +27,16 @@ export function PopoverFooter({
       <Button
         variant="outline"
         className="h-[30px] px-2.5 text-small"
-        onClick={onActivity}
+        onClick={onProcesses}
       >
-        Activity
+        Processes
       </Button>
       <span className="flex-1" />
-      <span className="figures whitespace-nowrap text-caption text-muted-foreground">
-        statglass {formatPercent(selfCpuPct, { decimals: 1 })} cpu
+      {/* Two lines: beside both buttons, one line is wider than the popover. */}
+      <span className="figures whitespace-nowrap text-right text-caption text-muted-foreground leading-[15px]">
+        StatGlass
+        <br />
+        {formatPercent(selfCpuPct, { decimals: 1 })} CPU
       </span>
     </footer>
   );

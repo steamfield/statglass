@@ -39,10 +39,10 @@ describe("Settings disabled-reason links", () => {
     },
     {
       name: "Install updates links to Check for updates while that is off",
-      tab: "about",
+      tab: "general",
       patch: { general: { check_updates: false } },
       link: "Check for updates automatically",
-      target: { tab: "about", row: "check-updates" },
+      target: { tab: "general", row: "check-updates" },
     },
     {
       name: "Set by Performance mode links to Performance mode",

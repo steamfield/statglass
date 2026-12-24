@@ -127,7 +127,7 @@ impl AppState {
         if force_battery {
             current.sampling.slow_on_battery = true;
         }
-        apply_activation_policy(app, current.general.show_in_dock);
+        crate::dock::set_always(app, current.general.show_in_dock);
         apply_theme(app, current.general.appearance);
         if current.onboarding.completed {
             reconcile_login_item(current.general.launch_at_login);
@@ -432,7 +432,7 @@ impl SettingsEffects for ShellEffects<'_> {
             }
         }
         if old.general.show_in_dock != new.general.show_in_dock {
-            apply_activation_policy(self.app, new.general.show_in_dock);
+            crate::dock::set_always(self.app, new.general.show_in_dock);
         }
         if old.general.appearance != new.general.appearance {
             apply_theme(self.app, new.general.appearance);
@@ -512,23 +512,6 @@ fn open_data_dir(
         tracing::warn!("restricting {}: {e}", settings.display());
     }
     (History::from_store(history), id)
-}
-
-/// Accessory (menu bar only) by default; Regular when "Show in Dock" is on.
-fn apply_activation_policy(app: &AppHandle, show_in_dock: bool) {
-    #[cfg(target_os = "macos")]
-    {
-        let policy = if show_in_dock {
-            tauri::ActivationPolicy::Regular
-        } else {
-            tauri::ActivationPolicy::Accessory
-        };
-        if let Err(e) = app.set_activation_policy(policy) {
-            tracing::warn!("setting the activation policy: {e}");
-        }
-    }
-    #[cfg(not(target_os = "macos"))]
-    let _ = (app, show_in_dock);
 }
 
 /// The native theme for every window, so vibrancy and `prefers-color-scheme` follow the

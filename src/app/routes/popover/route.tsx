@@ -23,11 +23,11 @@ import {
   LiveNetworkCard,
   LivePowerCard,
 } from "./_components/popover-cards";
-import { PopoverOptions } from "./_components/popover-options";
 import { PopoverScroll } from "./_components/popover-scroll";
 import { PopoverUptime } from "./_components/popover-uptime";
 import { POPOVER_CARDS, usePopoverDensity } from "./_hooks/use-popover-density";
 import { usePopoverSize } from "./_hooks/use-popover-size";
+import { useRestingFocus } from "./_hooks/use-resting-focus";
 import type { PresentationProps } from "./_lib/presentation-props";
 import { samplingPill } from "./_lib/sampling-pill";
 
@@ -55,7 +55,7 @@ function LiveFooter() {
     <PopoverFooter
       selfCpuPct={selfCpu}
       onOpenDashboard={() => void transport.openDashboard(null)}
-      onActivity={() => void transport.openDashboard("/dashboard/processes")}
+      onProcesses={() => void transport.openDashboard("/dashboard/processes")}
     />
   );
 }
@@ -83,11 +83,14 @@ export default function PopoverRoute() {
     ready,
     `${dockerLayout}:${slots.map((slot) => (slot.kind === "card" ? slot.card : slot.module)).join(":")}:${POPOVER_CARDS.map((card) => density.compact(card)).join(":")}`
   );
+  useRestingFocus(root);
 
   return (
-    <div
+    <section
       ref={root}
-      className="surface-vibrant flex h-svh flex-col overflow-hidden rounded-card text-foreground"
+      aria-label="StatGlass"
+      tabIndex={-1}
+      className="surface-vibrant flex h-svh flex-col overflow-hidden rounded-card text-foreground outline-none"
     >
       <PopoverHeader
         hostName={host?.display_name ?? ""}
@@ -103,7 +106,6 @@ export default function PopoverRoute() {
             settingsHref("monitoring", "performance-mode")
           )
         }
-        options={<PopoverOptions setAll={density.setAll} />}
       />
       <PopoverScroll
         onScrolledChange={setScrolled}
@@ -142,6 +144,6 @@ export default function PopoverRoute() {
           })}
       </PopoverScroll>
       <LiveFooter />
-    </div>
+    </section>
   );
 }

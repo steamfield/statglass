@@ -4,6 +4,15 @@ This file tracks where StatGlass is against the plan. Task-level checkboxes live
 
 Agents update this file whenever a phase starts or finishes. Each update adds a log entry: what changed, how it was verified, and anything left open. They also tick the matching checkboxes in the version doc.
 
+## Mac app behaviour sweep (2026-12-24)
+
+[Plan, review and native checks](../plans/sprint-macos-ux-sweep.md), decision D-169. The popover opens on the
+display that was clicked and with nothing focused, an open dashboard or setup window has a Dock icon and a ⌘-Tab
+entry, the popover's settings button opens Settings, and version and updates are first in Settings → General. The
+sidebar's version and the app menu lead there too. Checked with unit tests, WebKit screenshots on the mock
+transport and, for the Dock icon, a native build. Open: the native checks in the plan (two displays, focus ring),
+because the Mac was locked, and closing the dashboard in full screen.
+
 ## Mac performance and architecture audit (2026-12-23)
 
 [Plan, measurements and log](../plans/deliver-perf-audit.md). Most of the engine's CPU went to Apple's

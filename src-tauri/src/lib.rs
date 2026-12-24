@@ -14,6 +14,7 @@ mod calibration;
 mod cli_link;
 mod commands;
 mod disk_space;
+mod dock;
 mod docker;
 mod durable_usage;
 pub mod edition;
@@ -183,12 +184,14 @@ pub fn run() {
 
     let app = tauri::Builder::default()
         // First, so a second launch hands over before it opens anything: the running
-        // instance shows its dashboard and the new process exits (one writer per history
+        // instance shows its window and the new process exits (one writer per history
         // file, architecture.md infra 8; the store's lock is the backstop).
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if deferred_ui_launch(&args) { return; }
-            if let Err(e) = windows::open_dashboard(app, None) {
-                tracing::warn!("showing the dashboard for a second launch: {e}");
+            // This callback runs off the main thread, where windows have to be made.
+            let handle = app.clone();
+            if let Err(e) = app.run_on_main_thread(move || windows::reopen(&handle)) {
+                tracing::warn!("handling a second launch: {e}");
             }
         }))
         .plugin(tauri_plugin_opener::init())
@@ -220,9 +223,17 @@ pub fn run() {
                 "StatGlass starting"
             );
             builder.mount_events(app);
+            let background_restart = updates::take_background_restart(app.handle());
+            let bench_scenario = bench::scenario();
+            let opens_window = bench_scenario.is_none()
+                && startup::show_initial_windows(
+                    background_restart,
+                    deferred_ui_launch(std::env::args()),
+                    platform::launched_at_login(),
+                );
+            app.manage(dock::Dock::launching(opens_window));
             AppState::start(app.handle())?;
             windows::install_visibility_events(app.handle());
-            let background_restart = updates::take_background_restart(app.handle());
             updates::start(app.handle());
             app.manage(windows::DashboardLifecycle::default());
             app.manage(pairing::PairingState::default());
@@ -236,17 +247,15 @@ pub fn run() {
             remote::start(app.handle())?;
             query::start(app.handle());
             cli_link::repair(app.handle());
-            match bench::scenario() {
+            match bench_scenario {
                 Some(scenario) => bench::start(app.handle(), scenario),
                 None => {
-                    if startup::show_initial_windows(background_restart, deferred_ui_launch(std::env::args()), platform::launched_at_login()) {
-                        windows::show_onboarding_if_needed(app.handle())?;
-                        if app.state::<AppState>().settings.settings().onboarding.completed {
-                            windows::open_dashboard(app.handle(),None)?;
-                        }
+                    if opens_window {
+                        windows::open_main(app.handle())?;
                     }
                 },
             }
+            dock::launched(app.handle());
             Ok(())
         })
         .on_page_load(|webview, payload| {
@@ -261,14 +270,14 @@ pub fn run() {
             // app activating (D-033).
             #[cfg(target_os = "macos")]
             WindowEvent::Focused(false) if window.label() == popover::LABEL => {
-                popover::hide(window.app_handle());
+                popover::focus_lost(window.app_handle());
             }
             WindowEvent::CloseRequested { api, .. } if window.label() == windows::DASHBOARD => {
                 api.prevent_close();
                 windows::hide_dashboard(window);
             }
             WindowEvent::Destroyed => {
-                windows::destroyed(window.label());
+                windows::destroyed(window.app_handle(), window.label());
                 if let Some(state) = window.try_state::<AppState>() {
                     state.live.window_closed(window.label());
                     state.docker_streams.window_closed(&state, window.label());
@@ -307,9 +316,7 @@ pub fn run() {
         } => api.prevent_exit(),
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => {
-            if let Err(e) = windows::open_dashboard(app, None) {
-                tracing::warn!("reopening dashboard: {e}");
-            }
+            windows::reopen(app);
         }
         RunEvent::Exit => {
             remote::shutdown(app);
