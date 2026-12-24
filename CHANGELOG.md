@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.18.1](https://github.com/steamfield/statglass/compare/v0.18.0...v0.18.1) - 2026-12-23
+
+### Changed
+
+- The network collector leaves loopback TCP out and takes flow updates without per-flow
+  announcements, so NetworkStatistics no longer describes every connection. It falls
+  back to the earlier queries where the kernel refuses.
+- The engine tick, durable usage, history reader, usage writer and tray are split by
+  responsibility. Usage resources are named by type, and catalog reads share one copy.
+- Windows share one native visibility watcher, and unchanged Overview charts skip
+  redrawing.
+- `make perf`'s tray-only baseline is 0.20% (was 0.25%), with lower allocation ceilings.
+
+### Fixed
+
+- Per-app network usage counts the bytes a flow moved before its owner was known.
+- A window reads its visibility only after its listener is registered, so one hidden
+  while opening stops streaming. A failed registration is retried.
+
 ## [0.18.0](https://github.com/steamfield/statglass/compare/v0.17.0...v0.18.0) - 2026-12-23
 
 ### Added
