@@ -333,7 +333,8 @@ function SidebarVersion({
           : `Version ${version}`
       }
       onClick={(e) => {
-        if (!onNavigate || e.metaKey || e.ctrlKey) return;
+        if (!onNavigate) return;
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         e.preventDefault();
         onNavigate(href);
       }}

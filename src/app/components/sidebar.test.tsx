@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@tests/test-utils";
 import { describe, expect, it, vi } from "vitest";
@@ -244,6 +244,23 @@ describe("version link", () => {
       "/dashboard/settings/general?focus=version"
     );
   });
+
+  it.each(["metaKey", "ctrlKey", "shiftKey", "altKey"])(
+    "leaves a click with %s to the browser",
+    (modifier) => {
+      const onNavigate = vi.fn();
+      renderWithProviders(
+        <Sidebar
+          {...utilitiesSidebar}
+          version="0.18.1"
+          onNavigate={onNavigate}
+        />
+      );
+      const link = screen.getByRole("link", { name: "Version 0.18.1" });
+      fireEvent.click(link, { [modifier]: true });
+      expect(onNavigate).not.toHaveBeenCalled();
+    }
+  );
 
   it("says so when an update is waiting", () => {
     renderWithProviders(

@@ -98,7 +98,7 @@ Feedback (id `feedback`). Links to `about` go to General and its version row. Up
 The review changed the plan as follows; where this section and the text above differ, this is what was built.
 
 - R1: taking focus back must not reopen a popover the user closed. Escape, a second click and any other
-  mouse press within the 400 ms all leave it closed.
+  click or key press within the 400 ms all leave it closed.
 - R3: the update gate treats a minimized dashboard as open, a second launch is handled on the main thread,
   the launch policy is chosen once, and the Dock icon leaves one second after the last window closes.
 - F2: the version number stays and "Update" is added after it.

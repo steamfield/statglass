@@ -39,7 +39,7 @@ const MARGIN_PT: f64 = 8.0;
 /// A tray click this soon after the panel lost focus is the click that took the focus:
 /// the user meant "close", so it must not reopen the panel.
 const REOPEN_GUARD: Duration = Duration::from_millis(350);
-/// Losing key status this soon after opening, with no other click, is macOS moving focus to
+/// Losing key status this soon after opening, with no click or key press since, is macOS moving focus to
 /// the display whose menu bar was clicked. The panel takes key back once instead of closing.
 const SETTLE: Duration = Duration::from_millis(400);
 /// Open latencies kept for the p95.
@@ -148,8 +148,7 @@ struct Inner {
     pending_open: Option<Click>,
     /// What the showing panel hangs from.
     anchor: Option<Anchor>,
-    /// While the panel may still take key back: when it opened, and the mouse press count
-    /// then.
+    /// While the panel may still take key back: when it opened, and the press count then.
     settling: Option<(Instant, u32)>,
 }
 
@@ -199,7 +198,7 @@ impl Popover {
         None
     }
 
-    /// The panel is showing under `anchor`, opened when `presses` mouse presses had happened.
+    /// The panel is showing under `anchor`, opened when `presses` clicks and key presses had happened.
     fn shown(&self, anchor: Option<Anchor>, now: Instant, presses: u32) {
         let mut i = self.lock();
         i.anchor = anchor;
@@ -207,7 +206,7 @@ impl Popover {
     }
 
     /// Whether the showing panel, having just lost key status, takes it back. Once per
-    /// open, and never after another click.
+    /// open, and never after another click or key press (⌘-Tab).
     fn takes_key_back(&self, now: Instant, presses: u32) -> bool {
         self.lock().settling.take().is_some_and(|(opened, before)| {
             before == presses && now.saturating_duration_since(opened) < SETTLE
@@ -369,7 +368,10 @@ mod tests {
         assert!(p.takes_key_back(soon, 7));
         assert!(!p.takes_key_back(soon, 7), "once");
         p.shown(None, t, 7);
-        assert!(!p.takes_key_back(soon, 8), "the user clicked elsewhere");
+        assert!(
+            !p.takes_key_back(soon, 8),
+            "the user clicked elsewhere or pressed a key"
+        );
         p.shown(None, t, 7);
         assert!(!p.takes_key_back(t + SETTLE, 7), "too late");
     }

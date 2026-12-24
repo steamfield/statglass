@@ -179,7 +179,7 @@ fn toggle_panel(app: &AppHandle, click: Click, tray_id: &str) -> &'static str {
         tracing::warn!("status item frame unavailable; showing the popover where it was");
     }
     panel.show_and_make_key();
-    state.shown(anchor, Instant::now(), appkit::mouse_presses());
+    state.shown(anchor, Instant::now(), appkit::presses());
     set_visible(app, true);
     crate::star_prompt::record_engagement(app);
     probe_paint(app, &state, click.at);
@@ -219,7 +219,7 @@ pub fn focus_lost(app: &AppHandle) {
         }
         let settling = app
             .try_state::<Popover>()
-            .is_some_and(|p| p.takes_key_back(Instant::now(), appkit::mouse_presses()));
+            .is_some_and(|p| p.takes_key_back(Instant::now(), appkit::presses()));
         if settling {
             panel.make_key_window();
             // Without key status no later loss would be reported, so nothing would close it.

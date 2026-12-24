@@ -5249,7 +5249,7 @@ including the one a click on an inactive display's menu bar can cause.
    included, and Accessory otherwise. "Show in Dock" keeps it Regular all the time. `dock.rs` owns
    this. The icon goes one second after the last window closes, and not while the popover is showing.
 2. The popover opens on the display under the pointer at the click. If it loses focus within 400 ms
-   of opening without another mouse press, it takes focus back once instead of closing.
+   of opening without another click or key press, it takes focus back once instead of closing.
 3. Nothing in the popover is focused when it opens. Tab goes to the first control.
 4. The popover's settings button opens Settings. Collapse all and Expand all are gone; each card
    still collapses on its own.

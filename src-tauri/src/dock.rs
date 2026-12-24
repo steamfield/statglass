@@ -67,6 +67,21 @@ impl Inner {
         }
     }
 
+    fn opened(&mut self, label: &str) -> Change {
+        self.open.insert(label.to_owned());
+        self.change()
+    }
+
+    /// A window can report closing twice, when it is hidden and when it is destroyed. The
+    /// second must not restart a removal that is already scheduled.
+    fn closed(&mut self, label: &str) -> Change {
+        if self.open.remove(label) {
+            self.change()
+        } else {
+            Change::Nothing
+        }
+    }
+
     /// Whether the removal scheduled as `generation` still applies.
     fn hide_due(&self, generation: u64) -> bool {
         self.generation == generation && !self.wanted()
@@ -97,37 +112,35 @@ impl Dock {
 
 /// Applies "Show in Dock".
 pub fn set_always(app: &AppHandle, always: bool) {
-    update(app, |i| i.always = always);
+    update(app, |i| {
+        i.always = always;
+        i.change()
+    });
 }
 
 /// Setup is over: from here on only open windows and the setting count.
 pub fn launched(app: &AppHandle) {
-    update(app, |i| i.launching = false);
+    update(app, |i| {
+        i.launching = false;
+        i.change()
+    });
 }
 
 /// Call before the window is built or shown, so it opens as a normal app's window.
 pub fn window_opened(app: &AppHandle, label: &str) {
-    update(app, |i| {
-        i.open.insert(label.to_owned());
-    });
+    update(app, |i| i.opened(label));
 }
 
 /// The window was closed (hidden for good, destroyed, or never built). Repeats do nothing.
 pub fn window_closed(app: &AppHandle, label: &str) {
-    update(app, |i| {
-        i.open.remove(label);
-    });
+    update(app, |i| i.closed(label));
 }
 
-fn update(app: &AppHandle, edit: impl FnOnce(&mut Inner)) {
+fn update(app: &AppHandle, edit: impl FnOnce(&mut Inner) -> Change) {
     let Some(dock) = app.try_state::<Dock>() else {
         return;
     };
-    let change = {
-        let mut inner = dock.inner.lock_ok();
-        edit(&mut inner);
-        inner.change()
-    };
+    let change = edit(&mut dock.inner.lock_ok());
     match change {
         Change::Nothing => {}
         Change::Show => apply(app, true),
@@ -195,25 +208,15 @@ fn apply(_app: &AppHandle, _shown: bool) {}
 mod tests {
     use super::*;
 
-    fn open(i: &mut Inner, label: &str) -> Change {
-        i.open.insert(label.to_owned());
-        i.change()
-    }
-
-    fn close(i: &mut Inner, label: &str) -> Change {
-        i.open.remove(label);
-        i.change()
-    }
-
     #[test]
     fn the_icon_follows_the_windows() {
         let mut i = Inner::default();
         assert_eq!(i.change(), Change::Hide, "a menu-bar-only launch");
-        assert_eq!(open(&mut i, "dashboard"), Change::Show);
-        assert_eq!(open(&mut i, "dashboard"), Change::Nothing, "reopened");
-        assert_eq!(open(&mut i, "onboarding"), Change::Nothing);
-        assert_eq!(close(&mut i, "dashboard"), Change::Nothing, "one is left");
-        let Change::HideLater(generation) = close(&mut i, "onboarding") else {
+        assert_eq!(i.opened("dashboard"), Change::Show);
+        assert_eq!(i.opened("dashboard"), Change::Nothing, "reopened");
+        assert_eq!(i.opened("onboarding"), Change::Nothing);
+        assert_eq!(i.closed("dashboard"), Change::Nothing, "one is left");
+        let Change::HideLater(generation) = i.closed("onboarding") else {
             panic!("the last window closed");
         };
         assert!(i.hide_due(generation));
@@ -222,17 +225,30 @@ mod tests {
     #[test]
     fn reopening_in_time_keeps_the_icon() {
         let mut i = Inner::default();
-        open(&mut i, "dashboard");
-        let Change::HideLater(generation) = close(&mut i, "dashboard") else {
+        i.opened("dashboard");
+        let Change::HideLater(generation) = i.closed("dashboard") else {
             panic!("the last window closed");
         };
-        assert_eq!(open(&mut i, "dashboard"), Change::Nothing);
+        assert_eq!(i.opened("dashboard"), Change::Nothing);
         assert!(!i.hide_due(generation));
-        let Change::HideLater(second) = close(&mut i, "dashboard") else {
+        let Change::HideLater(second) = i.closed("dashboard") else {
             panic!("closed again");
         };
         assert!(!i.hide_due(generation), "only the latest close counts");
         assert!(i.hide_due(second));
+    }
+
+    #[test]
+    fn a_repeated_close_leaves_the_scheduled_removal_alone() {
+        let mut i = Inner::default();
+        i.opened("dashboard");
+        i.opened("onboarding");
+        i.closed("dashboard");
+        let Change::HideLater(generation) = i.closed("onboarding") else {
+            panic!("the last window closed");
+        };
+        assert_eq!(i.closed("dashboard"), Change::Nothing, "now destroyed");
+        assert!(i.hide_due(generation));
     }
 
     #[test]
@@ -242,7 +258,7 @@ mod tests {
             ..Inner::default()
         };
         assert_eq!(i.change(), Change::Show, "the settings loaded");
-        assert_eq!(open(&mut i, "dashboard"), Change::Nothing);
+        assert_eq!(i.opened("dashboard"), Change::Nothing);
         i.launching = false;
         assert_eq!(i.change(), Change::Nothing);
     }
@@ -254,8 +270,8 @@ mod tests {
             ..Inner::default()
         };
         assert_eq!(i.change(), Change::Show);
-        open(&mut i, "dashboard");
-        assert_eq!(close(&mut i, "dashboard"), Change::Nothing);
+        i.opened("dashboard");
+        assert_eq!(i.closed("dashboard"), Change::Nothing);
         i.always = false;
         assert!(matches!(i.change(), Change::HideLater(_)));
     }

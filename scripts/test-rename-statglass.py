@@ -13,6 +13,8 @@ SCRIPT = Path(__file__).with_name('rename-statglass.py')
 # A push from a linked worktree exports an absolute GIT_DIR. Inherited, it would point
 # `git init` and `git config` here at the real repository instead of the temp one.
 ENV = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+# Nor should the fixture commits depend on the developer's own config, such as signing.
+ENV['GIT_CONFIG_GLOBAL'] = os.devnull
 
 
 class RenameTests(unittest.TestCase):

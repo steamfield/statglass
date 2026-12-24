@@ -212,12 +212,23 @@ pub fn open_dashboard(app: &AppHandle, route: Option<&str>) -> Result<(), Comman
     if crate::popover::showing(app) {
         crate::popover::hide(app);
     }
+    let was_open = app
+        .try_state::<dock::Dock>()
+        .is_some_and(|d| d.is_open(DASHBOARD));
     dock::window_opened(app, DASHBOARD);
     let shown = show_dashboard(app, route);
-    if shown.is_err() && app.get_webview_window(DASHBOARD).is_none() {
+    // An open window can be minimized or on another Space, so only one that was closed
+    // before counts as still closed when it isn't visible.
+    if shown.is_err() && !was_open && !dashboard_visible(app) {
         dock::window_closed(app, DASHBOARD);
+        destroy_later(app);
     }
     shown
+}
+
+fn dashboard_visible(app: &AppHandle) -> bool {
+    app.get_webview_window(DASHBOARD)
+        .is_some_and(|w| w.is_visible().unwrap_or(true))
 }
 
 fn show_dashboard(app: &AppHandle, route: Option<&str>) -> Result<(), CommandError> {
@@ -273,6 +284,12 @@ pub fn hide_dashboard(window: &Window) {
         state.listeners.clear();
         state.disk_space.cancel();
     }
+    destroy_later(&app);
+}
+
+/// Destroys the hidden dashboard after [`DESTROY_AFTER`] unless it is shown again first.
+fn destroy_later(app: &AppHandle) {
+    let app = app.clone();
     let generation = bump(&app);
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(DESTROY_AFTER).await;

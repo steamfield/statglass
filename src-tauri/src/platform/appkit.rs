@@ -77,17 +77,18 @@ pub fn pointer() -> (f64, f64) {
     (p.x, p.y)
 }
 
-/// How many times a mouse button has gone down in this login session, in any app. Only
-/// differences between two calls mean anything.
-pub fn mouse_presses() -> u32 {
+/// How many times a mouse button or key has gone down in this login session, in any app.
+/// Only differences between two calls mean anything.
+pub fn presses() -> u32 {
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {
         fn CGEventSourceCounterForEventType(state: i32, event: u32) -> u32;
     }
     /// `kCGEventSourceStateCombinedSessionState`.
     const SESSION: i32 = 0;
-    /// `kCGEventLeftMouseDown` and `kCGEventRightMouseDown`.
-    const DOWN: [u32; 2] = [1, 3];
+    /// `kCGEventLeftMouseDown`, `kCGEventRightMouseDown`, `kCGEventOtherMouseDown` and
+    /// `kCGEventKeyDown`. Counts need no permission, unlike the events themselves.
+    const DOWN: [u32; 4] = [1, 3, 25, 10];
     DOWN.iter().fold(0, |n: u32, &event| {
         // SAFETY: a public CoreGraphics call that takes two plain integers and returns one.
         n.wrapping_add(unsafe { CGEventSourceCounterForEventType(SESSION, event) })
