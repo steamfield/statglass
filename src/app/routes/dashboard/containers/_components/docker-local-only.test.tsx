@@ -8,7 +8,7 @@ import { HostSelectionContext } from "~/lib/host-selection";
 import { HostStoreProvider } from "~/stores/host-store";
 import ContainerDetailRoute from "../detail-route";
 import ContainersRoute from "../route";
-import { DockerTimelineLane } from "./docker-surfaces";
+import { DockerTimelineLane } from "./docker-timeline-lane";
 
 it.each([ContainersRoute, ContainerDetailRoute])(
   "unmounts local Docker surfaces and stops their reads when switching to a remote host (%s)",

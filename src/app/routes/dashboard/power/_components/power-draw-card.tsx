@@ -66,9 +66,12 @@ const appStyle = (i: number) => ({
  */
 export function PowerDrawCard({ windowMs }: { windowMs: number }) {
   const components = usePowerComponents();
-  const railKeys = useLayout()?.byMetric.get("power.sensor") ?? [];
-  const rails = components ? [] : railKeys;
-  const v = useHeld([...HELD, ...rails]);
+  const layout = useLayout();
+  const rails = useMemo(() => {
+    const keys = components ? [] : (layout?.byMetric.get("power.sensor") ?? []);
+    return keys.map((key) => ({ key, label: railName(key) }));
+  }, [layout, components]);
+  const v = useHeld([...HELD, ...rails.map((rail) => rail.key)]);
   const system = v["power.system"] ?? null;
   const chart = useModuleChart(POWER_HERO.keys, windowMs, POWER_HERO.module, {
     brush: true,
@@ -110,9 +113,9 @@ export function PowerDrawCard({ windowMs }: { windowMs: number }) {
                     label: c.label,
                     value: formatWatts(v[c.metric]),
                   }))
-                : rails.map((k) => ({
-                    label: railName(k),
-                    value: formatWatts(v[k]),
+                : rails.map(({ key, label }) => ({
+                    label,
+                    value: formatWatts(v[key]),
                   }))
             }
           />

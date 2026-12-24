@@ -2,7 +2,6 @@
  * The metrics the popover's cards read, shared by every app that draws the
  * popover card stack. The desktop popover adds its own footer metric on top.
  */
-import type { SeriesSelector } from "@core/generated/types";
 
 /**
  * Every metric the popover cards read, in card order, so a live channel can
@@ -52,7 +51,3 @@ export const POPOVER_CARD_METRICS = [
   "battery.health",
   "battery.cycles",
 ] as const;
-
-/** {@link POPOVER_CARD_METRICS} as unlabelled series selectors. */
-export const POPOVER_CARD_SERIES: readonly SeriesSelector[] =
-  POPOVER_CARD_METRICS.map((metric) => ({ metric, labels: [] }));
