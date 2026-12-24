@@ -26,15 +26,18 @@
 //!
 //! In memory only, kept for [`USAGE_KEEP_MS`]: the longest chart window is an hour
 //! (D-091), so nothing older is ever asked for. It starts empty when the app starts and
-//! says so through [`UsageByApp::since_ms`].
+//! says so through [`UsageByApp::since_ms`]. Writing the ring is here; [`by_app`] and
+//! [`series`] read it.
+//!
+//! [`UsageByApp::since_ms`]: statglass_schema::usage::UsageByApp::since_ms
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use statglass_collect::ProcessSample;
-use statglass_schema::usage::{UsageApp, UsageByApp, UsageKey, UsageProc, UsageTotal};
-use statglass_schema::{Tier, ceil_to, floor_to};
+use statglass_schema::{Tier, floor_to};
 
+mod by_app;
 mod series;
 
 pub use series::{UsageSeries, UsageSeriesApp};
@@ -583,157 +586,6 @@ impl UsageRing {
         }
     }
 
-    /// Use per app over `[from_ms, to_ms)`, widened to whole buckets: the largest
-    /// `limit` by `by`. A process with no resolved app forms its own group under its
-    /// name.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "split when substantially changed; architecture refactor section 10"
-    )]
-    pub fn by_app(&self, from_ms: i64, to_ms: i64, by: UsageKey, limit: usize) -> UsageByApp {
-        let from = bucket_of(from_ms);
-        let to = ceil_to(to_ms, USAGE_BUCKET_MS);
-        #[derive(Default)]
-        struct AppSum {
-            used: Use,
-            mem_byte_s: f64,
-            present_ms: f64,
-            mem_peak_kib: u32,
-        }
-        let mut covered_ms = 0.0_f64;
-        let mut gpu_covered_ms = 0.0_f64;
-        let mut total = Use::default();
-        let mut app_sums: HashMap<u32, AppSum> = HashMap::new();
-        let mut proc_sums: HashMap<u32, (Use, u32)> = HashMap::new();
-        for b in &self.buckets {
-            if b.start < from || b.start >= to {
-                continue;
-            }
-            covered_ms += f64::from(b.covered_ms);
-            gpu_covered_ms += f64::from(b.gpu_covered_ms);
-            total.add(&b.total.wide());
-            for (id, s) in &b.apps {
-                let a = app_sums.entry(*id).or_default();
-                a.used.add(&s.used.wide());
-                a.mem_byte_s += f64::from(s.mem_byte_s);
-                a.present_ms += f64::from(s.present_ms);
-                a.mem_peak_kib = a.mem_peak_kib.max(s.mem_peak_kib);
-            }
-            for (id, s) in &b.procs {
-                let p = proc_sums.entry(*id).or_default();
-                p.0.add(&s.used.wide());
-                p.1 = p.1.max(s.mem_peak_kib);
-            }
-        }
-        let secs = covered_ms / 1_000.0;
-        let gpu_secs = gpu_covered_ms / 1_000.0;
-        let per_s = |v: f64| if secs > 0.0 { v / secs } else { 0.0 };
-        let cpu_pct = |u: &Use| per_s(u.cpu_s) * 100.0;
-        let gpu_pct = |u: &Use| (gpu_secs > 0.0).then(|| u.gpu_s / gpu_secs * 100.0);
-        let latest = self.latest_ms;
-
-        let mut apps: HashMap<u32, UsageApp> = HashMap::new();
-        let no_gpu = gpu_pct(&Use::default());
-        for (id, s) in &app_sums {
-            let Some(a) = app_entry(&mut apps, &self.apps, *id, no_gpu) else {
-                continue;
-            };
-            a.cpu_avg_pct = cpu_pct(&s.used);
-            a.gpu_avg_pct = gpu_pct(&s.used);
-            a.mem_peak_b = u64::from(s.mem_peak_kib) * 1_024;
-            a.mem_avg_b = if s.present_ms > 0.0 {
-                (s.mem_byte_s / (s.present_ms / 1_000.0)).round() as u64
-            } else {
-                0
-            };
-            a.read_b = s.used.read_b;
-            a.write_b = s.used.write_b;
-            a.energy_j = s.used.energy_j;
-            a.avg_w = per_s(s.used.energy_j);
-        }
-        for (id, (used, peak)) in &proc_sums {
-            let Some(p) = self.procs.get(id) else {
-                continue;
-            };
-            let Some(a) = app_entry(&mut apps, &self.apps, p.app, no_gpu) else {
-                continue;
-            };
-            a.processes.push(UsageProc {
-                pid: p.pid,
-                start_time_us: p.start_time_us,
-                name: p.name.to_string(),
-                cpu_avg_pct: cpu_pct(used),
-                gpu_avg_pct: gpu_pct(used),
-                mem_peak_b: u64::from(*peak) * 1_024,
-                read_b: used.read_b,
-                write_b: used.write_b,
-                energy_j: used.energy_j,
-                avg_w: per_s(used.energy_j),
-                running: Some(p.seen_ms) == latest,
-                app_main: p.app_main,
-            });
-        }
-        let key = |cpu: f64, gpu: Option<f64>, mem: u64, read: f64, write: f64, j: f64| match by {
-            UsageKey::Cpu => cpu,
-            UsageKey::Gpu => gpu.unwrap_or(0.0),
-            UsageKey::Memory => mem as f64,
-            UsageKey::Disk => read + write,
-            UsageKey::Energy => j,
-        };
-        let app_key = |a: &UsageApp| {
-            key(
-                a.cpu_avg_pct,
-                a.gpu_avg_pct,
-                a.mem_peak_b,
-                a.read_b,
-                a.write_b,
-                a.energy_j,
-            )
-        };
-        let proc_key = |p: &UsageProc| {
-            key(
-                p.cpu_avg_pct,
-                p.gpu_avg_pct,
-                p.mem_peak_b,
-                p.read_b,
-                p.write_b,
-                p.energy_j,
-            )
-        };
-        // A row that used none of the key (an app kept for its memory in a disk table)
-        // says nothing about it; the totals still count everyone.
-        let mut apps: Vec<UsageApp> = apps
-            .into_values()
-            .filter(|a| app_key(a) > 0.0)
-            .map(|mut a| {
-                a.processes.retain(|p| proc_key(p) > 0.0);
-                a.processes
-                    .sort_by(|x, y| proc_key(y).total_cmp(&proc_key(x)).then(x.pid.cmp(&y.pid)));
-                a
-            })
-            .collect();
-        apps.sort_by(|x, y| app_key(y).total_cmp(&app_key(x)).then(x.name.cmp(&y.name)));
-        apps.truncate(limit);
-        UsageByApp {
-            from_ms: from,
-            to_ms: to,
-            since_ms: self.since_ms,
-            complete_to_ms: latest.map(|l| floor_to(l, USAGE_BUCKET_MS)),
-            latest_ms: latest,
-            covered_ms: covered_ms.round() as i64,
-            gpu_covered_ms: gpu_covered_ms.round() as i64,
-            total: UsageTotal {
-                cpu_avg_pct: cpu_pct(&total),
-                gpu_avg_pct: gpu_pct(&total),
-                read_b: total.read_b,
-                write_b: total.write_b,
-                energy_j: total.energy_j,
-                avg_w: per_s(total.energy_j),
-            },
-            apps,
-        }
-    }
-
     /// Bytes the buckets hold, for the size budget (D-099).
     #[cfg(test)]
     fn bucket_bytes(&self) -> usize {
@@ -748,34 +600,14 @@ impl UsageRing {
     }
 }
 
-/// App `id`'s row in `apps`, started empty from its name in `names`.
-fn app_entry<'a>(
-    apps: &'a mut HashMap<u32, UsageApp>,
-    names: &HashMap<u32, App>,
-    id: u32,
-    gpu_avg_pct: Option<f64>,
-) -> Option<&'a mut UsageApp> {
-    let name = names.get(&id)?.name.to_string();
-    Some(apps.entry(id).or_insert_with(|| UsageApp {
-        name,
-        cpu_avg_pct: 0.0,
-        gpu_avg_pct,
-        mem_peak_b: 0,
-        mem_avg_b: 0,
-        read_b: 0.0,
-        write_b: 0.0,
-        energy_j: 0.0,
-        avg_w: 0.0,
-        processes: Vec::new(),
-    }))
-}
-
 fn kib(bytes: u64) -> u32 {
     u32::try_from(bytes / 1_024).unwrap_or(u32::MAX)
 }
 
 #[cfg(test)]
 mod tests {
+    use statglass_schema::usage::{UsageByApp, UsageKey};
+
     use super::*;
 
     pub(super) const T0: i64 = 1_700_000_000_000;

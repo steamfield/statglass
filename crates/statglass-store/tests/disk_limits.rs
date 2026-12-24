@@ -417,12 +417,13 @@ fn a_run_that_ended_paused_starts_unpaused_with_the_hole_closed() {
 /// `days` of usage detail, one 10 s bucket every five minutes with `procs` active
 /// processes of varied facts, so the detail outweighs the minute tier.
 fn fill_usage(w: &Writer, h: statglass_schema::HostId, start: i64, days: i64, procs: i32) {
+    use statglass_schema::durable_usage::PerMetric;
     use statglass_store::usage::*;
-    let cov = [UsageSourceCoverage {
+    let cov = PerMetric::from_fn(|_| UsageSourceCoverage {
         supported: true,
         measured_ms: 10_000,
         causes: 0,
-    }; 5];
+    });
     let facts = |n: i64| UsageFacts {
         cpu_seconds: (n * 7919 % 1000) as f64 / 100.0 + 0.5,
         mem_peak_bytes: (n * 104_729 % 1_000_000) as u64,

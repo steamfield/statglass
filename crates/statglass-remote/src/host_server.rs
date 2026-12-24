@@ -593,11 +593,11 @@ mod tests {
         let history = Arc::new(HistoryStore::open(dir.path()));
         let served = host();
         let writer = history.register_host(&served.record).unwrap();
-        let coverage = [UsageSourceCoverage {
+        let coverage = PerMetric::from_fn(|_| UsageSourceCoverage {
             supported: true,
             measured_ms: 10000,
             causes: 0,
-        }; RESOURCE_COUNT];
+        });
         let facts = UsageFacts {
             cpu_seconds: 1.0,
             present_ms: 10000,

@@ -3,7 +3,10 @@
 //! Ignored production storage fixture. No timing claims: suitable outside quiet CPU runs.
 mod common;
 use common::*;
-use statglass_schema::durable_usage::UsageIncompleteCause;
+use statglass_schema::durable_usage::{
+    HistoricalUsageMetric::{Gpu, Network},
+    PerMetric, UsageIncompleteCause,
+};
 use statglass_store::usage::*;
 use std::sync::Arc;
 
@@ -27,13 +30,13 @@ fn production_hourly_volume() {
             }
         }
         let at = T0 + tick * 10_000;
-        let mut source = [UsageSourceCoverage {
+        let mut source = PerMetric::from_fn(|_| UsageSourceCoverage {
             supported: true,
             measured_ms: 10_000,
             causes: 0,
-        }; 5];
+        });
         if tick % 31 == 0 {
-            source[4].causes = cause_mask(UsageIncompleteCause::UnresolvedIdentity);
+            source[Network].causes = cause_mask(UsageIncompleteCause::UnresolvedIdentity);
         }
         let mut b = UsageBucket {
             from_ms: at,
@@ -47,8 +50,8 @@ fn production_hourly_volume() {
         for (i, g) in generation.iter().enumerate() {
             let mut coverage = source;
             if i % 29 == 0 {
-                coverage[1].measured_ms = 8000;
-                coverage[1].causes |= cause_mask(UsageIncompleteCause::ReadFailed);
+                coverage[Gpu].measured_ms = 8000;
+                coverage[Gpu].causes |= cause_mask(UsageIncompleteCause::ReadFailed);
             }
             let cpu = if i % 20 == 0 {
                 0.01 * (1 + (tick / 3 + i as i64) % 17) as f64
@@ -83,7 +86,7 @@ fn production_hourly_volume() {
                 .map(|p| (16 + p as u64 % 64) * 1_048_576)
                 .sum();
             f.present_ms = 10_000;
-            for c in &mut f.coverage {
+            for (_, c) in f.coverage.iter_mut() {
                 c.measured_ms = c.measured_ms.min(10_000);
             }
             b.apps.push(UsageAppFacts {
@@ -233,7 +236,7 @@ fn production_retained_fill() {
         let tx = db.transaction().unwrap();
         let mut apps = std::collections::BTreeMap::<u64, UsageFacts>::new();
         let mut processes = std::collections::BTreeMap::<u64, UsageFacts>::new();
-        let mut source = [UsageSourceCoverage::default(); 5];
+        let mut source = PerMetric::<UsageSourceCoverage>::default();
         for at in (start..start + width).step_by(10_000) {
             let mut concurrent = vec![0_u64; 350];
             for slot in 0..1000_i64 {
@@ -251,14 +254,14 @@ fn production_retained_fill() {
                     0.0
                 };
                 let mem = (16 + slot as u64 % 64) * 1_048_576;
-                let mut cov = [UsageSourceCoverage {
+                let mut cov = PerMetric::from_fn(|_| UsageSourceCoverage {
                     supported: true,
                     measured_ms: 10_000,
                     causes: 0,
-                }; 5];
+                });
                 if slot % 29 == 0 {
-                    cov[1].measured_ms = 8000;
-                    cov[1].causes = cause_mask(UsageIncompleteCause::ReadFailed);
+                    cov[Gpu].measured_ms = 8000;
+                    cov[Gpu].causes = cause_mask(UsageIncompleteCause::ReadFailed);
                 }
                 let f = UsageFacts {
                     cpu_seconds: cpu,
@@ -279,14 +282,14 @@ fn production_retained_fill() {
                 apps.get_mut(&(i as u64 + 1)).unwrap().mem_peak_bytes =
                     apps[&(i as u64 + 1)].mem_peak_bytes.max(mem);
             }
-            for c in &mut source {
+            for (_, c) in source.iter_mut() {
                 c.supported = true;
                 c.measured_ms += 10_000;
             }
         }
         for f in apps.values_mut() {
             f.present_ms = width as u64;
-            for c in &mut f.coverage {
+            for (_, c) in f.coverage.iter_mut() {
                 c.measured_ms = c.measured_ms.min(width as u64);
             }
         }

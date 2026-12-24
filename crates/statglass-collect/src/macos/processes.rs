@@ -265,7 +265,7 @@ fn take_same(known: &mut HashMap<i32, Known>, pid: i32, start_ticks: u64) -> Opt
 
 impl Collector for Processes {
     fn id(&self) -> CollectorId {
-        CollectorId("processes")
+        CollectorId::PROCESSES
     }
 
     fn cadence(&self) -> Cadence {

@@ -17,16 +17,23 @@
 //!
 //! The engine's `impl` is split by concern: [`cadence`] (base tick and Performance
 //! mode), [`control`] (the handles other threads hold), [`tick`] (the per-tick path),
-//! [`persist`] (store writes), [`layout`] (layout and capabilities) and [`lifecycle`]
-//! (power, pause, settings, store swap and shutdown). [`parts`] holds what it runs on.
+//! [`demand`] (what a tick samples), [`sampling`] (reading the collectors, each in a
+//! [`slot`]), [`clock_step`] (steps and stalls), [`processes`] and [`usage`] (process rows
+//! and per-app usage), [`persist`] (store writes), [`layout`] (layout and capabilities) and
+//! [`lifecycle`] (power, pause, settings, store swap and shutdown). [`parts`] holds what it
+//! runs on.
 
 mod cadence;
+mod clock_step;
 mod control;
+mod demand;
 mod layout;
 mod lifecycle;
 mod parts;
 mod persist;
 mod processes;
+mod sampling;
+mod slot;
 mod tick;
 mod usage;
 
@@ -43,15 +50,17 @@ use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{Arc, Mutex};
 
 use crossbeam_channel::Receiver;
-use statglass_collect::{Collector, Every, Probe, SampleBuf, Tick};
+use statglass_collect::{Every, SampleBuf, Tick};
 use statglass_schema::{
-    AlertSettings, Capabilities, Catalog, DetectorThresholds, Event, HostId, Module, SeriesKey,
-    Settings,
+    AlertSettings, Capabilities, Catalog, DetectorThresholds, Event, HostId, Module, Settings,
 };
 use statglass_store::BucketRow;
 
 use self::control::{NO_PROCESS_INTEREST, Shared};
 use self::layout::{Layout, Reprobe};
+use self::processes::RankedProcess;
+use self::sampling::Reading;
+use self::slot::Slot;
 use crate::bus::EngineStatus;
 use crate::clock::ClockReading;
 use crate::detect::Detectors;
@@ -136,33 +145,6 @@ impl RateLimit {
     }
 }
 
-struct Slot {
-    collector: Box<dyn Collector>,
-    probe: Option<Probe>,
-    /// Sampled at all: some of its probed series are in the layout, or it produces no
-    /// series (process rows) and none of its modules is switched off.
-    active: bool,
-    /// When it was last sampled, for its cadence's minimum period.
-    every: Every,
-    /// Sampled since its [`Cadence::OnDemand`] interest began; it is released when the
-    /// interest ends.
-    ///
-    /// [`Cadence::OnDemand`]: statglass_collect::Cadence::OnDemand
-    demanded: bool,
-    /// The collector's `series_revision` as of its last probe.
-    revision: u64,
-    errors: RateLimit,
-}
-
-impl Slot {
-    fn keys(&self) -> &[SeriesKey] {
-        match &self.probe {
-            Some(Probe::Supported(keys)) => keys,
-            _ => &[],
-        }
-    }
-}
-
 /// The sampler. Build it with [`Engine::new`], then either [`Engine::spawn`] it on its
 /// own thread or, in tests, call [`Engine::start`] and [`Engine::pump`].
 pub struct Engine {
@@ -178,20 +160,8 @@ pub struct Engine {
     shared: Arc<Shared>,
 
     layout: Layout,
-    latest: Vec<f32>,
-    /// When each series in `latest` was sampled (`i64::MIN`: never).
-    sampled_at: Vec<i64>,
-    /// When each slot's collector last read the OS (its `sample` ran, whether or not it
-    /// produced values), `i64::MIN` when it has no baseline: never sampled, re-probed,
-    /// released, or inactive on a tick. A span average or rate covers the time since
-    /// that read, not since the series' previous value (D-092).
-    slot_sampled_at: Vec<i64>,
-    /// For each series sampled this tick, the span its value covers for the rollups (ms):
-    /// the time since its collector's previous read; 0 when there was none, and then the
-    /// series' current period counts. Reused.
-    span_ms: Vec<i64>,
-    /// Each slot's minimum period on the current tick, for held-value staleness.
-    slot_period: Vec<u32>,
+    /// Each series' last value, in layout order; `None`: never sampled.
+    readings: Vec<Option<Reading>>,
     /// Each series' sampling period on the current tick, in layout order: the larger of
     /// its catalog period, its collector's current period and the base tick. Reused.
     series_period: Vec<u32>,
@@ -231,7 +201,7 @@ pub struct Engine {
     /// D-070). Cleared when another store is attached; shown as
     /// [`EngineStatus::history_held_until`].
     ///
-    /// [`MAX_PERSIST_HOLD_MS`]: tick::MAX_PERSIST_HOLD_MS
+    /// [`MAX_PERSIST_HOLD_MS`]: clock_step::MAX_PERSIST_HOLD_MS
     persist_from: Option<i64>,
     /// The cut of a `discard_from` the store has not confirmed. Retried before persisting
     /// resumes; the hold stays until it succeeds.
@@ -245,6 +215,8 @@ pub struct Engine {
     /// Bumped on every wall-clock step; frames carry it (`LiveFrame::timeline`).
     timeline: u32,
     last_proc_bucket: Option<i64>,
+    /// Every process of a snapshot by CPU use, reused across snapshots.
+    by_cpu: Vec<RankedProcess>,
     /// Paces process sampling to the period windows asked for.
     proc_every: Every,
     /// When GPU time next joins a process sample with no GPU view open (D-099),
@@ -283,19 +255,7 @@ impl Engine {
             ports: AtomicBool::new(false),
             net_history: AtomicBool::new(true),
         });
-        let slots = parts
-            .collectors
-            .into_iter()
-            .map(|collector| Slot {
-                collector,
-                probe: None,
-                active: false,
-                every: Every::new(0),
-                demanded: false,
-                revision: 0,
-                errors: RateLimit::default(),
-            })
-            .collect();
+        let slots = parts.collectors.into_iter().map(Slot::new).collect();
         let interval_ms = settings.interval_ms;
         let detect = Detectors::new(DetectorThresholds::DEFAULT, &settings.alerts);
         Self {
@@ -310,11 +270,7 @@ impl Engine {
             sink,
             shared,
             layout: Layout::empty(),
-            latest: Vec::new(),
-            sampled_at: Vec::new(),
-            slot_sampled_at: Vec::new(),
-            span_ms: Vec::new(),
-            slot_period: Vec::new(),
+            readings: Vec::new(),
             series_period: Vec::new(),
             holds: Arc::from([]),
             scratch: Vec::new(),
@@ -338,6 +294,7 @@ impl Engine {
             clock_gap: None,
             timeline: 0,
             last_proc_bucket: None,
+            by_cpu: Vec::new(),
             proc_every: Every::new(0),
             gpu_always_next_ns: 0,
             proc_gpu_span_ms: None,
@@ -409,7 +366,6 @@ impl Engine {
         for slot in &mut self.slots {
             slot.run_probe();
         }
-        self.slot_sampled_at = vec![i64::MIN; self.slots.len()];
         self.rebuild_layout();
         self.update_caps();
         self.power.start(self.inbox.clone());

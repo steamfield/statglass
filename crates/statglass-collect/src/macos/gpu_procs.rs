@@ -46,6 +46,7 @@ use core_foundation_sys::number::{
     CFNumberGetTypeID, CFNumberGetValue, CFNumberRef, kCFNumberSInt64Type,
 };
 use core_foundation_sys::string::{CFStringGetCString, CFStringGetTypeID, kCFStringEncodingUTF8};
+use statglass_schema::durable_usage::{HistoricalUsageMetric, UsageIncompleteCause};
 use statglass_schema::{Entitlement, Module, UnsupportedReason};
 
 use super::iokit::{IoObject, Key, matching_services};
@@ -53,7 +54,7 @@ use crate::{
     Cadence, CollectError, Collector, CollectorId, Interest, Probe, ProcessGpu, SampleBuf, Tick,
 };
 
-pub const ID: CollectorId = CollectorId("gpu_per_process");
+pub const ID: CollectorId = CollectorId::GPU_PER_PROCESS;
 
 const ACCELERATOR: &std::ffi::CStr = c"IOAccelerator";
 
@@ -420,32 +421,22 @@ impl Collector for GpuPerProcess {
         let prev = self.last_ns.replace(tick.continuous_ns);
         let (true, Some(prev)) = (measured, prev) else {
             out.set_usage_observation(
-                1,
+                HistoricalUsageMetric::Gpu,
                 crate::UsageObservation {
                     span_ms: 0,
-                    causes: [
-                        Some(statglass_schema::durable_usage::UsageIncompleteCause::NoBaseline),
-                        None,
-                        None,
-                        None,
-                    ],
+                    causes: [Some(UsageIncompleteCause::NoBaseline), None, None, None],
                 },
             );
             return Ok(());
         };
         let wall_ns = tick.continuous_ns.saturating_sub(prev);
         let causes = if self.ledger.kept_last || !self.ledger.primed {
-            [
-                Some(statglass_schema::durable_usage::UsageIncompleteCause::ReadFailed),
-                None,
-                None,
-                None,
-            ]
+            [Some(UsageIncompleteCause::ReadFailed), None, None, None]
         } else {
             [None; 4]
         };
         out.set_usage_observation(
-            1,
+            HistoricalUsageMetric::Gpu,
             crate::UsageObservation {
                 span_ms: wall_ns / 1_000_000,
                 causes,

@@ -2,9 +2,10 @@ use super::*;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use statglass_collect::{Cadence, CollectError, CollectorId};
+use statglass_collect::{Cadence, CollectError, Collector, CollectorId, Probe};
 use statglass_schema::{
-    AlertCause, AlertRule, Cmp, Condition, Entitlement, EventDetail, OsKind, SeriesSelector,
+    AlertCause, AlertRule, Cmp, Condition, Entitlement, EventDetail, OsKind, SeriesKey,
+    SeriesSelector,
 };
 
 use crate::test_support::bare_host;

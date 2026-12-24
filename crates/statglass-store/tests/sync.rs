@@ -28,7 +28,7 @@ use statglass_store::{
     CursorPage, CursorRead, HistoryQuery, HistoryResult, IngestReport, PageEvent, PageGap,
     PageLayout, PageRow, Reader, Retention, Store, StoreError, TierChoice,
     docker::{DockerBatch, DockerEntity, DockerOutcome},
-    usage::{UsageBucket, UsageSourceCoverage},
+    usage::UsageBucket,
 };
 use tracing::{Level, Metadata, Subscriber, field, span};
 use uuid::Uuid;
@@ -1006,7 +1006,7 @@ fn sync_rolls_back_alerts_and_cursor_when_usage_flush_fails() {
             UsageBucket {
                 from_ms: T0,
                 to_ms: T0 + 10_000,
-                source: [UsageSourceCoverage::default(); 5],
+                source: Default::default(),
                 apps: vec![],
                 processes: vec![],
                 uncertain_network: vec![],

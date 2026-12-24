@@ -1,5 +1,5 @@
 //! Durable interval usage facts (D-120). Recorder inputs precede any floor or ranking.
-//! Resource arrays consistently use CPU, GPU, RAM, CPU energy, network order.
+//! Per-resource values are kept in a [`PerMetric`], whose order is the file format's.
 
 pub(crate) mod codec;
 pub(crate) mod frames;
@@ -9,9 +9,8 @@ pub(crate) const SCHEMA: &str = include_str!("schema.sql");
 
 use std::sync::Arc;
 
-use statglass_schema::durable_usage::{UsageIncompleteCause, UsageNetworkUncertainty};
+use statglass_schema::durable_usage::{PerMetric, UsageIncompleteCause, UsageNetworkUncertainty};
 
-pub const RESOURCE_COUNT: usize = 5;
 pub const USAGE_BUCKET_MS: i64 = 10_000;
 /// Process-detail floor (D-121): below 0.1% of one core, no GPU and under 100 MB peak
 /// RAM, a process instance keeps no row of its own. App facts keep it.
@@ -27,6 +26,15 @@ pub struct UsageSourceCoverage {
     pub causes: u32,
 }
 
+impl UsageSourceCoverage {
+    /// Folds in the coverage of a disjoint time interval.
+    pub fn merge(&mut self, other: &Self) {
+        self.supported |= other.supported;
+        self.measured_ms = self.measured_ms.saturating_add(other.measured_ms);
+        self.causes |= other.causes;
+    }
+}
+
 /// Mergeable observations; no display averages, holds or inferred absent zeros.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UsageFacts {
@@ -39,7 +47,7 @@ pub struct UsageFacts {
     pub present_ms: u64,
     pub network_rx_bytes: u64,
     pub network_tx_bytes: u64,
-    pub coverage: [UsageSourceCoverage; RESOURCE_COUNT],
+    pub coverage: PerMetric<UsageSourceCoverage>,
 }
 
 impl UsageFacts {
@@ -53,10 +61,8 @@ impl UsageFacts {
         self.present_ms = self.present_ms.saturating_add(other.present_ms);
         self.network_rx_bytes = self.network_rx_bytes.saturating_add(other.network_rx_bytes);
         self.network_tx_bytes = self.network_tx_bytes.saturating_add(other.network_tx_bytes);
-        for (a, b) in self.coverage.iter_mut().zip(other.coverage) {
-            a.supported |= b.supported;
-            a.measured_ms = a.measured_ms.saturating_add(b.measured_ms);
-            a.causes |= b.causes;
+        for (metric, coverage) in self.coverage.iter_mut() {
+            coverage.merge(&other.coverage[metric]);
         }
     }
 
@@ -92,7 +98,7 @@ pub struct UsageProcessFacts {
 pub struct UsageBucket {
     pub from_ms: i64,
     pub to_ms: i64,
-    pub source: [UsageSourceCoverage; RESOURCE_COUNT],
+    pub source: PerMetric<UsageSourceCoverage>,
     pub apps: Vec<UsageAppFacts>,
     pub processes: Vec<UsageProcessFacts>,
     /// Raw uncertainty records, normally records=1. Exact totals exclude these bytes.
@@ -196,7 +202,7 @@ pub(crate) fn validate_bucket(bucket: &UsageBucket) -> crate::Result<()> {
             || facts
                 .coverage
                 .iter()
-                .any(|c| c.measured_ms > USAGE_BUCKET_MS as u64)
+                .any(|(_, c)| c.measured_ms > USAGE_BUCKET_MS as u64)
         {
             return Err(StoreError::Usage("invalid usage facts or duration".into()));
         }
@@ -204,7 +210,7 @@ pub(crate) fn validate_bucket(bucket: &UsageBucket) -> crate::Result<()> {
     if bucket
         .source
         .iter()
-        .any(|c| c.measured_ms > USAGE_BUCKET_MS as u64)
+        .any(|(_, c)| c.measured_ms > USAGE_BUCKET_MS as u64)
     {
         return Err(StoreError::Usage("invalid source duration".into()));
     }
@@ -230,6 +236,8 @@ impl UsageCommits {
 
 #[cfg(test)]
 mod tests {
+    use statglass_schema::durable_usage::HistoricalUsageMetric::Cpu;
+
     use super::*;
 
     #[test]
@@ -260,17 +268,17 @@ mod tests {
     #[test]
     fn a_full_duration_retains_source_incompleteness_when_rolled_up() {
         let mut a = UsageFacts::default();
-        a.coverage[0] = UsageSourceCoverage {
+        a.coverage[Cpu] = UsageSourceCoverage {
             supported: true,
             measured_ms: 10000,
             causes: 0,
         };
         let mut b = a.clone();
-        b.coverage[0].causes = cause_mask(UsageIncompleteCause::UnreadableProcess);
+        b.coverage[Cpu].causes = cause_mask(UsageIncompleteCause::UnreadableProcess);
         a.merge(&b);
-        assert_eq!(a.coverage[0].measured_ms, 20000);
+        assert_eq!(a.coverage[Cpu].measured_ms, 20000);
         assert_eq!(
-            causes(a.coverage[0].causes),
+            causes(a.coverage[Cpu].causes),
             vec![UsageIncompleteCause::UnreadableProcess]
         );
     }
