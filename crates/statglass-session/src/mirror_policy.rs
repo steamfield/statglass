@@ -1,13 +1,12 @@
-//! What a mirror keeps and syncs: which tiers, how far back, its retention and how an
-//! Auto history query resolves against it.
+//! What a mirror keeps and syncs: which tiers, how far back, and its retention.
 use statglass_schema::Tier;
-use statglass_store::{Retention, TierChoice};
+use statglass_store::Retention;
 
 /// The desktop's sync tiers, finest first.
 const DESKTOP_TIERS: [Tier; 3] = [Tier::S10, Tier::M1, Tier::M15];
 const M15_MS: i64 = 30 * Retention::DAY_MS;
 
-/// What a mirror keeps and syncs: tiers, floors, retention and the Auto history choice.
+/// What a mirror keeps and syncs: tiers, floors and retention.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MirrorPolicy {
     budget_mb: u32,
@@ -46,11 +45,6 @@ impl MirrorPolicy {
             ..Retention::mirror_default()
         }
     }
-
-    /// The tier choice an Auto history query uses against this mirror.
-    pub fn auto_choice(&self) -> TierChoice {
-        TierChoice::Auto
-    }
 }
 
 #[cfg(test)]
@@ -76,6 +70,5 @@ mod tests {
                 ..Retention::mirror_default()
             }
         );
-        assert_eq!(policy.auto_choice(), TierChoice::Auto);
     }
 }

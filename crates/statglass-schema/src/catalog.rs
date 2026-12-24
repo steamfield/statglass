@@ -7,6 +7,8 @@
 //! Cadence and entitlement are not here: they belong to the collector that produces the
 //! metric (`statglass-collect`), since one collector can produce several metrics.
 
+use std::sync::LazyLock;
+
 use serde::{Deserialize, Serialize};
 
 use crate::series::{MetricId, SeriesKey};
@@ -442,7 +444,10 @@ pub enum CatalogError {
     },
 }
 
-/// An indexed view of a metric catalog. Build it once (it sorts an index) and share it.
+static SHARED: LazyLock<Catalog> = LazyLock::new(Catalog::builtin);
+
+/// An indexed view of a metric catalog. Building one sorts an index, so read the built-in
+/// catalog through [`Catalog::shared`].
 #[derive(Clone, Debug)]
 pub struct Catalog {
     defs: &'static [MetricDef],
@@ -451,7 +456,12 @@ pub struct Catalog {
 }
 
 impl Catalog {
-    /// The built-in v1 catalog.
+    /// The built-in v1 catalog, built on first use and shared by the whole process.
+    pub fn shared() -> &'static Self {
+        &SHARED
+    }
+
+    /// A new copy of the built-in v1 catalog, for a caller that has to own one.
     pub fn builtin() -> Self {
         Self::new(CATALOG)
     }

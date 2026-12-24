@@ -96,7 +96,7 @@ pub fn host_vitals(
         ..Default::default()
     };
     let Some(frame) = frame else { return out };
-    let snapshot = match frame.snapshot(host, &Catalog::builtin()) {
+    let snapshot = match frame.snapshot(host, Catalog::shared()) {
         Ok(snapshot) => snapshot,
         Err(error) => {
             if let Some(suppressed) = warning_limit.check(Instant::now()) {

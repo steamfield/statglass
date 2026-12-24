@@ -97,7 +97,7 @@ pub fn disk_io_page(
         ],
         gaps: gaps.clone(),
     };
-    let catalog = Catalog::builtin();
+    let catalog = Catalog::shared();
     let defs: Vec<_> = ["disk.read_total", "disk.write_total"]
         .iter()
         .filter_map(|id| catalog.get(id))
