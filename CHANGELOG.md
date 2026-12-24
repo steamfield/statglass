@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.18.2](https://github.com/steamfield/statglass/compare/v0.18.1...v0.18.2) - 2026-12-24
+
+### Added
+
+- A Dock icon and ⌘-Tab entry while the dashboard or setup window is open (D-169).
+- "Check for Updates…" in the app menu, and a sidebar version that links to updates and
+  says when one is waiting.
+
+### Changed
+
+- The popover's settings button opens Settings; its Collapse all and Expand all menu is
+  gone.
+- Version and updates are the first panel of Settings → General. The About tab is now
+  Feedback.
+- Automatic updates treat a minimized dashboard as open.
+
+### Fixed
+
+- The popover opens on the display that was clicked, and takes focus back once if macOS
+  moves it to that display right after opening.
+- Nothing in the popover is focused when it opens.
+- Opening the app again during setup returns to setup.
+- The store opens with the Docker hard cap instead of a default allowance, so a restart
+  no longer trims Docker history over 30 MB.
+- The rename script's test no longer writes to the real repository's git config when
+  pushing from a linked worktree.
+
 ## [0.18.1](https://github.com/steamfield/statglass/compare/v0.18.0...v0.18.1) - 2026-12-23
 
 ### Changed
