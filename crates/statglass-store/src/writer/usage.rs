@@ -187,15 +187,18 @@ impl State {
         if name.is_empty() || name.len() > 1024 || name.contains('\0') {
             return Err(StoreError::Usage("invalid app identity".into()));
         }
-        // The update always runs, so a row comes back whether or not the app was known.
-        let id = self
-            .conn
+        // Not `RETURNING id`: SQLite builds a temporary table for it on every run, which costs
+        // more than the lookup.
+        self.conn
             .prepare_cached(
                 "INSERT INTO usage_apps(host_id,name,last_ms) VALUES(?1,?2,?3)
-                 ON CONFLICT(host_id,name) DO UPDATE SET last_ms=max(last_ms,excluded.last_ms)
-                 RETURNING id",
+                 ON CONFLICT(host_id,name) DO UPDATE SET last_ms=max(last_ms,excluded.last_ms)",
             )?
-            .query_row(params![host, name, at], |r| r.get(0))?;
+            .execute(params![host, name, at])?;
+        let id = self
+            .conn
+            .prepare_cached("SELECT id FROM usage_apps WHERE host_id=?1 AND name=?2")?
+            .query_row(params![host, name], |r| r.get(0))?;
         ids.insert(name.to_owned(), id);
         Ok(id)
     }
@@ -209,25 +212,30 @@ impl State {
         process: &UsageProcessFacts,
         at: i64,
     ) -> Result<i64> {
-        // The update always runs, so a row comes back whether or not the process was known.
-        let id = self
-            .conn
+        // Two statements for the same reason as `usage_app_id`.
+        self.conn
             .prepare_cached(
                 "INSERT INTO usage_processes(host_id,app_id,pid,start_time_us,name,last_ms)
                  VALUES(?1,?2,?3,?4,?5,?6)
                  ON CONFLICT(host_id,app_id,pid,start_time_us)
-                 DO UPDATE SET last_ms=max(last_ms,excluded.last_ms)
-                 RETURNING id",
+                 DO UPDATE SET last_ms=max(last_ms,excluded.last_ms)",
+            )?
+            .execute(params![
+                host,
+                app,
+                process.pid,
+                process.start_time_us,
+                &*process.name,
+                at
+            ])?;
+        let id = self
+            .conn
+            .prepare_cached(
+                "SELECT id FROM usage_processes
+                 WHERE host_id=?1 AND pid=?2 AND start_time_us=?3 AND app_id=?4",
             )?
             .query_row(
-                params![
-                    host,
-                    app,
-                    process.pid,
-                    process.start_time_us,
-                    &*process.name,
-                    at
-                ],
+                params![host, process.pid, process.start_time_us, app],
                 |r| r.get(0),
             )?;
         Ok(id)
