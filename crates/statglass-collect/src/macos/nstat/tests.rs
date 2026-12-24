@@ -673,6 +673,43 @@ fn rejects_missing_or_mistyped_values() {
     );
 }
 
+#[test]
+fn updates_need_both_protocols_and_announced_needs_one() {
+    let ok = |mode: Mode, tcp, udp| mode.check_added(tcp, udp).is_ok();
+    assert!(ok(Mode::Updates, 1, 1));
+    // UDP alone would read as every app moving no TCP bytes.
+    assert!(!ok(Mode::Updates, 0, 1));
+    assert!(!ok(Mode::Updates, 1, 0));
+    assert!(ok(Mode::Announced, 0, 1));
+    assert!(ok(Mode::Announced, 1, 0));
+    assert!(!ok(Mode::Announced, 0, 0));
+}
+
+#[test]
+fn a_manager_that_updates_do_not_work_on_is_opened_announced() {
+    let refused = || CollectError::Os {
+        call: "add",
+        code: 0,
+    };
+    let timeout = || CollectError::Timeout { call: "query" };
+    let mut timeouts = 0;
+    let mut keep = |tried| keep_updates::<()>(tried, &mut timeouts).map(|s| s.is_some());
+    assert!(keep(Ok(((), true))).unwrap());
+    assert!(!keep(Ok(((), false))).unwrap(), "taken and ignored");
+    assert!(!keep(Err(refused())).unwrap());
+    // A slow query is retried; one that never completes is not retried forever.
+    for _ in 1..FAIL_LIMIT {
+        assert!(matches!(
+            keep(Err(timeout())),
+            Err(CollectError::Timeout { .. })
+        ));
+    }
+    assert!(!keep(Err(timeout())).unwrap());
+    // Any answer in between starts the count again.
+    assert!(keep(Ok(((), true))).unwrap());
+    assert!(keep(Err(timeout())).is_err());
+}
+
 /// Reads the live framework while the machine moves traffic, and prints the top
 /// processes by bytes over a few seconds next to the closed-flow and fresh-flow
 /// counts. Compare with `nettop -P -L 1 -J bytes_in,bytes_out` run over the same span
@@ -813,6 +850,8 @@ fn live_slow_download_is_charged_in_full() {
         };
         let mut buf = SampleBuf::new();
         c.sample(&tick(0), &mut buf).unwrap();
+        let mode = c.session.as_ref().unwrap().mode();
+        assert_eq!(mode == Mode::Updates, updates, "opened as {mode:?}");
         let mut curl = std::process::Command::new("/usr/bin/curl")
             .args(["-sS", "-o", "/dev/null", "--limit-rate", "800k"])
             .arg(format!("https://speed.cloudflare.com/__down?bytes={BYTES}"))

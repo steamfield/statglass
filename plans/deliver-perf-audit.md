@@ -136,6 +136,16 @@ Depends on: phase 1
 - `make rust-perf`'s engine-core allocation ceiling (12) fails on noisy runs, at 11 to 14: it follows
   how many processes start during the run (passing runs had 79 or more quiet samples of 120, failing
   ones 37 and 63). Phase 2 lane a cuts these allocations.
+- Phase 1 review (5 findings, all applied): a refused TCP or UDP add no longer passes as working,
+  a timeout while opening is retried before falling back, and the pid-reuse, creator-once and
+  mode-choice rules have tests. Two parts were not taken: treating a filter that reports no TCP
+  flow as refused, because at login a Mac can have none, and logging the mode, because the
+  collect crate has no logger.
+- Found while checking those fixes: updates name every flow's interface in the first query, so the
+  slow first `SCNetworkInterfaceCopyAll` (150 to 260 ms in a cold process) ran inside its 250 ms
+  timeout. Interfaces are now classified before the manager opens.
+- The full gate passed on the phase commit; after the review fixes the collect and engine suites,
+  clippy and the live tests ran again, and the full gate runs once more at the end.
 - Plan critique (8 findings). Applied: TCP-only filter, refused-add fallback, the ledger decides
   when a description block is attached, `nstat/dict.rs`, `impl Into<Arc<_>>`, the setter in the
   contracts, the missing test file, intended differences listed. Rejected: marking phase 2 lanes

@@ -128,6 +128,8 @@ pub struct NetPerProcess {
     describe: Every,
     /// Try [`Mode::Updates`] first. Off only in the tests of the fallback.
     updates: bool,
+    /// Timeouts in a row while opening in [`Mode::Updates`].
+    update_timeouts: u32,
     /// Backs off from a framework that keeps failing. Kept across releases, so a view
     /// opening again does not pay for a stuck framework sooner.
     breaker: Breaker,
@@ -148,22 +150,22 @@ impl NetPerProcess {
             bytes: HashMap::new(),
             describe: Every::new(DESCRIBE_EVERY_MS),
             updates: true,
+            update_timeouts: 0,
             breaker: Breaker::default(),
         }
     }
 
-    /// Opens a manager in the cheapest mode that works. A framework that resolves the
-    /// update calls but ignores them would report nothing forever, so its first query has
-    /// to show a flow (a running Mac always has some: system daemons keep UDP sockets
-    /// open). Any failure falls back to `Announced`, whose own error is the one returned.
-    fn open(&self, api: &'static Api) -> Result<Session, CollectError> {
-        if self.updates
-            && api.best_mode() == Mode::Updates
-            && let Ok(s) = Session::start(api, Mode::Updates)
-            && s.query(false).is_ok()
-            && !s.ledger.lock_ok().is_empty()
-        {
-            return Ok(s);
+    /// Opens a manager in the cheapest mode that works (see [`keep_updates`]).
+    fn open(&mut self, api: &'static Api) -> Result<Session, CollectError> {
+        if self.updates && api.best_mode() == Mode::Updates {
+            let tried = Session::start(api, Mode::Updates).and_then(|s| {
+                s.query(false)?;
+                let saw_flow = !s.ledger.lock_ok().is_empty();
+                Ok((s, saw_flow))
+            });
+            if let Some(s) = keep_updates(tried, &mut self.update_timeouts)? {
+                return Ok(s);
+            }
         }
         Session::start(api, Mode::Announced)
     }
@@ -290,6 +292,28 @@ impl Collector for NetPerProcess {
         self.session = None;
         self.last_ns = None;
     }
+}
+
+/// What a try at [`Mode::Updates`] means: the session to use, or `None` to fall back to
+/// `Announced`. The calls were refused, or they were taken and ignored, which would
+/// report nothing forever: a running Mac always has some flow, because system daemons
+/// keep UDP sockets open. A timeout is the sample's error instead, so one slow moment
+/// does not cost the cheap mode for as long as the manager then lives; [`FAIL_LIMIT`] of
+/// them in a row count as refused.
+fn keep_updates<S>(
+    tried: Result<(S, bool), CollectError>,
+    timeouts: &mut u32,
+) -> Result<Option<S>, CollectError> {
+    if let Err(e @ CollectError::Timeout { .. }) = tried {
+        *timeouts += 1;
+        return if *timeouts < FAIL_LIMIT {
+            Err(e)
+        } else {
+            Ok(None)
+        };
+    }
+    *timeouts = 0;
+    Ok(tried.ok().and_then(|(s, saw_flow)| saw_flow.then_some(s)))
 }
 
 /// One [`ProcessNet`] per settled pid and identity that moved anything, over an

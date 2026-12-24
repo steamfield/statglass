@@ -59,6 +59,30 @@ pub(super) enum Mode {
     Announced,
 }
 
+impl Mode {
+    /// Checks the framework's answers to adding TCP and UDP flows (1 for success).
+    /// `Updates` needs both, because `Announced` can still measure what it could not;
+    /// `Announced` is the last resort and measures the half it gets.
+    pub(super) fn check_added(self, tcp: c_int, udp: c_int) -> Result<(), CollectError> {
+        let ok = match self {
+            Mode::Updates => tcp == 1 && udp == 1,
+            Mode::Announced => tcp == 1 || udp == 1,
+        };
+        if ok {
+            return Ok(());
+        }
+        let (call, code) = if tcp == 1 {
+            ("NStatManagerAddAllUDP", udp)
+        } else {
+            ("NStatManagerAddAllTCP", tcp)
+        };
+        Err(CollectError::Os {
+            call,
+            code: i64::from(code),
+        })
+    }
+}
+
 /// The framework's entry points, resolved once.
 pub(super) struct Api {
     create: unsafe extern "C" fn(*const c_void, Queue, &AddedBlock) -> Manager,
@@ -242,17 +266,13 @@ fn on_description(
     })
 }
 
-/// Which interface indexes are reported ([`network::is_reported_interface`]), looked up
-/// once per index per manager: counts callbacks arrive for every flow every sample, and
-/// the lookup copies SystemConfiguration's interface list (about 10 ms). The kernel hands
-/// out indexes in increasing order, so one never comes to mean another interface.
+/// Which interface indexes are reported ([`network::reported_interfaces`]), read before
+/// the manager opens so that no query waits for it. One that appears later is looked up
+/// once. The kernel hands out indexes in increasing order, so one never comes to mean
+/// another interface.
 struct Reported(HashMap<u32, bool>);
 
 impl Reported {
-    fn with_room() -> Self {
-        Self(HashMap::with_capacity(64))
-    }
-
     fn get(&mut self, index: u32) -> bool {
         *self
             .0
@@ -343,7 +363,7 @@ impl Session {
             let done = Arc::clone(&done);
             RcBlock::new(move || done.complete())
         };
-        let reported = Arc::new(Mutex::new(Reported::with_room()));
+        let reported = Arc::new(Mutex::new(Reported(network::reported_interfaces())));
         let on_added = {
             let ledger = Arc::clone(&ledger);
             let keys = api.keys;
@@ -416,13 +436,8 @@ impl Session {
         };
         // SAFETY: a live manager.
         let (tcp, udp) = unsafe { api.add_all(manager, mode) };
-        if tcp != 1 && udp != 1 {
-            // Dropping the session destroys the manager.
-            return Err(CollectError::Os {
-                call: "NStatManagerAddAll",
-                code: i64::from(tcp),
-            });
-        }
+        // On an error, dropping the session destroys the manager.
+        mode.check_added(tcp, udp)?;
         Ok(session)
     }
 

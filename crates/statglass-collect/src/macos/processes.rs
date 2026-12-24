@@ -257,6 +257,12 @@ fn rates(prev: &Prev, cur: &Prev, ticks_to_ns: f64) -> Option<Rates> {
     })
 }
 
+/// Takes what is known about `pid`, unless the process that has it now started at another
+/// time: the pid was reused, and nothing about the old process holds for the new one.
+fn take_same(known: &mut HashMap<i32, Known>, pid: i32, start_ticks: u64) -> Option<Known> {
+    known.remove(&pid).filter(|k| k.start_ticks == start_ticks)
+}
+
 impl Collector for Processes {
     fn id(&self) -> CollectorId {
         CollectorId("processes")
@@ -328,10 +334,7 @@ impl Collector for Processes {
                 continue;
             };
             let start_ticks = ri.ri_proc_start_abstime;
-            let same = self
-                .known
-                .remove(&pid)
-                .filter(|k| k.start_ticks == start_ticks);
+            let same = take_same(&mut self.known, pid, start_ticks);
             let Some(mut known) = same.or_else(|| self.identify(pid, start_ticks)) else {
                 self.unreadable.failed(pid, now);
                 continue;
@@ -404,6 +407,28 @@ mod tests {
             energy_nj,
             at_ns,
         }
+    }
+
+    fn known(start_ticks: u64) -> Known {
+        Known {
+            start_ticks,
+            start_time_us: 0,
+            name: "p".into(),
+            user: "me".into(),
+            app: None,
+            app_main: false,
+            prev: Some(p(1, 1, 1, 1)),
+            threads: None,
+        }
+    }
+
+    #[test]
+    fn a_reused_pid_keeps_nothing_of_the_old_process() {
+        let mut all = HashMap::from([(7, known(100)), (8, known(200))]);
+        let same = take_same(&mut all, 7, 100).unwrap();
+        assert!(same.prev.is_some(), "the same process keeps its counters");
+        assert!(take_same(&mut all, 8, 201).is_none());
+        assert!(all.is_empty(), "the old process is forgotten");
     }
 
     #[test]
@@ -536,16 +561,7 @@ mod tests {
 
     #[test]
     fn thread_counts_are_read_every_five_seconds() {
-        let mut k = Known {
-            start_ticks: 0,
-            start_time_us: 0,
-            name: "p".into(),
-            user: "me".into(),
-            app: None,
-            app_main: false,
-            prev: None,
-            threads: None,
-        };
+        let mut k = known(0);
         let s = 1_000_000_000;
         let mut reads = 0;
         let mut at = |now: u64, n: u32| {

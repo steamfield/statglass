@@ -120,10 +120,10 @@ impl Ledger {
         }
     }
 
-    /// The process that opened a client the last pass saw, so its creator is read from the
-    /// registry once.
-    fn creator(&self, id: u64) -> Option<i32> {
-        self.prev.get(&id).map(|c| c.pid)
+    /// The process that opened client `id`, asked of the registry through `read` only when
+    /// the last pass did not have the client.
+    fn creator(&self, id: u64, read: impl FnOnce() -> Option<i32>) -> Option<i32> {
+        self.prev.get(&id).map(|c| c.pid).or_else(read)
     }
 
     /// After a walk that missed clients: every client of the last pass not seen in this
@@ -341,10 +341,8 @@ impl GpuPerProcess {
                     let Some(id) = c.registry_id() else {
                         continue;
                     };
-                    let known = ledger.creator(id);
-                    let Some(pid) =
-                        known.or_else(|| c.property(creator).and_then(|v| creator_pid(&v)))
-                    else {
+                    let read = || c.property(creator).and_then(|v| creator_pid(&v));
+                    let Some(pid) = ledger.creator(id, read) else {
                         continue;
                     };
                     match c.property(usage).and_then(|v| usage_ns(&v, gpu_time)) {
@@ -509,10 +507,14 @@ mod tests {
     fn a_client_keeps_its_creator_until_it_is_gone() {
         let mut l = Ledger::default();
         assert!(!pass(&mut l, vec![(vec![(1, 10, 100), (2, 20, 0)], 2)]));
-        assert_eq!((l.creator(1), l.creator(2)), (Some(10), Some(20)));
-        assert_eq!(l.creator(3), None);
+        let known = || panic!("the registry was asked about a known client");
+        assert_eq!(l.creator(1, known), Some(10));
+        assert_eq!(l.creator(2, known), Some(20));
+        assert_eq!(l.creator(3, || Some(30)), Some(30));
+        assert_eq!(l.creator(3, || None), None, "no creator that parses");
         assert!(pass(&mut l, vec![(vec![(1, 10, 150)], 1)]));
-        assert_eq!((l.creator(1), l.creator(2)), (Some(10), None));
+        assert_eq!(l.creator(1, known), Some(10));
+        assert_eq!(l.creator(2, || Some(21)), Some(21));
     }
 
     #[test]
