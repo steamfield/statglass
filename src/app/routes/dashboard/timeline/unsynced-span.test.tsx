@@ -1,6 +1,6 @@
 /** A remote host's Timeline while part of its history is still to be copied. */
 import { createMockTransport } from "@core/mock-transport";
-import { DAY_MS } from "@core/time-grid";
+import { DAY_MS, HOUR_MS } from "@core/time-grid";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { installPollClock } from "@tests/poll-clock";
 import { renderWithProviders } from "@tests/test-utils";
@@ -28,10 +28,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function openTimeline(scenario: "remote-syncing" | "remote-gaps") {
+function openTimeline(
+  scenario: "remote-syncing" | "remote-gaps",
+  windowMs: number
+) {
   const transport = createMockTransport({
     scenarios: [scenario],
-    chartWindow: { relative: DAY_MS },
+    chartWindow: { relative: windowMs },
     autoTick: false,
     historyRows: 60,
   });
@@ -47,7 +50,11 @@ function openTimeline(scenario: "remote-syncing" | "remote-gaps") {
 
 it("draws the part being copied as loading across the lanes and lists it in the table", async () => {
   const poll = installPollClock(COPY_POLL_MS);
-  const { user, transport } = openTimeline("remote-syncing");
+  const { user, transport } = openTimeline(
+    "remote-syncing",
+    // The table has a row per reading: a day of them takes over a second to draw.
+    3 * HOUR_MS
+  );
   const lanes = await screen.findByRole("region", { name: "Stacked lanes" });
   await waitFor(() =>
     expect(lanes.querySelectorAll("[data-chart-loading]")).toHaveLength(1)
@@ -80,7 +87,7 @@ it("draws the part being copied as loading across the lanes and lists it in the 
 });
 
 it("names the agent, the stall and the outage in a Linux host's gaps", async () => {
-  openTimeline("remote-gaps");
+  openTimeline("remote-gaps", DAY_MS);
   for (const name of [
     "Agent wasn’t running",
     "Host offline",

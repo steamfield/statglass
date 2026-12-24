@@ -61,7 +61,9 @@ for (const theme of ["dark", "light"]) {
       .getByRole("button", { name: "Dismiss" })
       .click();
     await nav.getByRole("link", { name: /^CPU/ }).click();
-    await expect(page.getByRole("heading", { name: "CPU" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "CPU", exact: true })
+    ).toBeVisible();
     await expect(page.getByText("older StatGlass")).toHaveCount(0);
   });
 }

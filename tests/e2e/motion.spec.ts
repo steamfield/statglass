@@ -61,21 +61,28 @@ const started = (page: Page) =>
 /** Every element that enters with a page: its header, its cards, and anything marked entering. */
 const entranceTargets = "main header, main [data-card], [data-entered]";
 
+// Both find and read the elements in one step. `evaluateAll` finds them first, and one that
+// leaves the page before the read has no opacity.
 const sectionOpacities = (page: Page) =>
-  page
-    .locator(entranceTargets)
-    .evaluateAll((elements) =>
-      elements.map((el) => getComputedStyle(el).opacity)
-    );
+  page.evaluate(
+    (targets) =>
+      [...document.querySelectorAll(targets)].map(
+        (el) => getComputedStyle(el).opacity
+      ),
+    entranceTargets
+  );
 
 const settledEntrance = (page: Page) =>
-  page.locator(entranceTargets).evaluateAll((elements) => ({
-    running: document.getAnimations().filter((a) => a.playState === "running")
-      .length,
-    unsettled: elements
-      .map((el) => getComputedStyle(el).opacity)
-      .filter((opacity) => opacity !== "1"),
-  }));
+  page.evaluate(
+    (targets) => ({
+      running: document.getAnimations().filter((a) => a.playState === "running")
+        .length,
+      unsettled: [...document.querySelectorAll(targets)]
+        .map((el) => getComputedStyle(el).opacity)
+        .filter((opacity) => opacity !== "1"),
+    }),
+    entranceTargets
+  );
 
 /** Elements on screen that entered with their page (StrictMode calls twice). */
 const entrances = (page: Page) =>
