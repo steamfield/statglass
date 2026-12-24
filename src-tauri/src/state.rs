@@ -119,7 +119,7 @@ impl AppState {
         );
         // The benchmark's overrides (D-088) reach the engine and the first appearance
         // only, never the owner, so no later settings write can save them.
-        let mut current = settings.settings();
+        let mut current = Settings::clone(&settings.settings());
         if let Some(on) = crate::bench::performance_override() {
             current.sampling.performance_mode = on;
         }
@@ -199,12 +199,7 @@ impl AppState {
         // A store that cannot take the host goes unavailable here and the source runs
         // live-only; the banner explains (D-064).
         let writer = state.history.register_host(&entry.record());
-        if let Some(writer) = &writer {
-            state
-                .docker
-                .recorder
-                .attach(writer.clone(), data_dir.join(crate::history::DB_FILE));
-        }
+        state.attach_docker_recorder(app);
         source.seed_alert_history(state.history.recent_alerts(
             local,
             statglass_engine::wall_ms(),
@@ -322,19 +317,25 @@ impl AppState {
         });
         // Reattach only if reset left a usable store. Failed reset still resumes
         // live history/events in the bounded ring via with_suspended's guard.
-        if let Ok(writer) = self.history.writer()
-            && let Ok(path) = app.path().app_data_dir()
-        {
-            self.docker
-                .recorder
-                .attach(writer, path.join(crate::history::DB_FILE));
-        }
+        self.attach_docker_recorder(app);
         let health = result?;
         // Only on success: the event carries health, and over a failed reset it would
         // tell windows history is back.
         self.emit_history_health(app, health);
         tracing::warn!("history reset");
         Ok(())
+    }
+
+    /// Points the Docker recorder at the open history store. Without one it does nothing,
+    /// and the recorder keeps its live ring only.
+    pub(crate) fn attach_docker_recorder(&self, app: &AppHandle) {
+        if let Ok(writer) = self.history.writer()
+            && let Ok(dir) = app.path().app_data_dir()
+        {
+            self.docker
+                .recorder
+                .attach(writer, dir.join(crate::history::DB_FILE));
+        }
     }
 
     /// Emits `hosts-changed` with every host, local first.

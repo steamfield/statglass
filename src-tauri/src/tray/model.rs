@@ -4,7 +4,8 @@
 //! are tested without a menu bar.
 //!
 //! The menu bar settings (D-102) decide the elements: CPU, GPU and Memory bars in the
-//! combined item, then the readouts after them in [`Readout::ALL`] order, each a marker
+//! combined item, then the readouts after them in
+//! [`Readout::ALL`](statglass_schema::settings::Readout::ALL) order, each a marker
 //! and a value (a stacked label, a glyph, nothing for "61°", or the two-line network
 //! rates). A module's own item (D-080) is its labelled value or its graph (CPU sparkline
 //! or per-core strip, GPU history bars, memory fill gauge, network rates). The sparkline
@@ -14,14 +15,16 @@
 use std::collections::VecDeque;
 
 use statglass_engine::FrameLayout;
-use statglass_schema::settings::{BarSettings, ItemMode, NetworkUnit, Readout};
-use statglass_schema::{Module, Settings};
+use statglass_schema::Module;
 
+pub use self::build::build;
+pub use self::docker::docker_item;
 pub use self::format::{RateGolden, rate_golden};
-use self::format::{pct_text, rate_line, rate_text, rate_words, temp_text, watts_text, words_name};
 pub use self::items::{ItemChange, ItemChanges, ItemState, RETRY_AFTER, Retries, item_change};
 pub use self::pacer::{Pacer, REDRAW_PERIOD};
 
+mod build;
+mod docker;
 mod format;
 mod items;
 mod pacer;
@@ -391,7 +394,8 @@ pub struct TrayFrame {
     /// The combined group's bars, left to right. `None` draws the track only (gap or
     /// paused).
     pub bars: Vec<Option<u16>>,
-    /// The readouts after the bars, in [`Readout::ALL`] order.
+    /// The readouts after the bars, in
+    /// [`Readout::ALL`](statglass_schema::settings::Readout::ALL) order.
     pub readouts: Vec<ReadoutFrame>,
     /// An own item's labelled value.
     pub values: Vec<Labeled>,
@@ -436,7 +440,7 @@ pub enum ItemKey {
 impl ItemKey {
     /// The tray id, which is also the status item's `autosaveName` (D-037), so macOS
     /// keeps each item's ⌘-drag position across launches.
-    pub fn id(self) -> &'static str {
+    pub const fn id(self) -> &'static str {
         match self {
             ItemKey::Combined => "statglass",
             ItemKey::Docker => "statglass-containers",
@@ -462,446 +466,15 @@ pub struct TrayItem {
     pub content: TrayContent,
 }
 
+/// Stands in for a value that is missing or paused.
 const DASH: &str = "\u{2013}";
 
-fn enabled(settings: &Settings, module: Module) -> bool {
-    settings.module(module).is_some_and(|m| m.enabled)
-}
-
-/// `module`'s own item, `Off` when the module is switched off.
-fn item_mode(settings: &Settings, module: Module) -> ItemMode {
-    if enabled(settings, module) {
-        settings.menu_bar.items.get(module)
-    } else {
-        ItemMode::Off
-    }
-}
-
-/// `pct` of `range_pt` points, in device pixels.
-fn px(pct: f32, range_pt: u32, scale: u32) -> u16 {
-    let steps = (range_pt * scale) as f32;
-    // Clamped to [0, steps], which fits in u16.
-    (pct.clamp(0.0, 100.0) / 100.0 * steps).round() as u16
-}
-
-fn bar_px(pct: f32, scale: u32) -> u16 {
-    px(pct, BAR_HEIGHT_PT, scale)
-}
-
-/// Collects the combined item's elements and the own items as modules are visited.
-struct Layout {
-    scale: u32,
-    paused: bool,
-    combined: TrayFrame,
-    bar_words: Vec<String>,
-    readout_words: Vec<String>,
-    own: Vec<TrayItem>,
-}
-
-impl Layout {
-    fn own_value(&mut self, module: Module, value: Labeled, words: String) {
-        let mut frame = TrayFrame::empty(self.scale);
-        frame.values.push(value);
-        self.own_item(module, frame, words);
-    }
-
-    fn graph(&mut self, module: Module, graph: Graph, words: String) {
-        let mut frame = TrayFrame::empty(self.scale);
-        frame.graphs.push(graph);
-        self.own_item(module, frame, words);
-    }
-
-    fn own_item(&mut self, module: Module, frame: TrayFrame, words: String) {
-        let accessibility = if self.paused {
-            format!("StatGlass {}, sampling paused", words_name(module))
-        } else {
-            words
-        };
-        self.own.push(TrayItem {
-            key: ItemKey::Own(module),
-            content: TrayContent {
-                frame,
-                accessibility,
-            },
-        });
-    }
-}
-
-/// `ring`'s slots in device pixels of `range_pt` points; all gaps while paused.
-fn ring_px(ring: &Ring, range_pt: u32, scale: u32, paused: bool) -> Vec<Option<u16>> {
-    ring.slots()
-        .map(|v| v.filter(|_| !paused).map(|v| px(v, range_pt, scale)))
-        .collect()
-}
-
-/// A percentage reading's text and words ("CPU 18 percent").
-fn pct_parts(r: Reading, word: &str) -> (String, String) {
-    match r.value() {
-        Some(v) => (
-            pct_text(v),
-            format!("{word} {} percent", v.clamp(0.0, 999.0).round() as i32),
-        ),
-        None => (DASH.into(), format!("{word} no data")),
-    }
-}
-
-/// Network up over down, in the stacked two-line form, and its words.
-fn rates_parts(tx: Reading, rx: Reading, unit: NetworkUnit) -> (Graph, Option<String>) {
-    let line = |r: Reading| {
-        r.value()
-            .map_or_else(|| DASH.into(), |v| rate_line(v, unit))
-    };
-    let graph = Graph::Rates {
-        up: format!("{} \u{2191}", line(tx)),
-        down: format!("{} \u{2193}", line(rx)),
-    };
-    let words = match (tx, rx) {
-        (Reading::Value(tx), Reading::Value(rx)) => Some(format!(
-            "network up {}, down {}",
-            rate_words(tx, unit),
-            rate_words(rx, unit)
-        )),
-        _ => None,
-    };
-    (graph, words)
-}
-
-/// Builds every status item for `readings` under `settings` (D-102): the combined item
-/// first (bars, then the readouts in [`Readout::ALL`] order), if it has anything to show
-/// or nothing else is shown, then the own items in module order. `paused` drops bars and
-/// graphs to their tracks and shows a dash for every text, as a gap does.
-#[expect(
-    clippy::too_many_lines,
-    reason = "split when substantially changed; architecture refactor section 10"
-)]
-pub fn build(
-    readings: &Readings,
-    history: &TrayHistory,
-    settings: &Settings,
-    paused: bool,
-    scale: u32,
-) -> Vec<TrayItem> {
-    if !settings.general.show_menu_bar {
-        return Vec::new();
-    }
-    let unit_t = settings.units.temperature;
-    let unit_n = settings.units.network;
-    let mb = &settings.menu_bar;
-    let shown = |r: Reading| if paused { Reading::Gap } else { r };
-    let mut l = Layout {
-        scale,
-        paused,
-        combined: TrayFrame::empty(scale),
-        bar_words: Vec::new(),
-        readout_words: Vec::new(),
-        own: Vec::new(),
-    };
-
-    let pct_of = |module: Module| match module {
-        Module::Cpu => readings.cpu,
-        Module::Gpu => readings.gpu,
-        _ => readings.mem,
-    };
-    for module in BarSettings::MODULES {
-        let reading = pct_of(module);
-        if !mb.bars.get(module) || !enabled(settings, module) || reading == Reading::Absent {
-            continue;
-        }
-        let r = shown(reading);
-        l.combined.bars.push(r.value().map(|v| bar_px(v, scale)));
-        l.bar_words.push(pct_parts(r, words_name(module)).1);
-    }
-
-    for readout in Readout::ALL {
-        if !mb.readouts.get(readout) || !enabled(settings, readout.module()) {
-            continue;
-        }
-        let (frame, words) = match readout {
-            Readout::Cpu | Readout::Gpu | Readout::Memory | Readout::Battery => {
-                let (reading, label) = match readout {
-                    Readout::Cpu => (readings.cpu, "CPU"),
-                    Readout::Gpu => (readings.gpu, "GPU"),
-                    Readout::Memory => (readings.mem, "MEM"),
-                    _ => (readings.battery, "BAT"),
-                };
-                if reading == Reading::Absent {
-                    continue;
-                }
-                let (text, words) = pct_parts(shown(reading), words_name(readout.module()));
-                (ReadoutFrame::marked(Marker::Label(label), text), words)
-            }
-            Readout::Temperature => {
-                if readings.temp_c == Reading::Absent {
-                    continue;
-                }
-                let r = shown(readings.temp_c);
-                let text = r
-                    .value()
-                    .map_or_else(|| DASH.into(), |c| temp_text(c, unit_t));
-                let words = match r.value() {
-                    Some(_) => format!("temperature {} degrees", text.trim_end_matches('°')),
-                    None => "temperature no data".into(),
-                };
-                // The degree sign says what it is: no marker (D-102).
-                (ReadoutFrame::marked(Marker::None, text), words)
-            }
-            Readout::Power => {
-                if readings.watts == Reading::Absent {
-                    continue;
-                }
-                let r = shown(readings.watts);
-                let text = r.value().map_or_else(|| DASH.into(), watts_text);
-                let words = match r.value() {
-                    Some(w) => format!("power {w:.1} watts"),
-                    None => "power no data".into(),
-                };
-                (
-                    ReadoutFrame::marked(Marker::Glyph(Glyph::Bolt), text),
-                    words,
-                )
-            }
-            Readout::Network => {
-                if readings.net_bps == Reading::Absent {
-                    continue;
-                }
-                let (graph, words) = rates_parts(
-                    shown(readings.net_tx_bps),
-                    shown(readings.net_rx_bps),
-                    unit_n,
-                );
-                let words = words.unwrap_or_else(|| "network no data".into());
-                (ReadoutFrame::Graph(graph), words)
-            }
-            Readout::Disk => {
-                if readings.disk_used_pct == Reading::Absent {
-                    continue;
-                }
-                let (text, words) = pct_parts(shown(readings.disk_used_pct), "disk");
-                let words = if text == DASH {
-                    words
-                } else {
-                    format!("{words} used")
-                };
-                (
-                    ReadoutFrame::marked(Marker::Glyph(Glyph::Drive), text),
-                    words,
-                )
-            }
-        };
-        l.combined.readouts.push(frame);
-        l.readout_words.push(words);
-    }
-
-    // Own items, in module order.
-    let pct_modules = [
-        (Module::Cpu, "CPU"),
-        (Module::Gpu, "GPU"),
-        (Module::Memory, "MEM"),
-    ];
-    for (module, label) in pct_modules {
-        let reading = pct_of(module);
-        let mode = item_mode(settings, module);
-        if reading == Reading::Absent || mode == ItemMode::Off {
-            continue;
-        }
-        let r = shown(reading);
-        let (text, words) = pct_parts(r, words_name(module));
-        match (mode, module) {
-            (ItemMode::Graph, Module::Cpu) => {
-                let points = ring_px(&history.cpu, SPARK_RANGE_PT, scale, paused);
-                l.graph(module, Graph::Spark { label, points }, words);
-            }
-            (ItemMode::Graph, Module::Gpu) => {
-                let bars = ring_px(&history.gpu, BOX_FILL_PT, scale, paused);
-                l.graph(module, Graph::Hist { label, bars }, words);
-            }
-            (ItemMode::Graph, _) => {
-                let fill = r.value().map(|v| px(v, BOX_FILL_PT, scale));
-                l.graph(module, Graph::Gauge { label, fill, text }, words);
-            }
-            (ItemMode::Cores, _) if !readings.cores.is_empty() => {
-                // Any load shows at least 1 pt.
-                let min = u16::try_from(scale).unwrap_or(1);
-                let clusters = readings
-                    .cores
-                    .iter()
-                    .map(|group| {
-                        group
-                            .iter()
-                            .map(|&c| {
-                                shown(c)
-                                    .value()
-                                    .map(|v| px(v, CORE_HEIGHT_PT, scale).max(min))
-                            })
-                            .collect()
-                    })
-                    .collect();
-                l.graph(module, Graph::Cores { label, clusters }, words);
-            }
-            // Value, or Cores on a host without per-core series: the value is still
-            // worth an item.
-            _ => l.own_value(module, Labeled { label, text }, words),
-        }
-    }
-
-    if item_mode(settings, Module::Power) == ItemMode::Value && readings.watts != Reading::Absent {
-        let r = shown(readings.watts);
-        let value = Labeled {
-            label: "PWR",
-            text: r.value().map_or_else(|| DASH.into(), watts_text),
-        };
-        let words = match r.value() {
-            Some(w) => format!("power {w:.1} watts"),
-            None => "power no data".into(),
-        };
-        l.own_value(Module::Power, value, words);
-    }
-
-    let rate_modules = [
-        (Module::Network, readings.net_bps, "NET", "network"),
-        (Module::Disk, readings.disk_bps, "DSK", "disk"),
-    ];
-    for (module, reading, label, word) in rate_modules {
-        let mode = item_mode(settings, module);
-        if reading == Reading::Absent || mode == ItemMode::Off {
-            continue;
-        }
-        let r = shown(reading);
-        let words = match r.value() {
-            Some(v) => format!("{word} {}", rate_words(v, unit_n)),
-            None => format!("{word} no data"),
-        };
-        if mode == ItemMode::Graph {
-            let (graph, rate_words) = rates_parts(
-                shown(readings.net_tx_bps),
-                shown(readings.net_rx_bps),
-                unit_n,
-            );
-            l.graph(module, graph, rate_words.unwrap_or(words));
-        } else {
-            let value = Labeled {
-                label,
-                text: r
-                    .value()
-                    .map_or_else(|| DASH.into(), |v| rate_text(v, unit_n)),
-            };
-            l.own_value(module, value, words);
-        }
-    }
-
-    if item_mode(settings, Module::Battery) == ItemMode::Value
-        && readings.battery != Reading::Absent
-    {
-        let (text, words) = pct_parts(shown(readings.battery), "battery");
-        l.own_value(Module::Battery, Labeled { label: "BAT", text }, words);
-    }
-
-    // The combined item goes away when it has nothing to show and an own item is there to
-    // click; with neither, it shows three empty tracks, never an empty, unclickable item.
-    if l.combined.is_empty() && l.own.is_empty() {
-        l.combined.bars = vec![None; 3];
-    }
-    let mut items = Vec::with_capacity(l.own.len() + 1);
-    if !l.combined.is_empty() {
-        let mut words: Vec<String> = l.bar_words;
-        words.extend(l.readout_words);
-        let accessibility = if paused {
-            "StatGlass, sampling paused".to_owned()
-        } else if words.is_empty() {
-            "StatGlass".to_owned()
-        } else {
-            words.join(", ")
-        };
-        items.push(TrayItem {
-            key: ItemKey::Combined,
-            content: TrayContent {
-                frame: l.combined,
-                accessibility,
-            },
-        });
-    }
-    items.extend(l.own);
-    items
-}
+// The names `tests` takes from this module that only its submodules use otherwise.
+#[cfg(test)]
+use self::format::{rate_line, rate_text};
+#[cfg(test)]
+use statglass_schema::Settings;
+#[cfg(test)]
+use statglass_schema::settings::{BarSettings, ItemMode, NetworkUnit};
 #[cfg(test)]
 mod tests;
-
-/// The optional count consumes the worker's inventory/coverage, never a tray collector.
-pub fn docker_item(
-    status: &statglass_schema::docker::DockerStatus,
-    aggregate: &statglass_schema::docker::DockerAggregate,
-    scale: u32,
-) -> TrayItem {
-    use statglass_schema::docker::DockerStatus;
-    let (text, accessibility) = if *status == DockerStatus::Connected {
-        (
-            format!(
-                "{}/{}{}",
-                aggregate.running,
-                aggregate.total,
-                if aggregate.partial { "*" } else { "" }
-            ),
-            format!(
-                "Containers, {} running of {} total{}",
-                aggregate.running,
-                aggregate.total,
-                if aggregate.partial {
-                    ", partial monitored population"
-                } else {
-                    ""
-                }
-            ),
-        )
-    } else {
-        let state = match status {
-            DockerStatus::Disabled => "monitoring off",
-            DockerStatus::Connecting => "connecting",
-            DockerStatus::IdleSuspended => "paused · no running containers",
-            DockerStatus::Paused => "paused",
-            DockerStatus::Unavailable => "engine unavailable",
-            DockerStatus::PermissionDenied => "socket permission denied",
-            DockerStatus::Incompatible => "incompatible API",
-            DockerStatus::Connected => "connected",
-        };
-        (DASH.to_owned(), format!("Containers, {state}"))
-    };
-    let mut frame = TrayFrame::empty(scale);
-    frame.values.push(Labeled { label: "CTR", text });
-    TrayItem {
-        key: ItemKey::Docker,
-        content: TrayContent {
-            frame,
-            accessibility,
-        },
-    }
-}
-
-#[cfg(test)]
-mod docker_tests {
-    use super::*;
-    use statglass_schema::docker::{DockerAggregate, DockerStatus};
-    #[test]
-    fn count_distinguishes_partial_inventory_and_unavailable_data() {
-        let aggregate = DockerAggregate {
-            running: 150,
-            total: 200,
-            partial: true,
-            ..Default::default()
-        };
-        let item = docker_item(&DockerStatus::Connected, &aggregate, 2);
-        assert_eq!(item.content.frame.values[0].text, "150/200*");
-        assert!(
-            item.content
-                .accessibility
-                .contains("partial monitored population")
-        );
-        let unavailable = docker_item(&DockerStatus::Unavailable, &aggregate, 2);
-        assert_eq!(unavailable.content.frame.values[0].text, DASH);
-        assert!(
-            unavailable
-                .content
-                .accessibility
-                .contains("engine unavailable")
-        );
-    }
-}
