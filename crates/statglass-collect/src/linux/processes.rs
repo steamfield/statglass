@@ -402,7 +402,7 @@ impl Processes {
 
 impl Collector for Processes {
     fn id(&self) -> CollectorId {
-        CollectorId("processes")
+        CollectorId::PROCESSES
     }
 
     fn cadence(&self) -> Cadence {
@@ -489,6 +489,8 @@ impl Collector for Processes {
 
 #[cfg(test)]
 mod tests {
+    use statglass_schema::durable_usage::HistoricalUsageMetric;
+
     use super::super::testdata;
     use super::*;
 
@@ -573,7 +575,7 @@ mod tests {
         );
 
         assert!(
-            buf.usage_observations()[0]
+            buf.usage_observations()[HistoricalUsageMetric::Cpu]
                 .as_ref()
                 .unwrap()
                 .causes
@@ -598,7 +600,9 @@ mod tests {
         assert_eq!(row.disk_write_bps, 0.0);
         assert_eq!(row.start_time_us, 1_788_630_414_000_000);
         assert_eq!(row.interval_s, 2.0);
-        let observation = buf.usage_observations()[0].as_ref().unwrap();
+        let observation = buf.usage_observations()[HistoricalUsageMetric::Cpu]
+            .as_ref()
+            .unwrap();
         assert_eq!(observation.span_ms, 2000);
         assert!(!observation.causes.contains(&Some(
             statglass_schema::durable_usage::UsageIncompleteCause::NoBaseline
@@ -607,7 +611,7 @@ mod tests {
             statglass_schema::durable_usage::UsageIncompleteCause::UnresolvedIdentity
         )));
         assert!(
-            buf.usage_observations()[3].is_none(),
+            buf.usage_observations()[HistoricalUsageMetric::Energy].is_none(),
             "Linux process energy is unsupported"
         );
         assert_eq!(row.app, None);

@@ -14,16 +14,25 @@
 //! needs `com.apple.private.network.statistics`, which an ad-hoc signed app cannot hold.
 //! Key names (`processID`, `rxBytes`, `txBytes`, `ifLoopback`, `interface`,
 //! `uniqueProcessID`, `processName`) were read from the exported constants on that release only;
-//! [`parse_counts`](ffi::parse_counts) is covered by fixture dictionaries, the live read by ignored tests.
+//! [`parse_counts`](dict::parse_counts) is covered by fixture dictionaries, the live read by ignored tests.
 //!
-//! Lifecycle: the manager exists only while a visible view asks for network rates
+//! Lifecycle: the manager exists while the network history setting is on (the default,
+//! D-089) or a visible view asks for network rates
 //! (`Cadence::OnDemand(Interest::NetworkProcesses)`). The first sample creates it (a
 //! serial dispatch queue, all TCP and UDP sources) and sets the baseline; the engine calls
-//! [`Collector::release`] when the last such view hides, which destroys it, so nothing is
-//! held or called otherwise.
+//! [`Collector::release`] when neither holds, which destroys it, so nothing is held or
+//! called otherwise.
 //!
-//! Flows that were open before the manager was created report `processID` 0 in their
-//! counts until a description query names them (measured on macOS 27: 127 of 130 sources
+//! Two modes ([`Mode`](ffi::Mode)). An open manager works whenever flows open, close or
+//! are queried, on dispatch threads that no collector timing covers, and nearly all of it
+//! is the framework handling one message or building one dictionary per flow. In `Updates`
+//! the kernel sends nothing about flows over loopback, which are never counted, and names
+//! the owner with the counts. In `Announced`, the fallback, it announces and counts every
+//! flow and owners take a description each. With 15 loopback connections a second,
+//! `Updates` used a fifth of the CPU of `Announced` (D-168).
+//!
+//! In `Announced`, flows that were open before the manager was created report `processID` 0
+//! in their counts until a description query names them (measured on macOS 27: 127 of 130 sources
 //! without one), so the first sample also runs `NStatManagerQueryAllSourcesDescriptions`,
 //! and later samples repeat it, at most every [`DESCRIBE_EVERY_MS`], while some flow's
 //! owner is unknown. Their bytes never go to pid 0. When a description names the owner
@@ -67,10 +76,11 @@ use std::collections::HashMap;
 use std::ffi::CStr;
 use std::time::Duration;
 
+use statglass_schema::durable_usage::{HistoricalUsageMetric, UsageIncompleteCause};
 use statglass_schema::lock::LockExt;
 use statglass_schema::{Entitlement, Module, UnsupportedReason};
 
-use self::ffi::{Session, api};
+use self::ffi::{Api, Mode, Session, api};
 use self::ledger::{Breaker, PID_ROOM, SettleMap};
 use super::{libproc, network};
 use crate::counters::{secs_since, span_ms};
@@ -79,7 +89,7 @@ use crate::{
     SampleBuf, Tick,
 };
 
-pub const ID: CollectorId = CollectorId("net_per_process");
+pub const ID: CollectorId = CollectorId::NET_PER_PROCESS;
 
 /// How long a sample waits for the query's completion block. A query took 0.6 to 2.4 ms
 /// in the D-081 spike.
@@ -98,6 +108,7 @@ const BACKOFF: Duration = Duration::from_secs(60);
 const FRAMEWORK: &CStr =
     c"/System/Library/PrivateFrameworks/NetworkStatistics.framework/NetworkStatistics";
 
+mod dict;
 mod ffi;
 mod ledger;
 #[cfg(test)]
@@ -116,6 +127,10 @@ pub struct NetPerProcess {
     bytes: SettleMap,
     /// Paces description queries while some flow's owner is unknown.
     describe: Every,
+    /// Try [`Mode::Updates`] first. Off only in the tests of the fallback.
+    updates: bool,
+    /// Timeouts in a row while opening in [`Mode::Updates`].
+    update_timeouts: u32,
     /// Backs off from a framework that keeps failing. Kept across releases, so a view
     /// opening again does not pay for a stuck framework sooner.
     breaker: Breaker,
@@ -135,8 +150,25 @@ impl NetPerProcess {
             session_from_ns: None,
             bytes: HashMap::new(),
             describe: Every::new(DESCRIBE_EVERY_MS),
+            updates: true,
+            update_timeouts: 0,
             breaker: Breaker::default(),
         }
+    }
+
+    /// Opens a manager in the cheapest mode that works (see [`keep_updates`]).
+    fn open(&mut self, api: &'static Api) -> Result<Session, CollectError> {
+        if self.updates && api.best_mode() == Mode::Updates {
+            let tried = Session::start(api, Mode::Updates).and_then(|s| {
+                s.query(false)?;
+                let saw_flow = !s.ledger.lock_ok().is_empty();
+                Ok((s, saw_flow))
+            });
+            if let Some(s) = keep_updates(tried, &mut self.update_timeouts)? {
+                return Ok(s);
+            }
+        }
+        Session::start(api, Mode::Announced)
     }
 
     /// Whether a manager is open (for tests: zero cost when nobody is looking).
@@ -181,31 +213,36 @@ impl Collector for NetPerProcess {
             // Backing off: no rates, so rows stay "not measured" until it ends.
             return Ok(());
         }
-        let session = match &mut self.session {
-            Some(s) => s,
-            None => {
-                let api = api().ok_or(CollectError::NotProbed)?;
-                self.last_ns = None;
-                self.describe.reset();
-                self.bytes.reserve(PID_ROOM);
-                match Session::start(api) {
-                    Ok(s) => {
-                        self.session_from_ns = Some(now);
-                        self.session.insert(s)
-                    }
-                    Err(e) => {
-                        self.breaker.failed(now);
-                        return Err(e);
-                    }
+        if self.session.is_none() {
+            let api = api().ok_or(CollectError::NotProbed)?;
+            self.last_ns = None;
+            self.describe.reset();
+            self.bytes.reserve(PID_ROOM);
+            match self.open(api) {
+                Ok(s) => {
+                    self.session_from_ns = Some(now);
+                    self.session = Some(s);
+                }
+                Err(e) => {
+                    self.breaker.failed(now);
+                    return Err(e);
                 }
             }
+        }
+        let Some(session) = &self.session else {
+            return Err(CollectError::NotProbed);
         };
-        // Flows that were open before the manager report pid 0 until described; the
-        // first sample describes everything, later ones only while an owner is unknown.
+        // When announced, flows that were open before the manager report pid 0 until
+        // described; the first sample describes everything, later ones only while an owner
+        // is unknown. Their counts name no interface before that either, so they are asked
+        // for again: the ledger drops bytes it cannot place on a reported interface.
         let queried = session.query(false).and_then(|()| {
             let unresolved = session.ledger.lock_ok().unresolved() > 0;
-            if (unresolved || self.last_ns.is_none()) && self.describe.due(tick) {
-                session.query(true)
+            if session.mode() == Mode::Announced
+                && (unresolved || self.last_ns.is_none())
+                && self.describe.due(tick)
+            {
+                session.query(true).and_then(|()| session.query(false))
             } else {
                 Ok(())
             }
@@ -219,7 +256,6 @@ impl Collector for NetPerProcess {
             return Err(e);
         }
         self.breaker.succeeded();
-        use statglass_schema::durable_usage::UsageIncompleteCause;
         let ledger = session.ledger.lock_ok();
         let span_ms = span_ms(self.last_ns, now);
         let causes = [
@@ -231,7 +267,10 @@ impl Collector for NetPerProcess {
             (span_ms == 0).then_some(UsageIncompleteCause::NoBaseline),
         ];
         drop(ledger);
-        out.set_usage_observation(4, crate::UsageObservation { span_ms, causes });
+        out.set_usage_observation(
+            HistoricalUsageMetric::Network,
+            crate::UsageObservation { span_ms, causes },
+        );
         if let Some(from_ns) = self.session_from_ns {
             out.set_net_session_from_ns(from_ns);
         }
@@ -256,6 +295,28 @@ impl Collector for NetPerProcess {
         self.session = None;
         self.last_ns = None;
     }
+}
+
+/// What a try at [`Mode::Updates`] means: the session to use, or `None` to fall back to
+/// `Announced`. The calls were refused, or they were taken and ignored, which would
+/// report nothing forever: a running Mac always has some flow, because system daemons
+/// keep UDP sockets open. A timeout is the sample's error instead, so one slow moment
+/// does not cost the cheap mode for as long as the manager then lives; [`FAIL_LIMIT`] of
+/// them in a row count as refused.
+fn keep_updates<S>(
+    tried: Result<(S, bool), CollectError>,
+    timeouts: &mut u32,
+) -> Result<Option<S>, CollectError> {
+    if let Err(e @ CollectError::Timeout { .. }) = tried {
+        *timeouts += 1;
+        return if *timeouts < FAIL_LIMIT {
+            Err(e)
+        } else {
+            Ok(None)
+        };
+    }
+    *timeouts = 0;
+    Ok(tried.ok().and_then(|(s, saw_flow)| saw_flow.then_some(s)))
 }
 
 /// One [`ProcessNet`] per settled pid and identity that moved anything, over an

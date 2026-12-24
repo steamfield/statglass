@@ -536,7 +536,7 @@ fn processes_snapshot_then_roll_down_to_top_five() {
     let at = r.processes_at(h.id, T0 + 12_000).unwrap().unwrap();
     assert_eq!(at.resolution, ProcResolution::Top5PerMinute);
     assert_eq!(at.ts_ms, T0);
-    let names: Vec<&str> = at.rows.iter().map(|p| p.name.as_str()).collect();
+    let names: Vec<&str> = at.rows.iter().map(|p| &*p.name).collect();
     assert_eq!(names, ["proc6", "proc5", "proc4", "proc3", "proc2"]);
     assert_eq!(at.rows[0].cpu_pct, 62.5, "mean of 60..=65");
     assert_eq!(

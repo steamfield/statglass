@@ -12,7 +12,8 @@
 #
 # CPU is getrusage(RUSAGE_SELF) user + system over the run after a 15 s warm-up, as
 # percent of one core; it covers the engine, the collectors and the store writer. The
-# run also prints where it went: each collector's thread CPU time and the engine core.
+# run also prints where it went: each collector's thread CPU time, the engine core, and
+# every thread's share, because frameworks spend time on threads no collector timing sees.
 #
 # A run that ticked fewer than 90% of the expected times measured something else (the
 # engine backs off to 2 s on battery and in Low Power Mode, and a saturated machine
@@ -93,6 +94,10 @@ print(f"perf:   collectors {d['collectors_pct']:.3f}%, engine core {d['engine_co
 for k, v in sorted(d["collectors"].items(), key=lambda kv: -kv[1]["pct"]):
     if v["pct"] >= 0.001:
         print(f"perf:     {k:<14} {v['pct']:.3f}%  ({v['samples']} samples)")
+# Collector times cover the engine thread only. Frameworks also work on dispatch threads,
+# which have no name: that is where NetworkStatistics handles every flow (D-168).
+print("perf:   by thread: " + ", ".join(
+    f"{k} {v:.3f}%" for k, v in sorted(d["threads"].items(), key=lambda kv: -kv[1]) if v >= 0.001))
 EOF
   echo "perf: load average $(sysctl -n vm.loadavg)"
 }

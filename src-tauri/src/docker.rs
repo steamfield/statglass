@@ -4,11 +4,12 @@ use crate::{AppState, commands::spawn_blocking, error::CommandError, settings::S
 use statglass_schema::{docker::*, lock::LockExt};
 use std::{collections::HashMap, sync::Mutex};
 use tauri::{AppHandle, Manager, State, ipc::Channel};
+use tokio::sync::watch;
 
 struct DockerStream {
     window: String,
     wants_visible: bool,
-    active: tokio::sync::watch::Sender<bool>,
+    active: watch::Sender<bool>,
     task: tokio::task::AbortHandle,
 }
 #[derive(Default)]
@@ -166,7 +167,7 @@ pub fn docker_subscribe(
         .copied()
         .unwrap_or_else(|| window.is_visible().unwrap_or(false));
     let active = visible && shown;
-    let (active_sender, mut active_receiver) = tokio::sync::watch::channel(active);
+    let (active_sender, mut active_receiver) = watch::channel(active);
     let mut receiver = state.docker.subscribe();
     if active {
         channel
@@ -183,8 +184,9 @@ pub fn docker_subscribe(
                 result = receiver.changed() => { if result.is_err() { break; } },
                 result = active_receiver.changed() => { if result.is_err() { break; } },
             }
-            let current = receiver.borrow_and_update().clone();
-            if *active_receiver.borrow_and_update() && channel.send(current).is_err() {
+            if let Some(current) = latest_if_active(&mut receiver, &mut active_receiver)
+                && channel.send(current).is_err()
+            {
                 break;
             }
         }
@@ -202,6 +204,16 @@ pub fn docker_subscribe(
         },
     );
     Ok(id)
+}
+/// The latest value to send, or `None` while the stream is inactive. Both receivers are
+/// marked seen either way, so a value that arrived while inactive does not wake the stream
+/// again.
+fn latest_if_active<T: Clone>(
+    values: &mut watch::Receiver<T>,
+    active: &mut watch::Receiver<bool>,
+) -> Option<T> {
+    let latest = values.borrow_and_update();
+    active.borrow_and_update().then(|| latest.clone())
 }
 #[tauri::command]
 #[specta::specta]
@@ -364,6 +376,31 @@ mod tests {
         streams.dispatch_window_log_cancellations("main", |id| cancelled.push(id));
         assert_eq!(cancelled, [4]);
         assert_eq!(streams.logs.lock_ok().len(), 1);
+    }
+
+    #[test]
+    fn an_inactive_stream_copies_nothing_and_sends_the_latest_once_active() {
+        /// A value that counts its copies.
+        struct Counted(u32, std::rc::Rc<std::cell::Cell<u32>>);
+        impl Clone for Counted {
+            fn clone(&self) -> Self {
+                self.1.set(self.1.get() + 1);
+                Self(self.0, self.1.clone())
+            }
+        }
+        let copies = std::rc::Rc::new(std::cell::Cell::new(0));
+        let (values, mut receiver) = watch::channel(Counted(1, copies.clone()));
+        let (active, mut active_receiver) = watch::channel(false);
+        assert!(values.send(Counted(2, copies.clone())).is_ok());
+
+        assert!(latest_if_active(&mut receiver, &mut active_receiver).is_none());
+        assert_eq!(copies.get(), 0);
+        assert!(!receiver.has_changed().unwrap(), "marked seen");
+
+        active.send_replace(true);
+        let sent = latest_if_active(&mut receiver, &mut active_receiver);
+        assert_eq!(sent.map(|v| v.0), Some(2));
+        assert_eq!(copies.get(), 1);
     }
 }
 

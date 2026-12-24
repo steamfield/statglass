@@ -3,10 +3,11 @@ import {
   resolutionWords,
   type TemperatureUnits,
 } from "@core/format";
+import type { LayoutInfo } from "@core/live-state";
 import { spanWords } from "@core/live-window";
 import { parseLabels } from "@core/series-key";
 import { heatmapBucketMs } from "@core/series-stats";
-import { useDeferredValue } from "react";
+import { useDeferredValue, useMemo } from "react";
 import { ChartHistoryStatus } from "~/components/chart-history-status";
 import { SectionCard } from "~/components/section-card";
 import { useChartLabel } from "~/hooks/use-chart-label";
@@ -22,10 +23,17 @@ import { sensorLabel, zoneName } from "../_lib/sensors";
 /** Fixed domain for temperature (design-system.md "Y scale"), °C. */
 const TEMP_SCALE = { min: 20, max: 110 };
 
-/** A `thermal.zone{sensor}` or `thermal.sensor{name}` key's sensor name. */
-function labelValue(key: string): string {
-  const labels = parseLabels(key);
-  return labels.sensor ?? labels.name ?? "";
+/** The sensor name of every `thermal.zone{sensor}` and `thermal.sensor{name}` key. */
+function sensorNames(layout: LayoutInfo | null): ReadonlyMap<string, string> {
+  const keys = ["thermal.zone", "thermal.sensor"].flatMap(
+    (metric) => layout?.byMetric.get(metric) ?? []
+  );
+  return new Map(
+    keys.map((key) => {
+      const labels = parseLabels(key);
+      return [key, labels.sensor ?? labels.name ?? ""];
+    })
+  );
 }
 
 /**
@@ -42,6 +50,8 @@ export function ZonesCard({ windowMs: windowProp }: { windowMs: number }) {
   const desiredBucketMs = heatmapBucketMs(windowMs, useGridInterval());
   const units = useUnits().temperature;
   const layout = useLayout();
+  const names = useMemo(() => sensorNames(layout), [layout]);
+  const sensorName = (key: string) => names.get(key) ?? "";
   const zoneList = layout?.byMetric.get("thermal.zone") ?? [];
   const sensorList = layout?.byMetric.get("thermal.sensor") ?? [];
   // Without SoC zones (a Linux agent, D-116) the named sensors are the rows.
@@ -63,13 +73,13 @@ export function ZonesCard({ windowMs: windowProp }: { windowMs: number }) {
   const compact = (c: number | null) =>
     formatTemperature(c, { units, compact: true });
   const rowLabel = (k: string, i: number) =>
-    zones ? zoneName(i) : sensorLabel(labelValue(k));
+    zones ? zoneName(i) : sensorLabel(sensorName(k));
   // The matrix is one image, so the row tooltips' sensor names and the
   // right column's readings go here too.
   const zoneReadings = zoneKeys
     .map((k, i) =>
       zones
-        ? `${zoneName(i)} (${labelValue(k)}) ${compact(now[k] ?? null)}`
+        ? `${zoneName(i)} (${sensorName(k)}) ${compact(now[k] ?? null)}`
         : `${rowLabel(k, i)} ${compact(now[k] ?? null)}`
     )
     .join(", ");
@@ -108,7 +118,7 @@ export function ZonesCard({ windowMs: windowProp }: { windowMs: number }) {
         rows={zoneKeys.map((k, i) => ({
           id: k,
           label: rowLabel(k, i),
-          title: labelValue(k),
+          title: sensorName(k),
           now: now[k] ?? null,
           buckets: values[k] ?? [],
         }))}
@@ -124,7 +134,7 @@ export function ZonesCard({ windowMs: windowProp }: { windowMs: number }) {
       <OtherSensors
         units={units}
         sensors={sensorKeys.map((k) => ({
-          label: sensorLabel(labelValue(k)),
+          label: sensorLabel(sensorName(k)),
           value: now[k] ?? null,
         }))}
       />

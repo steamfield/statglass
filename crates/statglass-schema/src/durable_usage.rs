@@ -16,6 +16,72 @@ pub enum HistoricalUsageMetric {
     Network,
 }
 
+impl HistoricalUsageMetric {
+    /// Every resource, in the order stored usage facts keep their coverage in. The order
+    /// is part of the file format, so a new resource goes at the end.
+    pub const ALL: [Self; 5] = [
+        Self::Cpu,
+        Self::Gpu,
+        Self::Memory,
+        Self::Energy,
+        Self::Network,
+    ];
+
+    /// This resource's place in [`HistoricalUsageMetric::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Cpu => 0,
+            Self::Gpu => 1,
+            Self::Memory => 2,
+            Self::Energy => 3,
+            Self::Network => 4,
+        }
+    }
+}
+
+/// One value per resource, indexed by the resource.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PerMetric<T>([T; HistoricalUsageMetric::ALL.len()]);
+
+impl<T> PerMetric<T> {
+    /// The value `f` gives for each resource.
+    pub fn from_fn(f: impl FnMut(HistoricalUsageMetric) -> T) -> Self {
+        Self(HistoricalUsageMetric::ALL.map(f))
+    }
+
+    /// The values with their resources, in the order of [`HistoricalUsageMetric::ALL`].
+    pub fn iter(&self) -> impl Iterator<Item = (HistoricalUsageMetric, &T)> {
+        HistoricalUsageMetric::ALL.into_iter().zip(&self.0)
+    }
+
+    /// [`PerMetric::iter`], mutably.
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = (HistoricalUsageMetric, &mut T)> {
+        HistoricalUsageMetric::ALL.into_iter().zip(&mut self.0)
+    }
+}
+
+impl<T> std::ops::Index<HistoricalUsageMetric> for PerMetric<T> {
+    type Output = T;
+
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "`index` is below the array's length for every resource"
+    )]
+    fn index(&self, metric: HistoricalUsageMetric) -> &T {
+        &self.0[metric.index()]
+    }
+}
+
+impl<T> std::ops::IndexMut<HistoricalUsageMetric> for PerMetric<T> {
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "`index` is below the array's length for every resource"
+    )]
+    fn index_mut(&mut self, metric: HistoricalUsageMetric) -> &mut T {
+        &mut self.0[metric.index()]
+    }
+}
+
 /// Why observations cannot prove a complete attribution for a resource.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
@@ -260,6 +326,21 @@ impl UsageProcessRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Stored usage facts keep coverage in this order, so changing it misreads history.
+    #[test]
+    fn resources_keep_their_stored_order() {
+        use HistoricalUsageMetric::*;
+        assert_eq!(
+            HistoricalUsageMetric::ALL,
+            [Cpu, Gpu, Memory, Energy, Network]
+        );
+        let names = PerMetric::from_fn(|m| format!("{m:?}"));
+        for (at, (metric, name)) in names.iter().enumerate() {
+            assert_eq!(metric.index(), at);
+            assert_eq!(names[metric], *name);
+        }
+    }
 
     #[test]
     fn late_bytes_preserve_possible_interval_instead_of_becoming_transfer_time() {

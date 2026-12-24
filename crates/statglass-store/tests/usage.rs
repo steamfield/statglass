@@ -7,12 +7,12 @@ use statglass_schema::durable_usage::*;
 use statglass_store::{Retention, StoreError, usage::*};
 use std::sync::Arc;
 
-fn coverage() -> [UsageSourceCoverage; 5] {
-    [UsageSourceCoverage {
+fn coverage() -> PerMetric<UsageSourceCoverage> {
+    PerMetric::from_fn(|_| UsageSourceCoverage {
         supported: true,
         measured_ms: 10_000,
         causes: 0,
-    }; 5]
+    })
 }
 fn facts(cpu: f64, gpu: f64, mem: u64) -> UsageFacts {
     UsageFacts {
@@ -321,7 +321,11 @@ fn source_only_change_invalidates_process_continuation_and_network_only_has_no_c
     p.pid = 43;
     b.processes.push(p);
     let mut network = facts(0.0, 0.0, 0);
-    network.coverage[..4].fill(UsageSourceCoverage::default());
+    for (metric, c) in network.coverage.iter_mut() {
+        if metric != HistoricalUsageMetric::Network {
+            *c = UsageSourceCoverage::default();
+        }
+    }
     b.apps.push(UsageAppFacts {
         name: Arc::from("Network only"),
         facts: network,
@@ -332,7 +336,8 @@ fn source_only_change_invalidates_process_continuation_and_network_only_has_no_c
     let mut q = children(T0, T0 + 10_000);
     q.cursor = r.usage_processes_after(&q, Vec::new).unwrap().next_cursor;
     assert!(q.cursor.is_some());
-    b.source[0].causes = cause_mask(UsageIncompleteCause::UnreadableProcess);
+    b.source[HistoricalUsageMetric::Cpu].causes =
+        cause_mask(UsageIncompleteCause::UnreadableProcess);
     w.write_usage_bucket(host(1).id, b).unwrap();
     w.flush().unwrap();
     assert!(matches!(
@@ -735,7 +740,7 @@ fn late_app_resolution_preserves_each_process_membership_without_moving_old_fact
     ] {
         f.present_ms = 5000;
         f.mem_byte_ms = 500_000.0;
-        for c in &mut f.coverage {
+        for (_, c) in f.coverage.iter_mut() {
             c.measured_ms = 5000;
         }
     }

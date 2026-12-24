@@ -256,7 +256,7 @@ fn a_bad_stored_rule_is_dropped_without_resetting_the_settings() {
         },
         ..stored
     };
-    assert_eq!(owner.settings(), expected);
+    assert_eq!(*owner.settings(), expected);
 }
 
 /// The loader counts stored rules from the raw value, so it can say how many the

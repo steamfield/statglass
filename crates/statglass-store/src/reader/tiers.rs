@@ -409,10 +409,8 @@ impl<R: AsRef<[BucketRow]>> HistorySnapshot<R> {
             ));
         };
         let slots = Slots::new(self.grid.base, q.to_ms, self.grid.width, budget);
-        let mut merge = Merge::new(q, slots);
-        merge.closed_before = now;
-        merge.gaps = gaps;
-        merge.keys = self.selection.as_ref().map(|s| &s.keys);
+        let keys = self.selection.as_ref().map(|s| &s.keys);
+        let mut merge = Merge::bounded(q, slots, now, gaps, keys);
         let recent = merge.recent(recent.as_ref(), self.grid.tier);
         let recent_ts: HashSet<i64> = recent.iter().map(|r| r.bucket_ts).collect();
         let mut matches: HashMap<u32, Positions> = HashMap::new();

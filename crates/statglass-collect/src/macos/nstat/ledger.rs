@@ -274,6 +274,11 @@ impl Ledger {
         }
     }
 
+    /// Whether no flow is open.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.flows.is_empty()
+    }
+
     pub(crate) fn added(&mut self, src: usize) {
         self.flows.insert(src, Flow::new(self.baselined));
     }

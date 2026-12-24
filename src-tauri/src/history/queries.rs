@@ -148,7 +148,7 @@ impl History {
         recent: impl Fn() -> Vec<BucketRow>,
     ) -> Result<RangeStats, CommandError> {
         TimeRange::new(from_ms, to_ms, MAX_NET_SPAN_MS)?;
-        let catalog = statglass_schema::Catalog::builtin();
+        let catalog = statglass_schema::Catalog::shared();
         let defs = metrics
             .iter()
             .map(|m| match catalog.get(m) {

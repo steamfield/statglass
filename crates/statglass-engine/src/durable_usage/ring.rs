@@ -2,14 +2,16 @@
 use statglass_store::usage::UsageBucket;
 use statglass_store::usage::UsageCommits;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// The longest a closed bucket stays here: a commit that keeps failing, or no store.
 const KEEP_MS: i64 = 900_000;
 
 #[derive(Default)]
 pub(crate) struct UsageRecent {
-    /// Closed buckets by start, each with the store ticket it was queued under.
-    buckets: BTreeMap<i64, (Option<u64>, UsageBucket)>,
+    /// Closed buckets by start, each with the store ticket it was queued under. Shared
+    /// with the writer's queue.
+    buckets: BTreeMap<i64, (Option<u64>, Arc<UsageBucket>)>,
     /// The commit watermark seen on the previous update. Dropping only what was durable
     /// then gives a reader whose disk snapshot predates a commit an update's time to
     /// take its recent facts.
@@ -22,7 +24,7 @@ impl UsageRecent {
     /// writer's watermark, `None` without a store.
     pub fn update_owned(
         &mut self,
-        buckets: impl IntoIterator<Item = (Option<u64>, UsageBucket)>,
+        buckets: impl IntoIterator<Item = (Option<u64>, Arc<UsageBucket>)>,
         now: i64,
         commits: Option<UsageCommits>,
     ) {
@@ -45,19 +47,22 @@ impl UsageRecent {
             self.durable = commits;
         }
     }
-    pub fn snapshot(&self, from: i64, to: i64) -> Vec<UsageBucket> {
+    /// The closed and open buckets with something to say about `[from, to)`: those
+    /// overlapping it, and those holding uncertain transfers that may have been in it.
+    fn overlapping(&self, from: i64, to: i64) -> impl Iterator<Item = &UsageBucket> {
         self.buckets
             .values()
-            .map(|(_, b)| b)
+            .map(|(_, b)| b.as_ref())
             .chain(self.recorder.buckets())
-            .filter(|b| {
+            .filter(move |b| {
                 (b.from_ms < to && b.to_ms > from)
                     || b.uncertain_network
                         .iter()
                         .any(|u| u.possible_from_ms < to && u.possible_to_ms > from)
             })
-            .cloned()
-            .collect()
+    }
+    pub fn snapshot(&self, from: i64, to: i64) -> Vec<UsageBucket> {
+        self.overlapping(from, to).cloned().collect()
     }
     pub fn apps(&self, from: i64, to: i64) -> Vec<UsageBucket> {
         self.project(from, to, None)
@@ -66,16 +71,7 @@ impl UsageRecent {
         self.project(from, to, Some(app))
     }
     fn project(&self, from: i64, to: i64, app: Option<&str>) -> Vec<UsageBucket> {
-        self.buckets
-            .values()
-            .map(|(_, b)| b)
-            .chain(self.recorder.buckets())
-            .filter(|b| {
-                (b.from_ms < to && b.to_ms > from)
-                    || b.uncertain_network
-                        .iter()
-                        .any(|u| u.possible_from_ms < to && u.possible_to_ms > from)
-            })
+        self.overlapping(from, to)
             .map(|b| UsageBucket {
                 from_ms: b.from_ms,
                 to_ms: b.to_ms,

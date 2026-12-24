@@ -46,6 +46,7 @@ use core_foundation_sys::number::{
     CFNumberGetTypeID, CFNumberGetValue, CFNumberRef, kCFNumberSInt64Type,
 };
 use core_foundation_sys::string::{CFStringGetCString, CFStringGetTypeID, kCFStringEncodingUTF8};
+use statglass_schema::durable_usage::{HistoricalUsageMetric, UsageIncompleteCause};
 use statglass_schema::{Entitlement, Module, UnsupportedReason};
 
 use super::iokit::{IoObject, Key, matching_services};
@@ -53,7 +54,7 @@ use crate::{
     Cadence, CollectError, Collector, CollectorId, Interest, Probe, ProcessGpu, SampleBuf, Tick,
 };
 
-pub const ID: CollectorId = CollectorId("gpu_per_process");
+pub const ID: CollectorId = CollectorId::GPU_PER_PROCESS;
 
 const ACCELERATOR: &std::ffi::CStr = c"IOAccelerator";
 
@@ -61,15 +62,23 @@ const ACCELERATOR: &std::ffi::CStr = c"IOAccelerator";
 /// before does not allocate (about 30 on the dev Mac).
 const PID_ROOM: usize = 256;
 
+/// One GPU client as a pass read it.
+#[derive(Clone, Copy, Debug)]
+struct Client {
+    /// The process that opened it, fixed for the client's life.
+    pid: i32,
+    gpu_ns: u64,
+}
+
 /// Turns per-client cumulative GPU nanoseconds into per-pid nanoseconds since the last
 /// pass. Clients are keyed by registry entry id, since a process can hold several
 /// (WindowServer has two) and a pid can be reused.
 #[derive(Debug, Default)]
 struct Ledger {
-    /// Registry id -> GPU ns at the previous pass.
-    prev: HashMap<u64, u64>,
+    /// The clients of the previous pass by registry id.
+    prev: HashMap<u64, Client>,
     /// The pass being read; swapped into `prev` by [`Ledger::settle`].
-    cur: HashMap<u64, u64>,
+    cur: HashMap<u64, Client>,
     /// Pid -> GPU ns since the previous pass, for the pass being read.
     per_pid: HashMap<i32, u64>,
     /// `prev` holds every client that existed at the previous pass, so a client absent
@@ -91,11 +100,11 @@ impl Ledger {
     /// one is new since then (registry ids are never reused), so all its time is in this
     /// interval. A counter that went backwards adds nothing.
     fn client(&mut self, id: u64, pid: i32, gpu_ns: u64) {
-        if self.cur.insert(id, gpu_ns).is_some() {
+        if self.cur.insert(id, Client { pid, gpu_ns }).is_some() {
             return;
         }
         let before = match self.prev.get(&id) {
-            Some(&before) => before,
+            Some(before) => before.gpu_ns,
             None if self.primed => 0,
             None => return,
         };
@@ -107,9 +116,15 @@ impl Ledger {
     /// A client seen but not read this pass: it keeps its last count, so the next pass
     /// does not take it for a new client and charge it its lifetime.
     fn keep(&mut self, id: u64) {
-        if let Some(&ns) = self.prev.get(&id) {
-            self.cur.entry(id).or_insert(ns);
+        if let Some(&client) = self.prev.get(&id) {
+            self.cur.entry(id).or_insert(client);
         }
+    }
+
+    /// The process that opened client `id`, asked of the registry through `read` only when
+    /// the last pass did not have the client.
+    fn creator(&self, id: u64, read: impl FnOnce() -> Option<i32>) -> Option<i32> {
+        self.prev.get(&id).map(|c| c.pid).or_else(read)
     }
 
     /// After a walk that missed clients: every client of the last pass not seen in this
@@ -122,8 +137,8 @@ impl Ledger {
             self.kept_last = false;
             return false;
         }
-        for (&id, &ns) in &self.prev {
-            self.cur.entry(id).or_insert(ns);
+        for (&id, &client) in &self.prev {
+            self.cur.entry(id).or_insert(client);
         }
         self.kept_last = true;
         true
@@ -324,10 +339,11 @@ impl GpuPerProcess {
                     code: 0,
                 })?;
                 for c in children.by_ref() {
-                    let Some(pid) = c.property(creator).and_then(|v| creator_pid(&v)) else {
+                    let Some(id) = c.registry_id() else {
                         continue;
                     };
-                    let Some(id) = c.registry_id() else {
+                    let read = || c.property(creator).and_then(|v| creator_pid(&v));
+                    let Some(pid) = ledger.creator(id, read) else {
                         continue;
                     };
                     match c.property(usage).and_then(|v| usage_ns(&v, gpu_time)) {
@@ -405,32 +421,22 @@ impl Collector for GpuPerProcess {
         let prev = self.last_ns.replace(tick.continuous_ns);
         let (true, Some(prev)) = (measured, prev) else {
             out.set_usage_observation(
-                1,
+                HistoricalUsageMetric::Gpu,
                 crate::UsageObservation {
                     span_ms: 0,
-                    causes: [
-                        Some(statglass_schema::durable_usage::UsageIncompleteCause::NoBaseline),
-                        None,
-                        None,
-                        None,
-                    ],
+                    causes: [Some(UsageIncompleteCause::NoBaseline), None, None, None],
                 },
             );
             return Ok(());
         };
         let wall_ns = tick.continuous_ns.saturating_sub(prev);
         let causes = if self.ledger.kept_last || !self.ledger.primed {
-            [
-                Some(statglass_schema::durable_usage::UsageIncompleteCause::ReadFailed),
-                None,
-                None,
-                None,
-            ]
+            [Some(UsageIncompleteCause::ReadFailed), None, None, None]
         } else {
             [None; 4]
         };
         out.set_usage_observation(
-            1,
+            HistoricalUsageMetric::Gpu,
             crate::UsageObservation {
                 span_ms: wall_ns / 1_000_000,
                 causes,
@@ -486,6 +492,20 @@ mod tests {
             HashMap::from([(475, 150_000_000)]),
             "two clients of one process add up; an idle one moves nothing"
         );
+    }
+
+    #[test]
+    fn a_client_keeps_its_creator_until_it_is_gone() {
+        let mut l = Ledger::default();
+        assert!(!pass(&mut l, vec![(vec![(1, 10, 100), (2, 20, 0)], 2)]));
+        let known = || panic!("the registry was asked about a known client");
+        assert_eq!(l.creator(1, known), Some(10));
+        assert_eq!(l.creator(2, known), Some(20));
+        assert_eq!(l.creator(3, || Some(30)), Some(30));
+        assert_eq!(l.creator(3, || None), None, "no creator that parses");
+        assert!(pass(&mut l, vec![(vec![(1, 10, 150)], 1)]));
+        assert_eq!(l.creator(1, known), Some(10));
+        assert_eq!(l.creator(2, || Some(21)), Some(21));
     }
 
     #[test]

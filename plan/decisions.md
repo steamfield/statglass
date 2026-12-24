@@ -129,6 +129,7 @@ See [README](README.md) for the roadmap and [architecture.md](architecture.md) f
 | D-165 | Phones ask for recent raw samples, and pairing carries the Mac's units | Accepted |
 | D-166 | The Linux agent reads bounded sync pages and uses mimalloc | Accepted |
 | D-167 | Charts load and fill in one motion, from now toward the past, and the newest hour arrives first | Accepted |
+| D-168 | NetworkStatistics runs on the kernel's update messages; per-app bytes no longer lose the start of a flow | Accepted |
 | D-163 | The engine-core allocation gate counts only ticks with no process churn | Accepted |
 
 ---
@@ -5180,3 +5181,52 @@ A new viewer's hour of CPU history, 250 ms round trip, against a release agent o
 
 Disk I/O pages carry no `unsynced` spans, so a remote host's disk charts show loading for
 the first answer only. Hosts far away show process rows up to several seconds old.
+
+## D-168: NetworkStatistics runs on the kernel's update messages
+
+Date: 2026-12-23. Amends D-081, D-082 and D-089 (how flows and their owners are learned).
+
+### What was found
+
+The installed 0.17.0 app averaged 0.80% of a core over 9 days against the 0.5% target. The
+largest part was on dispatch threads with no name, which `make perf` did not print: the
+NetworkStatistics framework handling a message, or building a dictionary, for every flow that
+opens, is counted, is described or closes. Most flows on a developer's Mac are loopback
+connections, which the collector throws away.
+
+Checking a cheaper mode against the old one also showed that per-app bytes were wrong. A
+flow's first counts carry no owner and no interface until it has been described. When a sample
+landed on a running flow, the description named the owner, and the ledger dropped what the
+flow had moved so far, because it could not tell the interface was a reported one. Three
+downloads of 4 MB at 150 KB/s were recorded as 1.3 MB in all.
+
+### Decision
+
+1. A manager is opened with `NSTAT_FILTER_SUPPRESS_SRC_ADDED` and queried with
+   `NStatManagerQueryAllSourcesUpdate`. The kernel then announces no flow; each update carries
+   the counts, the owner and the interface together, so nothing is described. The ordinary
+   counts query must not be used with that filter: it missed a third of the bytes.
+2. TCP flows over loopback are left out by the kernel (`NSTAT_FILTER_ACCEPT_*`). UDP flows are
+   not: one UDP socket's counts cover every interface it used, so one that moved from loopback
+   to Wi-Fi would bring its loopback bytes along.
+3. Where the calls are missing, refused or show no flow, the collector works as before. That
+   path now asks for counts again after a description, which fixes its lost bytes too.
+4. `make perf` prints every thread's CPU.
+
+### Measurements
+
+M3 Max, macOS 27.2.1, release engines, two of each build at once, tray-only, 220 s:
+
+| Load | Before | After | Unnamed threads |
+| --- | --- | --- | --- |
+| Quiet | 0.262% | 0.207% | 0.091% to 0.060% |
+| 15 loopback connections a second | 0.577% | 0.248% | 0.426% to 0.092% |
+
+Over the same span, flow by flow, both modes read the same bytes for every flow (about 1,300
+flows in three runs). The three downloads read 12.1 MB after the change.
+
+### Consequences
+
+Per-app network figures go up, for flows that last longer than one sample interval. History
+recorded before this keeps its lower numbers. Not checked: macOS 26, where the calls may be
+missing and the fallback runs instead.

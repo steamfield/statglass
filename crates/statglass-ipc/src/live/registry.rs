@@ -101,11 +101,21 @@ impl WindowEntry {
     }
 }
 
+/// The interest last given to one host's feed: what its visible windows want between them.
+#[derive(Default)]
+struct AppliedInterest {
+    /// The shortest process period, `None` when no window shows processes.
+    process_period_ms: Option<u32>,
+    network: bool,
+    gpu: bool,
+    ports: bool,
+    detail: bool,
+}
+
 #[derive(Default)]
 struct Inner {
     windows: HashMap<String, WindowEntry>,
-    /// The process period and network, GPU and ports flags last given to each host.
-    applied: HashMap<HostId, (Option<u32>, bool, bool, bool, bool)>,
+    applied: HashMap<HostId, AppliedInterest>,
     /// Registration owns source identity; None rejects calls racing host removal.
     registered: HashMap<HostId, Option<Arc<dyn LiveFeed>>>,
     /// Numbers `subscribe` calls, registry-wide, so a slot recreated after its window
@@ -148,28 +158,25 @@ impl Inner {
             .windows
             .values()
             .any(|w| w.is_visible() && w.hosts.get(&host).is_some_and(|s| s.detail_applied));
-        let applied = self
-            .applied
-            .entry(host)
-            .or_insert((None, false, false, false, false));
-        if applied.0 != period {
-            applied.0 = period;
+        let applied = self.applied.entry(host).or_default();
+        if applied.process_period_ms != period {
+            applied.process_period_ms = period;
             feed.set_process_interest(period);
         }
-        if applied.1 != network {
-            applied.1 = network;
+        if applied.network != network {
+            applied.network = network;
             feed.set_network_process_interest(network);
         }
-        if applied.2 != gpu {
-            applied.2 = gpu;
+        if applied.gpu != gpu {
+            applied.gpu = gpu;
             feed.set_gpu_process_interest(gpu);
         }
-        if applied.3 != ports {
-            applied.3 = ports;
+        if applied.ports != ports {
+            applied.ports = ports;
             feed.set_port_process_interest(ports);
         }
-        if applied.4 != detail {
-            applied.4 = detail;
+        if applied.detail != detail {
+            applied.detail = detail;
             feed.set_detail_interest(detail);
         }
     }

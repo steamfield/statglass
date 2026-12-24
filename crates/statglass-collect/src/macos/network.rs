@@ -174,16 +174,31 @@ fn if_name(index: u16) -> Option<String> {
     s.to_str().ok().map(str::to_owned)
 }
 
-/// Whether the interface with this index is a kind the collector reports, so its bytes
-/// are in the interface totals. Per-app network bytes count only flows on these
-/// interfaces (D-089), or apps would exceed the totals they split. Reads the interface
-/// name and SystemConfiguration's interface list: callers cache the answer per index.
-pub(crate) fn is_reported_interface(index: u32) -> bool {
-    let Some(name) = u16::try_from(index).ok().and_then(if_name) else {
-        return false;
-    };
+/// Whether an interface is a kind the collector reports, so its bytes are in the
+/// interface totals, for every interface there is now, by index. Per-app network bytes
+/// count only flows on these (D-089), or apps would exceed the totals they split. Reads
+/// each name and SystemConfiguration's interface list, whose first copy in a process
+/// takes 150 to 260 ms and later ones about 3 ms.
+pub(crate) fn reported_interfaces() -> HashMap<u32, bool> {
+    let (mut buf, mut counters) = (Vec::new(), Vec::new());
+    if read_iflist2(&mut buf).is_ok() {
+        parse_iflist2(&buf, &mut counters);
+    }
     let types = sc_interface_types();
-    classify(&name, types.get(&name).map(String::as_str)).reported()
+    counters
+        .iter()
+        .map(|c| (u32::from(c.index), is_reported(c.index, &types)))
+        .collect()
+}
+
+/// [`reported_interfaces`] for the one with this index, `false` when there is none.
+pub(crate) fn is_reported_interface(index: u32) -> bool {
+    u16::try_from(index).is_ok_and(|index| is_reported(index, &sc_interface_types()))
+}
+
+fn is_reported(index: u16, types: &HashMap<String, String>) -> bool {
+    if_name(index)
+        .is_some_and(|name| classify(&name, types.get(&name).map(String::as_str)).reported())
 }
 
 #[link(name = "SystemConfiguration", kind = "framework")]

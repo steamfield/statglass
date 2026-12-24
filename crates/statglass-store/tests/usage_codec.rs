@@ -14,11 +14,11 @@ fn fixture() -> (TempDir, statglass_store::Store) {
     let store = open(&dir, "h.sqlite");
     let w = store.writer();
     w.upsert_host(host(1)).unwrap();
-    let coverage = [UsageSourceCoverage {
+    let coverage = PerMetric::from_fn(|_| UsageSourceCoverage {
         supported: true,
         measured_ms: 10_000,
         causes: 0,
-    }; 5];
+    });
     let facts = UsageFacts {
         cpu_seconds: 0.125,
         gpu_seconds: 0.375,
@@ -75,6 +75,85 @@ fn fractional_integrals_and_nonzero_facts_survive_restart_losslessly() {
     assert_eq!(f.mem_peak_bytes, Some(999));
     assert_eq!(f.network_rx_bytes, Some(123));
     assert_eq!(f.network_tx_bytes, Some(456));
+}
+/// History on disk outlives the code that wrote it, so a resource's coverage has to stay in
+/// the columns it was first written to.
+#[test]
+fn each_resource_keeps_its_own_stored_coverage_columns() {
+    use HistoricalUsageMetric::{Cpu, Energy, Gpu, Memory, Network};
+    let (_dir, store) = fixture();
+    let covered = |supported, measured_ms, causes| UsageSourceCoverage {
+        supported,
+        measured_ms,
+        causes,
+    };
+    let coverage = PerMetric::from_fn(|metric| match metric {
+        Cpu => covered(true, 1_000, 1),
+        Gpu => covered(false, 2_000, 2),
+        Memory => covered(true, 3_000, 4),
+        Energy => covered(false, 4_000, 8),
+        Network => covered(true, 5_000, 16),
+    });
+    let writer = store.writer();
+    writer
+        .write_usage_bucket(
+            host(1).id,
+            UsageBucket {
+                from_ms: T0,
+                to_ms: T0 + 10_000,
+                source: coverage,
+                apps: vec![],
+                processes: vec![],
+                uncertain_network: vec![],
+            },
+        )
+        .unwrap();
+    writer.flush().unwrap();
+
+    let blob: Vec<u8> = rusqlite::Connection::open(store.path())
+        .unwrap()
+        .query_row("SELECT blob FROM usage_coverage", [], |r| r.get(0))
+        .unwrap();
+    // One frame: its header (2 + 12 bytes), a chunk count and length, then the facts' own
+    // version and row count. A single row's columns are its bytes in order.
+    let mut row = vec![];
+    flate2::read::ZlibDecoder::new(&blob[2 + 12 + 1 + 4 + 5..])
+        .read_to_end(&mut row)
+        .unwrap();
+    assert_eq!(row.len(), 133);
+    let measured: Vec<u64> = row[72..112]
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|b| u64::from_le_bytes(*b))
+        .collect();
+    let causes: Vec<u32> = row[112..132]
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| u32::from_le_bytes(*b))
+        .collect();
+    assert_eq!(measured, [1_000, 2_000, 3_000, 4_000, 5_000]);
+    assert_eq!(causes, [1, 2, 4, 8, 16]);
+    assert_eq!(row[132], 0b10101, "CPU, memory and network supported");
+
+    let read: Vec<_> = query(&store)
+        .unwrap()
+        .range
+        .coverage
+        .into_iter()
+        .map(|c| (c.metric, c.coverage.supported, c.coverage.measured_ms))
+        .collect();
+    assert_eq!(
+        read,
+        [
+            (Cpu, true, 1_000),
+            (Gpu, false, 2_000),
+            (Memory, true, 3_000),
+            (Energy, false, 4_000),
+            (Network, true, 5_000),
+        ]
+    );
 }
 #[test]
 fn unsupported_truncated_oversized_and_invalid_integral_facts_return_corruption() {

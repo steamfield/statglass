@@ -42,7 +42,7 @@ impl Collector for Processes {
     fn sample(&mut self, t: &Tick, out: &mut SampleBuf) -> Result<(), CollectError> {
         let Some(previous) = self.previous.replace(t.continuous_ns) else {
             out.set_usage_observation(
-                0,
+                HistoricalUsageMetric::Cpu,
                 UsageObservation {
                     span_ms: 0,
                     causes: [Some(UsageIncompleteCause::NoBaseline), None, None, None],
@@ -79,7 +79,7 @@ impl Collector for Processes {
         if self.partial_gpu {
             out.set_process_gpu_measured((secs * 1000.0).round() as u64);
             out.set_usage_observation(
-                1,
+                HistoricalUsageMetric::Gpu,
                 UsageObservation {
                     span_ms: (secs * 1000.0).round() as u64,
                     causes: [Some(UsageIncompleteCause::ReadFailed), None, None, None],
@@ -151,15 +151,20 @@ fn every_helper_survives_and_concurrent_ram_and_coverage_are_not_process_sums() 
     assert_eq!(first.processes.len(), 32);
     assert_eq!(app.facts.mem_peak_bytes, 3200);
     assert_eq!(app.facts.present_ms, 9000);
-    assert_eq!(app.facts.coverage[0].measured_ms, 9000);
+    assert_eq!(
+        app.facts.coverage[HistoricalUsageMetric::Cpu].measured_ms,
+        9000
+    );
     assert!((app.facts.cpu_seconds - 2.88).abs() < 1e-6);
     assert!((app.facts.energy_j - 28.8).abs() < 1e-5);
     assert_ne!(
-        first.source[0].causes & cause_mask(UsageIncompleteCause::UnreadableProcess),
+        first.source[HistoricalUsageMetric::Cpu].causes
+            & cause_mask(UsageIncompleteCause::UnreadableProcess),
         0
     );
     assert_ne!(
-        first.source[0].causes & cause_mask(UsageIncompleteCause::NoBaseline),
+        first.source[HistoricalUsageMetric::Cpu].causes
+            & cause_mask(UsageIncompleteCause::NoBaseline),
         0
     );
     h.ctl.set_paused(true);
@@ -223,6 +228,73 @@ fn clear_history_drops_open_facts_and_the_next_tick_cannot_resurrect_them() {
     assert!(reply.apps.is_empty());
 }
 
+/// The processes collector, counting how often the engine released it.
+struct CountedReleases(Processes, std::sync::Arc<std::sync::atomic::AtomicU32>);
+impl Collector for CountedReleases {
+    fn id(&self) -> CollectorId {
+        self.0.id()
+    }
+    fn cadence(&self) -> Cadence {
+        self.0.cadence()
+    }
+    fn required_entitlements(&self) -> &'static [Entitlement] {
+        self.0.required_entitlements()
+    }
+    fn probe(&mut self) -> Probe {
+        self.0.probe()
+    }
+    fn sample(&mut self, t: &Tick, out: &mut SampleBuf) -> Result<(), CollectError> {
+        self.0.sample(t, out)
+    }
+    fn release(&mut self) {
+        self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// The counters the network and GPU collectors hold open started before the clear, so they
+/// start over; the processes collector holds nothing open and only gets a new baseline.
+#[test]
+fn clear_history_releases_the_network_and_gpu_sources_but_not_processes() {
+    let process_releases = std::sync::Arc::default();
+    let processes = Processes {
+        partial_gpu: false,
+        previous: None,
+        reset_during_read: None,
+    };
+    let (net, net_state) = fake_net();
+    let (gpu, gpu_state) = fake_gpu();
+    let mut h = Harness::new(
+        "durable-clear-releases",
+        vec![
+            Box::new(CountedReleases(
+                processes,
+                std::sync::Arc::clone(&process_releases),
+            )),
+            net,
+            gpu,
+        ],
+        &settings_all_on(),
+    );
+    h.visible();
+    h.ctl.set_process_interest(Some(0));
+    h.ctl.set_network_process_interest(true);
+    h.ctl.set_gpu_process_interest(true);
+    let releases = || {
+        (
+            process_releases.load(std::sync::atomic::Ordering::Relaxed),
+            net_state.lock().unwrap().releases,
+            gpu_state.lock().unwrap().releases,
+        )
+    };
+    h.ticks(3);
+    assert_eq!(releases(), (0, 0, 0));
+    h.live.forget_recent_rows();
+    h.ticks(1);
+    assert_eq!(releases(), (0, 1, 1));
+    h.ticks(3);
+    assert_eq!(releases(), (0, 1, 1), "once per clear");
+}
+
 #[test]
 fn module_disabled_fields_are_not_recorded_from_other_module_process_reads() {
     let mut h = harness("durable-disabled");
@@ -236,7 +308,7 @@ fn module_disabled_fields_are_not_recorded_from_other_module_process_reads() {
         .into_iter()
         .find(|b| b.from_ms == T0 + 20_000)
         .unwrap();
-    assert_eq!(bucket.source[0].measured_ms, 0);
+    assert_eq!(bucket.source[HistoricalUsageMetric::Cpu].measured_ms, 0);
     assert!(bucket.apps.iter().all(|a| a.facts.cpu_seconds == 0.0));
     assert!(bucket.apps.iter().any(|a| a.facts.mem_peak_bytes > 0));
 }

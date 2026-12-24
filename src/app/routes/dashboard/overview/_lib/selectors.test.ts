@@ -2,7 +2,7 @@ import type { SeriesKey } from "@core/generated/types";
 import { type HostLive, initialHostLive, reduceLive } from "@core/live-state";
 import { frameMsg, layoutMsg } from "@tests/live-frames";
 import { selectVolumeCapacity } from "~/stores/live-selectors";
-import { ifaceRates, linkRate } from "./selectors";
+import { ifaceRates, linkRate, thermalSensors } from "./selectors";
 
 const SERIES: SeriesKey[] = [
   { metric: "net.rx", labels: [["iface", "en0"]] },
@@ -27,6 +27,21 @@ describe("overview selectors", () => {
     expect(ifaceRates(state)).toEqual({ "rx|en0": 38.4e6, "tx|en0": 1.2e6 });
     expect(linkRate(state, "en0")).toBe(1.2e9);
     expect(linkRate(state, null)).toBeNull();
+  });
+
+  it("follows a new layout's interfaces and sensors", () => {
+    expect(ifaceRates(state)).toEqual({ "rx|en0": 38.4e6, "tx|en0": 1.2e6 });
+    expect(thermalSensors(state)).toEqual({});
+    const next = [
+      layoutMsg(2, [
+        { metric: "net.rx", labels: [["iface", "en0"]] },
+        { metric: "net.rx", labels: [["iface", "utun4"]] },
+        { metric: "thermal.sensor", labels: [["name", "NAND Flash"]] },
+      ]),
+      frameMsg(2, 2000, [5, 7, 40]),
+    ].reduce<HostLive>(reduceLive, state);
+    expect(ifaceRates(next)).toEqual({ "rx|en0": 5, "rx|utun4": 7 });
+    expect(thermalSensors(next)).toEqual({ "NAND Flash": 40 });
   });
 
   it("reads one volume's capacity, used straight from disk.used", () => {

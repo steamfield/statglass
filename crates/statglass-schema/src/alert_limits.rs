@@ -50,7 +50,7 @@ pub fn alert_label_keys(metric: &str) -> &'static [&'static str] {
     if alert_metric(metric).is_none() {
         return &[];
     }
-    Catalog::builtin()
+    Catalog::shared()
         .get(metric)
         .map_or(&[], |def| def.label_keys)
 }

@@ -5,100 +5,28 @@
 //! template image and tints it for light, dark and highlighted menu bars.
 //!
 //! tray-icon shows the image 18 pt tall and scales its width to match, so the image is
-//! `18 * scale` pixels tall and every coordinate below is in points times `scale`.
+//! `18 * scale` pixels tall and every coordinate is in points times `scale`. `layout`
+//! measures and places the elements, `graphs` and `glyphs` draw the ones with shapes of
+//! their own, and `canvas` and `text` hold what they all draw with.
 
-use std::sync::OnceLock;
+mod canvas;
+mod glyphs;
+mod graphs;
+mod layout;
+mod text;
 
-use ab_glyph::{Font, FontRef, PxScale, ScaleFont, point};
-use tiny_skia::{
-    Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Rect, Stroke, Transform,
+use self::canvas::{Canvas, ink_height, rounded_rect};
+use self::layout::{
+    BAR_GAP_PT, BAR_WIDTH_PT, Element, Metrics, labelled_width, marker_width, place,
 };
-
-use super::model::{
-    BAR_HEIGHT_PT, CORE_HEIGHT_PT, Glyph, Graph, Marker, RATE_MIN_CHARS, ReadoutFrame, TrayFrame,
-    min_chars,
-};
+use self::text::fonts;
+use super::model::{BAR_HEIGHT_PT, Marker, TrayFrame, min_chars};
 
 /// Image height in points (tray-icon's fixed status item image height).
 pub const HEIGHT_PT: f32 = 18.0;
 const BAR_TOP_PT: f32 = (HEIGHT_PT - BAR_HEIGHT_PT as f32) / 2.0;
-const BAR_WIDTH_PT: f32 = 3.0;
-const BAR_GAP_PT: f32 = 4.0;
 const BAR_RADIUS_PT: f32 = 1.0;
 const TRACK_ALPHA: f32 = 0.3;
-/// Between the bars and the temperature, and between a stacked label and its value.
-const INNER_GAP_PT: f32 = 4.0;
-/// Between the bars and a readout with a marker (D-102).
-const BARS_READOUT_GAP_PT: f32 = 6.0;
-/// Readout glyphs (D-102): a 12 pt tall box centred on the image, 3 pt before the value.
-const GLYPH_HEIGHT_PT: f32 = 12.0;
-const GLYPH_GAP_PT: f32 = 3.0;
-/// Bolt: 7 pt wide, the sidebar's power outline filled.
-const BOLT_WIDTH_PT: f32 = 7.0;
-/// Drive: an 11 x 7 pt box, radius 1.5, 1.2 pt stroke, a 1.5 pt dot 2 pt in from the
-/// bottom-right corner.
-const DRIVE_WIDTH_PT: f32 = 11.0;
-const DRIVE_HEIGHT_PT: f32 = 7.0;
-const DRIVE_RADIUS_PT: f32 = 1.5;
-const DRIVE_STROKE_PT: f32 = 1.2;
-const DRIVE_DOT_PT: f32 = 1.5;
-/// Between one element and the next.
-const GROUP_GAP_PT: f32 = 10.0;
-/// Values at the menu bar text size.
-const VALUE_EM_PT: f32 = 12.0;
-/// Stacked labels: 6.5 pt letters on a 6 pt pitch, in a 6 pt wide column.
-const LABEL_EM_PT: f32 = 6.5;
-const LABEL_PITCH_PT: f32 = 6.0;
-const LABEL_COLUMN_PT: f32 = 6.0;
-
-// Graphs in own items ("Graphs" and "Cores + histogram"), in points.
-/// The sparkline and history boxes: 32 x 16 pt, 1 pt outline at 35%, radius 2.
-const BOX_WIDTH_PT: f32 = 32.0;
-const BOX_HEIGHT_PT: f32 = 16.0;
-const BOX_RADIUS_PT: f32 = 2.0;
-const BOX_ALPHA: f32 = 0.35;
-/// Sparkline: 1.2 pt line, first sample 2 pt in, 1.47 pt per sample, bottom 14 pt down.
-const SPARK_WIDTH_PT: f32 = 1.2;
-const SPARK_LEFT_PT: f32 = 2.0;
-const SPARK_STEP_PT: f32 = 1.47;
-const SPARK_BOTTOM_PT: f32 = 14.0;
-/// History bars: 2 pt wide on a 3 pt pitch, the first 3 pt in.
-const HIST_LEFT_PT: f32 = 3.0;
-const HIST_PITCH_PT: f32 = 3.0;
-const HIST_WIDTH_PT: f32 = 2.0;
-/// Memory gauge: 6 x 16 pt, outline at 45%, radius 1.5, a 3 pt fill inside.
-const GAUGE_WIDTH_PT: f32 = 6.0;
-const GAUGE_RADIUS_PT: f32 = 1.5;
-const GAUGE_ALPHA: f32 = 0.45;
-/// Per-core strip: 2 pt bars on a 3 pt pitch, 3 pt more between core kinds, track 25%.
-const CORE_WIDTH_PT: f32 = 2.0;
-const CORE_PITCH_PT: f32 = 3.0;
-const CLUSTER_GAP_PT: f32 = 3.0;
-const CORE_TRACK_ALPHA: f32 = 0.25;
-/// Network rates: two lines of 8 pt text (design-system.md) on a 9 pt pitch. 9 px text
-/// on a 10 px line does not fit the 18 pt image once "/" reaches past the caps.
-const RATE_EM_PT: f32 = 8.0;
-const RATE_PITCH_PT: f32 = 9.0;
-
-struct Fonts {
-    regular: FontRef<'static>,
-    medium: FontRef<'static>,
-}
-
-static REGULAR: &[u8] = include_bytes!("../../fonts/JetBrainsMonoNL-Regular.ttf");
-static MEDIUM: &[u8] = include_bytes!("../../fonts/JetBrainsMonoNL-Medium.ttf");
-
-fn fonts() -> Option<&'static Fonts> {
-    static FONTS: OnceLock<Option<Fonts>> = OnceLock::new();
-    FONTS
-        .get_or_init(|| {
-            Some(Fonts {
-                regular: FontRef::try_from_slice(REGULAR).ok()?,
-                medium: FontRef::try_from_slice(MEDIUM).ok()?,
-            })
-        })
-        .as_ref()
-}
 
 /// A rendered icon: straight-alpha RGBA, `width * height * 4` bytes.
 #[derive(Debug)]
@@ -108,6 +36,7 @@ pub struct Rendered {
     pub rgba: Vec<u8>,
 }
 
+/// Why a frame could not be drawn.
 #[derive(Debug, thiserror::Error)]
 pub enum RenderError {
     #[error("the bundled tray font could not be parsed")]
@@ -116,520 +45,75 @@ pub enum RenderError {
     Pixmap(u32, u32),
 }
 
-/// `ab_glyph` scales by the font's line height; this converts a CSS-style em size.
-fn px_scale(font: &FontRef<'_>, em_px: f32) -> PxScale {
-    let upem = font.units_per_em().unwrap_or(1000.0);
-    PxScale::from(em_px * font.height_unscaled() / upem)
-}
-
-fn text_width(font: &FontRef<'_>, em_px: f32, text: &str) -> f32 {
-    let scaled = font.as_scaled(px_scale(font, em_px));
-    text.chars()
-        .map(|c| scaled.h_advance(font.glyph_id(c)))
-        .sum()
-}
-
-/// Cap height in px for `em_px`, used to centre digits and capitals vertically.
-fn cap_height(font: &FontRef<'_>, em_px: f32) -> f32 {
-    let upem = font.units_per_em().unwrap_or(1000.0);
-    let cap = font
-        .outline(font.glyph_id('H'))
-        // ab_glyph reports outline bounds with min.y at the top (730) and max.y at the
-        // baseline (0), so the height is the absolute difference.
-        .map_or(730.0, |o| (o.bounds.max.y - o.bounds.min.y).abs());
-    cap / upem * em_px
-}
-
-/// How far `c`'s outline reaches above the baseline, in px at `em_px`.
-fn ink_above(font: &FontRef<'_>, em_px: f32, c: char) -> f32 {
-    let upem = font.units_per_em().unwrap_or(1000.0);
-    // As in `cap_height`: min.y and max.y bound the outline, either way up.
-    font.outline(font.glyph_id(c)).map_or(0.73 * em_px, |o| {
-        o.bounds.min.y.max(o.bounds.max.y) / upem * em_px
-    })
-}
-
-/// How far above the baseline `c`'s outline ends at the bottom (negative below it).
-fn ink_above_bottom(font: &FontRef<'_>, em_px: f32, c: char) -> f32 {
-    let upem = font.units_per_em().unwrap_or(1000.0);
-    font.outline(font.glyph_id(c))
-        .map_or(0.0, |o| o.bounds.min.y.min(o.bounds.max.y) / upem * em_px)
-}
-
-/// Composites glyph coverage over the pixmap (black, so only alpha changes).
-fn draw_text(
-    pixmap: &mut Pixmap,
-    font: &FontRef<'_>,
-    em_px: f32,
-    x: f32,
-    baseline: f32,
-    text: &str,
-) {
-    let scale = px_scale(font, em_px);
-    let scaled = font.as_scaled(scale);
-    let (w, h) = (pixmap.width() as i32, pixmap.height() as i32);
-    let data = pixmap.data_mut();
-    let mut caret = x;
-    for c in text.chars() {
-        let id = font.glyph_id(c);
-        let glyph = id.with_scale_and_position(scale, point(caret, baseline));
-        caret += scaled.h_advance(id);
-        let Some(outline) = font.outline_glyph(glyph) else {
-            continue;
-        };
-        let b = outline.px_bounds();
-        outline.draw(|gx, gy, coverage| {
-            let px = b.min.x as i32 + gx as i32;
-            let py = b.min.y as i32 + gy as i32;
-            if px < 0 || py < 0 || px >= w || py >= h {
-                return;
-            }
-            let i = ((py * w + px) * 4 + 3) as usize;
-            if let Some(a) = data.get_mut(i) {
-                let src = coverage.clamp(0.0, 1.0);
-                let dst = f32::from(*a) / 255.0;
-                *a = ((src + dst * (1.0 - src)) * 255.0).round() as u8;
-            }
-        });
-    }
-}
-
-fn rounded_rect(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_skia::Path> {
-    let r = r.min(w / 2.0).min(h / 2.0).max(0.0);
-    if r == 0.0 {
-        return Rect::from_xywh(x, y, w, h).map(PathBuilder::from_rect);
-    }
-    let mut pb = PathBuilder::new();
-    pb.move_to(x + r, y);
-    pb.line_to(x + w - r, y);
-    pb.quad_to(x + w, y, x + w, y + r);
-    pb.line_to(x + w, y + h - r);
-    pb.quad_to(x + w, y + h, x + w - r, y + h);
-    pb.line_to(x + r, y + h);
-    pb.quad_to(x, y + h, x, y + h - r);
-    pb.line_to(x, y + r);
-    pb.quad_to(x, y, x + r, y);
-    pb.close();
-    pb.finish()
-}
-
-fn fill(pixmap: &mut Pixmap, path: Option<tiny_skia::Path>, alpha: f32) {
-    let Some(path) = path else { return };
-    let mut paint = Paint::default();
-    paint.set_color(Color::from_rgba(0.0, 0.0, 0.0, alpha).unwrap_or(Color::BLACK));
-    paint.anti_alias = true;
-    pixmap.fill_path(
-        &path,
-        &paint,
-        FillRule::Winding,
-        Transform::identity(),
-        None,
-    );
-}
-
-fn stroke(pixmap: &mut Pixmap, path: Option<tiny_skia::Path>, alpha: f32, width: f32) {
-    let Some(path) = path else { return };
-    let mut paint = Paint::default();
-    paint.set_color(Color::from_rgba(0.0, 0.0, 0.0, alpha).unwrap_or(Color::BLACK));
-    paint.anti_alias = true;
-    let stroke = Stroke {
-        width,
-        line_cap: LineCap::Round,
-        line_join: LineJoin::Round,
-        ..Stroke::default()
-    };
-    pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
-}
-
-/// One thing to draw, with its width in px, laid out left to right.
-enum Item<'a> {
-    Bars(&'a [Option<u16>]),
-    /// A readout: its marker and its value.
-    Marked(Marker, &'a str),
-    Labeled(&'a str, &'a str),
-    Graph(&'a Graph),
-}
-
-/// Width in points of a glyph.
-fn glyph_width_pt(g: Glyph) -> f32 {
-    match g {
-        Glyph::Bolt => BOLT_WIDTH_PT,
-        Glyph::Drive => DRIVE_WIDTH_PT,
-    }
-}
-
-/// Draws `g` with its left edge at `x` px.
-fn draw_glyph(pixmap: &mut Pixmap, s: f32, x: f32, g: Glyph) {
-    let top = (HEIGHT_PT - GLYPH_HEIGHT_PT) / 2.0 * s;
-    match g {
-        Glyph::Bolt => {
-            // The sidebar's 24 pt power path (M13 2 3 14h9l-1 8 10-12h-9l1-8z), x 3 to 21
-            // and y 2 to 22, squeezed into the glyph box.
-            let (sx, sy) = (BOLT_WIDTH_PT / 18.0 * s, GLYPH_HEIGHT_PT / 20.0 * s);
-            let at = |px: f32, py: f32| (x + (px - 3.0) * sx, top + (py - 2.0) * sy);
-            let mut pb = PathBuilder::new();
-            let points = [
-                (13.0, 2.0),
-                (3.0, 14.0),
-                (12.0, 14.0),
-                (11.0, 22.0),
-                (21.0, 10.0),
-            ];
-            for (k, &(px, py)) in points.iter().chain(&[(12.0, 10.0)]).enumerate() {
-                let (gx, gy) = at(px, py);
-                if k == 0 {
-                    pb.move_to(gx, gy);
-                } else {
-                    pb.line_to(gx, gy);
-                }
-            }
-            pb.close();
-            fill(pixmap, pb.finish(), 1.0);
-        }
-        Glyph::Drive => {
-            let y = (HEIGHT_PT - DRIVE_HEIGHT_PT) / 2.0 * s;
-            let half = DRIVE_STROKE_PT / 2.0 * s;
-            stroke(
-                pixmap,
-                rounded_rect(
-                    x + half,
-                    y + half,
-                    DRIVE_WIDTH_PT * s - 2.0 * half,
-                    DRIVE_HEIGHT_PT * s - 2.0 * half,
-                    DRIVE_RADIUS_PT * s,
-                ),
-                1.0,
-                DRIVE_STROKE_PT * s,
-            );
-            let r = DRIVE_DOT_PT / 2.0 * s;
-            let inset = 2.0 * s + r;
-            let mut pb = PathBuilder::new();
-            pb.push_circle(
-                x + DRIVE_WIDTH_PT * s - inset,
-                y + DRIVE_HEIGHT_PT * s - inset,
-                r,
-            );
-            fill(pixmap, pb.finish(), 1.0);
-        }
-    }
-}
-
-/// Width in points of a per-core strip.
-fn cores_width_pt(clusters: &[Vec<Option<u16>>]) -> f32 {
-    let bars: usize = clusters.iter().map(Vec::len).sum();
-    let groups = clusters.iter().filter(|c| !c.is_empty()).count();
-    if bars == 0 {
-        return 0.0;
-    }
-    bars as f32 * CORE_PITCH_PT - (CORE_PITCH_PT - CORE_WIDTH_PT)
-        + groups.saturating_sub(1) as f32 * CLUSTER_GAP_PT
-}
-
-/// Draws a stacked three-letter label in the label column at `x`.
-fn draw_label(pixmap: &mut Pixmap, font: &FontRef<'_>, s: f32, x: f32, label: &str) {
-    let label_em = LABEL_EM_PT * s;
-    let label_cap = cap_height(font, label_em);
-    let label_top = (HEIGHT_PT * s - (2.0 * LABEL_PITCH_PT * s + label_cap)) / 2.0;
-    for (k, c) in label.chars().take(3).enumerate() {
-        let mut buf = [0u8; 4];
-        let ch = c.encode_utf8(&mut buf);
-        let cw = text_width(font, label_em, ch);
-        let cx = x + (LABEL_COLUMN_PT * s - cw) / 2.0;
-        let base = label_top + label_cap + k as f32 * LABEL_PITCH_PT * s;
-        draw_text(pixmap, font, label_em, cx, base, ch);
-    }
-}
-
-#[expect(
-    clippy::too_many_lines,
-    reason = "split when substantially changed; architecture refactor section 10"
-)]
+/// Draws `frame` into an image just wide enough for it.
+///
+/// # Errors
+///
+/// [`RenderError::Font`] when a bundled font does not parse, and [`RenderError::Pixmap`]
+/// when the image cannot be allocated.
 pub fn render(frame: &TrayFrame) -> Result<Rendered, RenderError> {
-    let fonts = fonts().ok_or(RenderError::Font)?;
-    let s = frame.scale.max(1) as f32;
-    let value_em = VALUE_EM_PT * s;
-    let rate_em = RATE_EM_PT * s;
-
-    let mut items = Vec::new();
-    if !frame.bars.is_empty() {
-        items.push(Item::Bars(&frame.bars));
-    }
-    for r in &frame.readouts {
-        items.push(match r {
-            ReadoutFrame::Marked { marker, text } => Item::Marked(*marker, text),
-            ReadoutFrame::Graph(g) => Item::Graph(g),
-        });
-    }
-    for v in &frame.values {
-        items.push(Item::Labeled(v.label, &v.text));
-    }
-    for g in &frame.graphs {
-        items.push(Item::Graph(g));
-    }
-
-    // Values reserve a minimum width and sit right-aligned in it, so the item does not
-    // change width as digits come and go.
-    let digit = text_width(&fonts.regular, value_em, "0");
-    let value_width =
-        |t: &str, min: usize| text_width(&fonts.regular, value_em, t).max(min as f32 * digit);
-    let rate_digit = text_width(&fonts.regular, rate_em, "0");
-    let rate_width =
-        |t: &str| text_width(&fonts.regular, rate_em, t).max(RATE_MIN_CHARS as f32 * rate_digit);
-    // The stacked label and the gap after it.
-    let labelled = (LABEL_COLUMN_PT + INNER_GAP_PT) * s;
-    let marker_width = |m: Marker| -> f32 {
-        match m {
-            Marker::Label(_) => labelled,
-            Marker::Glyph(g) => (glyph_width_pt(g) + GLYPH_GAP_PT) * s,
-            Marker::None => 0.0,
-        }
-    };
-    let width_of = |item: &Item<'_>| -> f32 {
-        match item {
-            Item::Bars(b) => {
-                let n = b.len() as f32;
-                (n * BAR_WIDTH_PT + (n - 1.0).max(0.0) * BAR_GAP_PT) * s
-            }
-            Item::Marked(m, t) => marker_width(*m) + value_width(t, m.min_chars()),
-            Item::Labeled(l, t) => labelled + value_width(t, min_chars(l)),
-            Item::Graph(g) => match g {
-                Graph::Spark { .. } | Graph::Hist { .. } => labelled + BOX_WIDTH_PT * s,
-                Graph::Gauge { text, .. } => {
-                    labelled + (GAUGE_WIDTH_PT + INNER_GAP_PT) * s + value_width(text, 3)
-                }
-                Graph::Rates { up, down } => rate_width(up).max(rate_width(down)),
-                Graph::Cores { clusters, .. } => labelled + cores_width_pt(clusters) * s,
-            },
-        }
-    };
-    let gap_before = |prev: Option<&Item<'_>>, item: &Item<'_>| -> f32 {
-        match (prev, item) {
-            (None, _) => 0.0,
-            // "61°" sits close to the bars, as it always has.
-            (Some(Item::Bars(_)), Item::Marked(Marker::None, _)) => INNER_GAP_PT * s,
-            (Some(Item::Bars(_)), _) => BARS_READOUT_GAP_PT * s,
-            _ => GROUP_GAP_PT * s,
-        }
-    };
-    let mut total = 0.0;
-    for (i, item) in items.iter().enumerate() {
-        total += gap_before(i.checked_sub(1).and_then(|p| items.get(p)), item) + width_of(item);
-    }
+    let metrics = Metrics::new(frame.scale, fonts().ok_or(RenderError::Font)?);
+    let (placed, total) = place(frame, &metrics);
     let width = (total.ceil() as u32).max(1);
-    let height = (HEIGHT_PT * s).round() as u32;
-    let mut pixmap = Pixmap::new(width, height).ok_or(RenderError::Pixmap(width, height))?;
-
-    let value_baseline = ((HEIGHT_PT * s + cap_height(&fonts.regular, value_em)) / 2.0).round();
-    // Graph boxes are 16 pt tall, centred.
-    let box_top = (HEIGHT_PT - BOX_HEIGHT_PT) / 2.0 * s;
-
-    let mut x = 0.0;
-    for (i, item) in items.iter().enumerate() {
-        x += gap_before(i.checked_sub(1).and_then(|p| items.get(p)), item);
-        match item {
-            Item::Bars(bars) => {
-                let top = BAR_TOP_PT * s;
-                let bar_h = BAR_HEIGHT_PT as f32 * s;
-                let (bw, r) = (BAR_WIDTH_PT * s, BAR_RADIUS_PT * s);
-                for (j, fill_px) in bars.iter().enumerate() {
-                    let bx = x + j as f32 * (BAR_WIDTH_PT + BAR_GAP_PT) * s;
-                    fill(
-                        &mut pixmap,
-                        rounded_rect(bx, top, bw, bar_h, r),
-                        TRACK_ALPHA,
-                    );
-                    if let Some(px) = fill_px.filter(|&p| p > 0) {
-                        let h = f32::from(px);
-                        fill(
-                            &mut pixmap,
-                            rounded_rect(bx, top + bar_h - h, bw, h, r),
-                            1.0,
-                        );
-                    }
-                }
-            }
-            Item::Marked(m, t) => {
-                match m {
-                    Marker::Label(label) => draw_label(&mut pixmap, &fonts.medium, s, x, label),
-                    Marker::Glyph(g) => draw_glyph(&mut pixmap, s, x, *g),
-                    Marker::None => {}
-                }
-                let vx = x + marker_width(*m) + value_width(t, m.min_chars())
-                    - text_width(&fonts.regular, value_em, t);
-                draw_text(&mut pixmap, &fonts.regular, value_em, vx, value_baseline, t);
-            }
-            Item::Labeled(label, t) => {
-                draw_label(&mut pixmap, &fonts.medium, s, x, label);
-                let vx = x + labelled + value_width(t, min_chars(label))
-                    - text_width(&fonts.regular, value_em, t);
-                draw_text(&mut pixmap, &fonts.regular, value_em, vx, value_baseline, t);
-            }
-            Item::Graph(g) => {
-                let gx = x + labelled;
-                // The box outline: 1 pt stroke on the half point.
-                let outline = |pixmap: &mut Pixmap, w_pt: f32, r_pt: f32, alpha: f32| {
-                    stroke(
-                        pixmap,
-                        rounded_rect(
-                            gx + 0.5 * s,
-                            box_top + 0.5 * s,
-                            (w_pt - 1.0) * s,
-                            (BOX_HEIGHT_PT - 1.0) * s,
-                            r_pt * s,
-                        ),
-                        alpha,
-                        s,
-                    );
-                };
-                // Bottom edge of the box's fill area (y 14.5 of 16).
-                let fill_bottom = box_top + (BOX_HEIGHT_PT - 1.5) * s;
-                match g {
-                    Graph::Spark { label, points } => {
-                        draw_label(&mut pixmap, &fonts.medium, s, x, label);
-                        outline(&mut pixmap, BOX_WIDTH_PT, BOX_RADIUS_PT, BOX_ALPHA);
-                        let base = box_top + SPARK_BOTTOM_PT * s;
-                        let step = SPARK_STEP_PT * s;
-                        let at = |j: usize, p: u16| {
-                            (
-                                gx + SPARK_LEFT_PT * s + j as f32 * step,
-                                base - f32::from(p),
-                            )
-                        };
-                        // One path per run of samples; a gap breaks the line.
-                        let mut pb = PathBuilder::new();
-                        let mut run = 0usize;
-                        for (j, p) in points.iter().enumerate() {
-                            match p {
-                                Some(p) => {
-                                    let (px, py) = at(j, *p);
-                                    if run == 0 {
-                                        pb.move_to(px, py);
-                                    } else {
-                                        pb.line_to(px, py);
-                                    }
-                                    run += 1;
-                                    // A lone sample between gaps is a dot, not nothing.
-                                    let alone = points.get(j + 1).is_none_or(Option::is_none);
-                                    if run == 1 && alone {
-                                        pb.push_circle(px, py, SPARK_WIDTH_PT * s / 2.0);
-                                    }
-                                }
-                                None => run = 0,
-                            }
-                        }
-                        stroke(&mut pixmap, pb.finish(), 1.0, SPARK_WIDTH_PT * s);
-                    }
-                    Graph::Hist { label, bars } => {
-                        draw_label(&mut pixmap, &fonts.medium, s, x, label);
-                        outline(&mut pixmap, BOX_WIDTH_PT, BOX_RADIUS_PT, BOX_ALPHA);
-                        for (j, h) in bars.iter().enumerate() {
-                            let Some(h) = h.filter(|&h| h > 0) else {
-                                continue;
-                            };
-                            let bx = gx + (HIST_LEFT_PT + j as f32 * HIST_PITCH_PT) * s;
-                            let h = f32::from(h);
-                            let rect = Rect::from_xywh(bx, fill_bottom - h, HIST_WIDTH_PT * s, h);
-                            fill(&mut pixmap, rect.map(PathBuilder::from_rect), 1.0);
-                        }
-                    }
-                    Graph::Gauge {
-                        label,
-                        fill: f,
-                        text,
-                    } => {
-                        draw_label(&mut pixmap, &fonts.medium, s, x, label);
-                        outline(&mut pixmap, GAUGE_WIDTH_PT, GAUGE_RADIUS_PT, GAUGE_ALPHA);
-                        if let Some(h) = f.filter(|&h| h > 0) {
-                            let h = f32::from(h);
-                            let path = rounded_rect(
-                                gx + 1.5 * s,
-                                fill_bottom - h,
-                                (GAUGE_WIDTH_PT - 3.0) * s,
-                                h,
-                                0.5 * s,
-                            );
-                            fill(&mut pixmap, path, 1.0);
-                        }
-                        let tx = gx + (GAUGE_WIDTH_PT + INNER_GAP_PT) * s + value_width(text, 3)
-                            - text_width(&fonts.regular, value_em, text);
-                        draw_text(
-                            &mut pixmap,
-                            &fonts.regular,
-                            value_em,
-                            tx,
-                            value_baseline,
-                            text,
-                        );
-                    }
-                    Graph::Rates { up, down } => {
-                        let w = rate_width(up).max(rate_width(down));
-                        // Centre the ink, from the top of the first line to the bottom of
-                        // the second; "/" and the arrows reach past the caps and baseline.
-                        // Fixed glyphs, so the lines do not move as the digits change.
-                        let above = "0/\u{2191}"
-                            .chars()
-                            .map(|c| ink_above(&fonts.regular, rate_em, c))
-                            .fold(0.0, f32::max);
-                        let below = "0/\u{2193}"
-                            .chars()
-                            .map(|c| -ink_above_bottom(&fonts.regular, rate_em, c))
-                            .fold(0.0, f32::max);
-                        let pitch = RATE_PITCH_PT * s;
-                        let first =
-                            ((HEIGHT_PT * s - (above + pitch + below)) / 2.0 + above).round();
-                        for (k, t) in [up, down].into_iter().enumerate() {
-                            let tx = x + w - text_width(&fonts.regular, rate_em, t);
-                            let base = first + k as f32 * pitch;
-                            draw_text(&mut pixmap, &fonts.regular, rate_em, tx, base, t);
-                        }
-                    }
-                    Graph::Cores { label, clusters } => {
-                        draw_label(&mut pixmap, &fonts.medium, s, x, label);
-                        let bar_h = CORE_HEIGHT_PT as f32 * s;
-                        let mut bx = gx;
-                        for (c, cluster) in clusters.iter().filter(|c| !c.is_empty()).enumerate() {
-                            if c > 0 {
-                                bx += CLUSTER_GAP_PT * s;
-                            }
-                            for h in cluster {
-                                let track = Rect::from_xywh(bx, box_top, CORE_WIDTH_PT * s, bar_h);
-                                fill(
-                                    &mut pixmap,
-                                    track.map(PathBuilder::from_rect),
-                                    CORE_TRACK_ALPHA,
-                                );
-                                if let Some(h) = h.filter(|&h| h > 0) {
-                                    let h = f32::from(h);
-                                    let bar = Rect::from_xywh(
-                                        bx,
-                                        box_top + bar_h - h,
-                                        CORE_WIDTH_PT * s,
-                                        h,
-                                    );
-                                    fill(&mut pixmap, bar.map(PathBuilder::from_rect), 1.0);
-                                }
-                                bx += CORE_PITCH_PT * s;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        x += width_of(item);
+    let height = (HEIGHT_PT * metrics.s).round() as u32;
+    let mut canvas =
+        Canvas::new(width, height, metrics).ok_or(RenderError::Pixmap(width, height))?;
+    for p in &placed {
+        draw_element(&mut canvas, p.x, &p.element);
     }
-
     Ok(Rendered {
         width,
         height,
-        // Black premultiplied by alpha is still black: already straight alpha.
-        rgba: pixmap.take(),
+        rgba: canvas.into_rgba(),
     })
+}
+
+/// Draws `element` with its left edge at `x` px.
+fn draw_element(canvas: &mut Canvas, x: f32, element: &Element<'_>) {
+    match element {
+        Element::Bars(bars) => draw_bars(canvas, x, bars),
+        Element::Marked(marker, text) => {
+            match marker {
+                Marker::Label(label) => canvas.label(x, label),
+                Marker::Glyph(g) => glyphs::draw(canvas, x, *g),
+                Marker::None => {}
+            }
+            let value_left = x + marker_width(*marker, canvas.m.s);
+            canvas.value(value_left, text, marker.min_chars());
+        }
+        Element::Labeled(label, text) => {
+            canvas.label(x, label);
+            canvas.value(x + labelled_width(canvas.m.s), text, min_chars(label));
+        }
+        Element::Graph(graph) => graphs::draw(canvas, x, graph),
+    }
+}
+
+/// The combined item's bars, each filled from the bottom of its track.
+fn draw_bars(canvas: &mut Canvas, x: f32, bars: &[Option<u16>]) {
+    let s = canvas.m.s;
+    let top = BAR_TOP_PT * s;
+    let track_height = BAR_HEIGHT_PT as f32 * s;
+    let (width, radius) = (BAR_WIDTH_PT * s, BAR_RADIUS_PT * s);
+    for (j, height) in bars.iter().enumerate() {
+        let bx = x + j as f32 * (BAR_WIDTH_PT + BAR_GAP_PT) * s;
+        canvas.fill(
+            rounded_rect(bx, top, width, track_height, radius),
+            TRACK_ALPHA,
+        );
+        if let Some(h) = ink_height(*height) {
+            let bar = rounded_rect(bx, top + track_height - h, width, h, radius);
+            canvas.fill(bar, 1.0);
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use ab_glyph::Font;
+
     use super::*;
-    use crate::tray::model::Labeled;
+    use crate::tray::model::{Glyph, Graph, Labeled, ReadoutFrame};
 
     fn alpha(r: &Rendered, x: u32, y: u32) -> u8 {
         r.rgba[((y * r.width + x) * 4 + 3) as usize]
@@ -969,6 +453,22 @@ mod tests {
         assert_eq!(ink(&r, 0..r.width, 35..36), 0, "clipped at the bottom");
         let quiet = rates("0 KB/s \u{2191}", "\u{2013} \u{2193}");
         assert_eq!(r.width, quiet.width, "the item keeps its width");
+    }
+
+    #[test]
+    fn network_rates_draw_up_over_down() {
+        let r = graph(
+            2,
+            Graph::Rates {
+                up: "888.8 MB/s \u{2191}".into(),
+                down: "\u{2013} \u{2193}".into(),
+            },
+        );
+        // Only the up rate reaches the left half: the down line is a dash and an arrow at
+        // the right.
+        let left = 0..r.width / 2;
+        assert!(ink(&r, left.clone(), 0..17) > 0, "the up rate on top");
+        assert_eq!(ink(&r, left, 19..36), 0, "the down dash below");
     }
 
     /// Writes the sample menu bar rows as PNGs for visual review:

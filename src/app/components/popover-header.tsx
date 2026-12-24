@@ -1,4 +1,3 @@
-import { formatDuration } from "@core/format";
 import type { PerformanceReason } from "@core/generated/types";
 import { Pause, Play, SlidersHorizontal } from "lucide-react";
 import { PerformanceExplainer } from "~/components/performance-explainer";
@@ -10,8 +9,8 @@ import { StatusPill, type StatusPillProps } from "~/widgets/status-pill";
 export interface PopoverHeaderProps {
   /** `HostRecord.display_name`, "MacBook Pro". */
   hostName: string;
-  /** Now minus `HostInfo.boot_time_ms`. */
-  uptimeMs: number;
+  /** The host's uptime as text, "3d 4h"; an element that keeps its own clock. */
+  uptime: React.ReactNode;
   /** Interval pill: live "1s", "Paused" or "Stale". */
   status: StatusPillProps;
   paused: boolean;
@@ -29,7 +28,7 @@ export interface PopoverHeaderProps {
 /** Popover header: app title, host and uptime, interval pill, pause, settings. */
 export function PopoverHeader({
   hostName,
-  uptimeMs,
+  uptime,
   status,
   paused,
   performance = "off",
@@ -51,8 +50,7 @@ export function PopoverHeader({
       <div className="flex min-w-0 flex-1 flex-col gap-px">
         <h1 className="m-0 font-semibold text-body tracking-snug">StatGlass</h1>
         <span className="truncate font-normal text-label text-muted-foreground">
-          {hostName} · up{" "}
-          <span className="figures">{formatDuration(uptimeMs)}</span>
+          {hostName} · up <span className="figures">{uptime}</span>
         </span>
       </div>
       {performance === "off" ? (

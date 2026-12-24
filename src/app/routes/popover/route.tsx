@@ -7,16 +7,14 @@ import { PopoverHeader } from "~/components/popover-header";
 import { UnavailableCard } from "~/components/unavailable-card";
 import { useHostRecord } from "~/hooks/use-host-record";
 import { useModuleStates } from "~/hooks/use-module-states";
-import { useNow } from "~/hooks/use-now";
 import { useScaledWindow } from "~/hooks/use-scaled-window";
 import { settingsHref } from "~/lib/settings-links";
 import { useTransport } from "~/lib/transport-context";
 import { cn } from "~/lib/utils";
-import { DockerPopoverSummary } from "~/routes/dashboard/containers/_components/docker-surfaces";
+import { DockerPopoverSummary } from "~/routes/dashboard/containers/_components/docker-popover-summary";
 import { useHost } from "~/stores/host-store";
 import { useSampling } from "~/stores/live-selectors";
 import { useSettings, useSettingsStatus } from "~/stores/settings-store";
-import type { PresentationProps } from "./_components/popover-cards";
 import {
   LiveBatteryCard,
   LiveCpuCard,
@@ -27,8 +25,10 @@ import {
 } from "./_components/popover-cards";
 import { PopoverOptions } from "./_components/popover-options";
 import { PopoverScroll } from "./_components/popover-scroll";
+import { PopoverUptime } from "./_components/popover-uptime";
 import { POPOVER_CARDS, usePopoverDensity } from "./_hooks/use-popover-density";
 import { usePopoverSize } from "./_hooks/use-popover-size";
+import type { PresentationProps } from "./_lib/presentation-props";
 import { samplingPill } from "./_lib/sampling-pill";
 
 const CARDS: Record<
@@ -73,7 +73,6 @@ export default function PopoverRoute() {
   const sampling = useSampling();
   const slots = popoverSlots(useModuleStates());
   const [scrolled, setScrolled] = useState(false);
-  const now = useNow(MINUTE_MS);
   const stale = sampling.stale && !sampling.paused;
   const density = usePopoverDensity();
   const ready = useSettingsStatus() !== "loading";
@@ -92,7 +91,7 @@ export default function PopoverRoute() {
     >
       <PopoverHeader
         hostName={host?.display_name ?? ""}
-        uptimeMs={host ? now - host.info.boot_time_ms : 0}
+        uptime={<PopoverUptime bootTimeMs={host?.info.boot_time_ms ?? null} />}
         status={samplingPill(sampling)}
         paused={sampling.paused}
         performance={sampling.performance}

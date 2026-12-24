@@ -173,7 +173,7 @@ impl Session<'_> {
         self.ring_filled = true;
         let host = self.source.record.id;
         let recent = match crate::recent_rows::recent_buckets(
-            &statglass_schema::Catalog::builtin(),
+            statglass_schema::Catalog::shared(),
             host,
             tier,
             complete_to_ms,

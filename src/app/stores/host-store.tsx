@@ -38,6 +38,7 @@ import {
 import { createStore, type StoreApi, useStore } from "zustand";
 import { useHostClock } from "~/lib/host-clock";
 import { useTransport } from "~/lib/transport-context";
+import { createLiveVisibility } from "./live-visibility";
 
 export interface HostLiveState extends LiveSessionState {
   /**
@@ -77,10 +78,6 @@ export function createHostStore(
 
 const HostsContext = createContext<Readonly<Record<HostId, HostStore>>>({});
 const CurrentHostContext = createContext<HostId | null>(null);
-
-function windowVisible() {
-  return document.visibilityState !== "hidden";
-}
 
 interface LiveRequest {
   backfillMs: number;
@@ -138,13 +135,7 @@ function useLiveSubscription(
           store.setState(next, true);
         },
         clock: { now: () => clockRef.current(), setTimeout, clearTimeout },
-        visible: windowVisible,
-        onVisible: (listener) => {
-          const onChange = () => listener(windowVisible());
-          document.addEventListener("visibilitychange", onChange);
-          return () =>
-            document.removeEventListener("visibilitychange", onChange);
-        },
+        ...createLiveVisibility(transport),
         status: () =>
           client
             ?.getQueryData<RemoteHostRecord[]>(hostKeys.remote())

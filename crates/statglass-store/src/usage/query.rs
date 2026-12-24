@@ -4,19 +4,11 @@ use std::collections::BTreeMap;
 use super::{UsageFacts, UsageSourceCoverage, cause_mask, causes};
 use statglass_schema::durable_usage::*;
 
-pub(crate) const METRICS: [HistoricalUsageMetric; 5] = [
-    HistoricalUsageMetric::Cpu,
-    HistoricalUsageMetric::Gpu,
-    HistoricalUsageMetric::Memory,
-    HistoricalUsageMetric::Energy,
-    HistoricalUsageMetric::Network,
-];
-
 #[derive(Default)]
 pub(crate) struct QueryFacts {
     pub apps: BTreeMap<String, UsageFacts>,
     pub processes: BTreeMap<(i32, i64, String), UsageFacts>,
-    pub source: [UsageSourceCoverage; 5],
+    pub source: PerMetric<UsageSourceCoverage>,
     pub spans: Vec<UsageHistorySpan>,
     pub boundary: bool,
     pub recorded_from: Option<i64>,
@@ -25,11 +17,9 @@ pub(crate) struct QueryFacts {
 }
 
 impl QueryFacts {
-    pub fn observe(&mut self, from: i64, to: i64, source: [UsageSourceCoverage; 5]) {
-        for (a, b) in self.source.iter_mut().zip(source) {
-            a.supported |= b.supported;
-            a.measured_ms = a.measured_ms.saturating_add(b.measured_ms);
-            a.causes |= b.causes;
+    pub fn observe(&mut self, from: i64, to: i64, source: PerMetric<UsageSourceCoverage>) {
+        for (metric, coverage) in self.source.iter_mut() {
+            coverage.merge(&source[metric]);
         }
         self.spans.push(UsageHistorySpan {
             from_ms: from,
@@ -52,11 +42,10 @@ impl QueryFacts {
                 merged.push(s);
             }
         }
-        let coverage = METRICS
+        let coverage = self
+            .source
             .iter()
-            .enumerate()
-            .map(|(i, metric)| {
-                let c = self.source.get(i).copied().unwrap_or_default();
+            .map(|(metric, c)| {
                 let mut mask = c.causes;
                 if self.boundary {
                     mask |= cause_mask(UsageIncompleteCause::PartialBoundary);
@@ -70,11 +59,11 @@ impl QueryFacts {
                         UsageIncompleteCause::SamplingGap
                     });
                 }
-                if *metric == HistoricalUsageMetric::Network && !self.uncertainty.is_empty() {
+                if metric == HistoricalUsageMetric::Network && !self.uncertainty.is_empty() {
                     mask |= cause_mask(UsageIncompleteCause::UncertainNetworkTime);
                 }
                 UsageMetricCoverage {
-                    metric: *metric,
+                    metric,
                     coverage: UsageResourceCoverage {
                         supported: c.supported,
                         measured_ms: c.measured_ms,
@@ -93,21 +82,35 @@ impl QueryFacts {
     }
 }
 
+/// One app's or process's figures over `range`. A resource the source did not measure
+/// reads as unavailable; one measured completely, with no `facts`, reads as zero.
 pub(crate) fn figures(
     facts: Option<&UsageFacts>,
     range: &UsageHistoryRange,
 ) -> HistoricalUsageFigures {
-    let source = |i: usize| range.coverage.get(i).map(|c| &c.coverage);
-    let available = |i: usize| {
-        source(i).is_some_and(|c| c.supported && c.measured_ms > 0)
-            && facts.is_some_and(|f| f.coverage.get(i).is_some_and(|c| c.measured_ms > 0))
+    use HistoricalUsageMetric::{Cpu, Energy, Gpu, Memory, Network};
+    let source = |metric: HistoricalUsageMetric| {
+        range
+            .coverage
+            .iter()
+            .find(|c| c.metric == metric)
+            .map(|c| &c.coverage)
     };
-    let absent_zero = |i: usize| facts.is_none() && source(i).is_some_and(|c| c.complete);
-    let seconds = |i: usize| source(i).map_or(0.0, |c| c.measured_ms as f64 / 1000.0);
+    let available = |metric: HistoricalUsageMetric| {
+        source(metric).is_some_and(|c| c.supported && c.measured_ms > 0)
+            && facts.is_some_and(|f| f.coverage[metric].measured_ms > 0)
+    };
+    let absent_zero = |metric: HistoricalUsageMetric| {
+        facts.is_none() && source(metric).is_some_and(|c| c.complete)
+    };
+    let seconds = |metric: HistoricalUsageMetric| {
+        source(metric).map_or(0.0, |c| c.measured_ms as f64 / 1000.0)
+    };
     let f = facts.cloned().unwrap_or_default();
     let mut coverage = range.coverage.clone();
     if facts.is_some() {
-        for (out, row) in coverage.iter_mut().zip(f.coverage) {
+        for out in &mut coverage {
+            let row = f.coverage[out.metric];
             out.coverage.supported &= row.supported;
             out.coverage.measured_ms = row.measured_ms;
             for cause in causes(row.causes) {
@@ -119,45 +122,45 @@ pub(crate) fn figures(
         }
     }
     HistoricalUsageFigures {
-        cpu_avg_pct: if available(0) {
-            Some(f.cpu_seconds / seconds(0) * 100.0)
+        cpu_avg_pct: if available(Cpu) {
+            Some(f.cpu_seconds / seconds(Cpu) * 100.0)
         } else {
-            absent_zero(0).then_some(0.0)
+            absent_zero(Cpu).then_some(0.0)
         },
-        gpu_avg_pct: if available(1) {
-            Some(f.gpu_seconds / seconds(1) * 100.0)
+        gpu_avg_pct: if available(Gpu) {
+            Some(f.gpu_seconds / seconds(Gpu) * 100.0)
         } else {
-            absent_zero(1).then_some(0.0)
+            absent_zero(Gpu).then_some(0.0)
         },
-        mem_peak_bytes: if available(2) {
+        mem_peak_bytes: if available(Memory) {
             Some(f.mem_peak_bytes)
         } else {
-            absent_zero(2).then_some(0)
+            absent_zero(Memory).then_some(0)
         },
-        mem_avg_bytes: if available(2) && f.present_ms > 0 {
+        mem_avg_bytes: if available(Memory) && f.present_ms > 0 {
             Some((f.mem_byte_ms / f.present_ms as f64).round() as u64)
         } else {
-            absent_zero(2).then_some(0)
+            absent_zero(Memory).then_some(0)
         },
-        energy_j: if available(3) {
+        energy_j: if available(Energy) {
             Some(f.energy_j)
         } else {
-            absent_zero(3).then_some(0.0)
+            absent_zero(Energy).then_some(0.0)
         },
-        cpu_power_w: if available(3) {
-            Some(f.energy_j / seconds(3))
+        cpu_power_w: if available(Energy) {
+            Some(f.energy_j / seconds(Energy))
         } else {
-            absent_zero(3).then_some(0.0)
+            absent_zero(Energy).then_some(0.0)
         },
-        network_rx_bytes: if available(4) {
+        network_rx_bytes: if available(Network) {
             Some(f.network_rx_bytes)
         } else {
-            absent_zero(4).then_some(0)
+            absent_zero(Network).then_some(0)
         },
-        network_tx_bytes: if available(4) {
+        network_tx_bytes: if available(Network) {
             Some(f.network_tx_bytes)
         } else {
-            absent_zero(4).then_some(0)
+            absent_zero(Network).then_some(0)
         },
         coverage,
     }

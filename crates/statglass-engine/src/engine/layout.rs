@@ -8,10 +8,10 @@ use statglass_collect::{Cadence, Interest, Interests, Probe};
 use statglass_schema::lock::LockExt;
 use statglass_schema::{Capabilities, MetricKind, Module, ModuleCap, SeriesKey};
 
+use super::Engine;
 use super::cadence::{
     background_interval_ms, backoff_interval_ms, performance_period, performance_slowdown,
 };
-use super::{Engine, Slot};
 use crate::bus::{BusMsg, FrameLayout};
 
 /// Series not gated by a module switch (catalog: "nothing gates it on the CPU module").
@@ -62,19 +62,6 @@ pub(super) struct Reprobe {
 impl Reprobe {
     pub(super) fn is_empty(&self) -> bool {
         !self.all && self.modules.is_empty() && !self.revised
-    }
-}
-
-impl Slot {
-    /// Probes the collector and records the series revision that probe answers.
-    pub(super) fn run_probe(&mut self) {
-        self.probe = Some(self.collector.probe());
-        self.revision = self.collector.series_revision();
-    }
-
-    /// Whether the collector's series changed since its last probe.
-    pub(super) fn revised(&self) -> bool {
-        self.collector.series_revision() != self.revision
     }
 }
 
@@ -149,22 +136,14 @@ impl Engine {
                     persisted_idx.push(i);
                 }
             }
-            // Carry the latest values over by key.
-            let mut latest = vec![f32::NAN; series.len()];
-            let mut sampled = vec![i64::MIN; series.len()];
-            for (old_i, k) in self.layout.frame.series.iter().enumerate() {
-                if let (Some(&new_i), Some(&v), Some(&f)) = (
-                    index.get(k),
-                    self.latest.get(old_i),
-                    self.sampled_at.get(old_i),
-                ) && let (Some(l), Some(fr)) = (latest.get_mut(new_i), sampled.get_mut(new_i))
-                {
-                    *l = v;
-                    *fr = f;
+            // Carry the last readings over by key.
+            let mut readings = vec![None; series.len()];
+            for (key, reading) in self.layout.frame.series.iter().zip(&self.readings) {
+                if let Some(carried) = index.get(key).and_then(|&i| readings.get_mut(i)) {
+                    *carried = *reading;
                 }
             }
-            self.latest = latest;
-            self.sampled_at = sampled;
+            self.readings = readings;
             self.layout = Layout {
                 frame: Arc::new(FrameLayout { layout_no, series }),
                 index,
@@ -237,14 +216,11 @@ impl Engine {
     }
 
     pub(super) fn do_reprobe(&mut self, which: &Reprobe) {
-        for (slot, at) in self.slots.iter_mut().zip(self.slot_sampled_at.iter_mut()) {
+        for slot in &mut self.slots {
             let modules = slot.collector.modules();
             let hit = which.all || modules.iter().any(|m| which.modules.contains(m));
             if hit {
-                slot.run_probe();
-                slot.every.reset();
-                // A probe resets the collector's rate state: its next read is a baseline.
-                *at = i64::MIN;
+                slot.restart();
             } else if which.revised && slot.revised() {
                 // Only this collector's series moved. It keeps its own counters, its
                 // cadence and its last read; the rest of its module is not touched.

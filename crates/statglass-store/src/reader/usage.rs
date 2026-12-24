@@ -8,7 +8,7 @@ use statglass_schema::durable_usage::*;
 
 use super::Reader;
 use crate::usage::{
-    UsageBucket, frames,
+    UsageBucket, UsageFacts, frames,
     query::{QueryFacts, figures, rank},
 };
 use crate::{Result, StoreError};
@@ -42,7 +42,7 @@ impl Reader {
                 .map(|(name, f)| HistoricalUsageApp {
                     name: name.clone(),
                     figures: figures(Some(f), &range),
-                    process_details_available: f.coverage[..4].iter().any(|c| c.measured_ms > 0),
+                    process_details_available: has_process_detail(f),
                 })
                 .collect()
         } else {
@@ -52,10 +52,7 @@ impl Reader {
                 .map(|name| HistoricalUsageApp {
                     name: name.clone(),
                     figures: figures(facts.apps.get(name), &range),
-                    process_details_available: facts
-                        .apps
-                        .get(name)
-                        .is_some_and(|f| f.coverage[..4].iter().any(|c| c.measured_ms > 0)),
+                    process_details_available: facts.apps.get(name).is_some_and(has_process_detail),
                 })
                 .collect()
         };
@@ -198,6 +195,15 @@ impl Reader {
     }
 }
 
+/// Whether an app can be expanded into its processes: network is recorded per app only, so
+/// an app known by its traffic alone has none to show.
+fn has_process_detail(facts: &UsageFacts) -> bool {
+    facts
+        .coverage
+        .iter()
+        .any(|(metric, c)| metric != HistoricalUsageMetric::Network && c.measured_ms > 0)
+}
+
 #[derive(Serialize, Deserialize)]
 struct ProcessCursor {
     epoch: uuid::Uuid,
@@ -216,7 +222,7 @@ fn revision(facts: &QueryFacts) -> u64 {
     facts.recorded_from.hash(&mut h);
     facts.retained_from.hash(&mut h);
     facts.boundary.hash(&mut h);
-    for c in facts.source {
+    for (_, c) in facts.source.iter() {
         c.supported.hash(&mut h);
         c.measured_ms.hash(&mut h);
         c.causes.hash(&mut h);
@@ -243,7 +249,7 @@ fn revision(facts: &QueryFacts) -> u64 {
         }
         f.mem_peak_bytes.hash(&mut h);
         f.present_ms.hash(&mut h);
-        for c in f.coverage {
+        for (_, c) in f.coverage.iter() {
             c.measured_ms.hash(&mut h);
             c.causes.hash(&mut h);
             c.supported.hash(&mut h);

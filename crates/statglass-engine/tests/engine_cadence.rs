@@ -137,7 +137,7 @@ fn process_interest_switches_adaptive_cadence() {
     let mut r = h.reader();
     let at = r.processes_at(h.host, T0 + 21_000).unwrap().unwrap();
     assert_eq!(at.rows.len(), 30);
-    assert_eq!(at.rows[0].name, "proc39", "sorted by CPU");
+    assert_eq!(&*at.rows[0].name, "proc39", "sorted by CPU");
 }
 
 /// Performance mode (D-088) with a window showing detail: processes run every 30 s

@@ -4,6 +4,25 @@ This file tracks where StatGlass is against the plan. Task-level checkboxes live
 
 Agents update this file whenever a phase starts or finishes. Each update adds a log entry: what changed, how it was verified, and anything left open. They also tick the matching checkboxes in the version doc.
 
+## Mac performance and architecture audit (2026-12-23)
+
+[Plan, measurements and log](../plans/deliver-perf-audit.md). Most of the engine's CPU went to Apple's
+NetworkStatistics framework describing every connection to it, loopback included. The collector now asks
+the kernel for TCP only and lets it name each flow's owner. Release engine on an M3 Max, base and new
+builds side by side, as % of one core:
+
+| | 0.18.0 | Now |
+| --- | --- | --- |
+| Ordinary use | 0.448 | 0.266 |
+| 15 extra connections a second | 0.759 | 0.281 |
+
+Per-app network totals go up, because bytes a connection moved before its owner was known used to be
+dropped: 12 MB of rate-limited downloads was recorded as 1.33 MB and is now 12.12 MB. Older history keeps
+its lower numbers. Nothing else on screen changes. The engine tick, durable usage, tray and history reader
+are split by responsibility, and the tick allocates about a third less. Open: `make bench` (whole app, lid
+open) has not run on this build, and macOS 26 has not been checked for the kernel's network updates; where
+they are refused the collector falls back to the earlier queries. `make perf`'s baseline is now 0.20% (0.25%).
+
 ## Far-away hosts and chart loading (2026-12-23)
 
 [Implementation and checks](../plans/deliver-remote-reliability.md). Hosts watched from another continent no longer

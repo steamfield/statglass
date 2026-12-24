@@ -1,9 +1,11 @@
 //! Per-process rows (v1-local-monitor.md 6.2) from libproc.
 //!
-//! Each sample lists every pid (`proc_listallpids`), reads `PROC_PIDTBSDINFO` for name,
-//! uid and start time, and `proc_pid_rusage(RUSAGE_INFO_V6)` for CPU time, footprint,
-//! idle wakeups, disk bytes and energy. A process is keyed by `(pid, start_time)`, so a
-//! reused pid starts fresh. Rates (CPU, wakeups, disk, energy) need a previous sample of
+//! Each sample lists every pid (`proc_listallpids`) and reads
+//! `proc_pid_rusage(RUSAGE_INFO_V6)` for CPU time, footprint, idle wakeups, disk bytes,
+//! energy and the start time in kernel ticks. A pid whose start differs from the last
+//! sample's is a new process, so a reused pid starts fresh. `PROC_PIDTBSDINFO` gives the
+//! name, uid and wall-clock start time, which do not change, so it is read once per
+//! process. Rates (CPU, wakeups, disk, energy) need a previous sample of
 //! the same key and the first sample of a process has none, so it is skipped until the
 //! next sample.
 //!
@@ -76,6 +78,9 @@ struct Prev {
 }
 
 struct Known {
+    /// `ri_proc_start_abstime`: with the pid, says whether this is still the same process.
+    start_ticks: u64,
+    start_time_us: i64,
     name: Arc<str>,
     user: Arc<str>,
     /// [`libproc::process_app`], read once when the process is first seen.
@@ -154,8 +159,8 @@ pub struct Processes {
     last_usage_ns: Option<u64>,
     ticks_to_ns: f64,
     pids: Vec<i32>,
-    known: HashMap<(i32, i64), Known>,
-    seen: HashMap<(i32, i64), Known>,
+    known: HashMap<i32, Known>,
+    seen: HashMap<i32, Known>,
     unreadable: Unreadable,
     users: HashMap<u32, Arc<str>>,
     visibility: Visibility,
@@ -184,6 +189,36 @@ impl Processes {
     pub fn visibility(&self) -> Visibility {
         self.visibility
     }
+
+    /// Reads what does not change over a process's life. `None` when it cannot be read.
+    fn identify(&mut self, pid: i32, start_ticks: u64) -> Option<Known> {
+        let bsd = libproc::bsd_info(pid)?;
+        let uid = bsd.pbi_uid;
+        let user = self
+            .users
+            .entry(uid)
+            .or_insert_with(|| libproc::user_name(uid).into())
+            .clone();
+        let name = libproc::name_of(&bsd);
+        let (app, app_main) = libproc::process_app(pid, &name)
+            .map_or((None, false), |(a, main)| (Some(Arc::from(a)), main));
+        Some(Known {
+            start_ticks,
+            start_time_us: libproc::start_time_us(&bsd),
+            name: Arc::from(name.as_ref()),
+            user,
+            app,
+            app_main,
+            prev: None,
+            threads: None,
+        })
+    }
+}
+
+/// The usage of a running process. The kernel also answers for one that exited and was not
+/// reaped yet, which has nothing left to report.
+fn running_usage(pid: i32) -> Option<libproc::RusageV6> {
+    libproc::rusage(pid).filter(|ri| ri.ri_proc_exit_abstime == 0)
 }
 
 /// Rates for one process over `secs`.
@@ -222,9 +257,15 @@ fn rates(prev: &Prev, cur: &Prev, ticks_to_ns: f64) -> Option<Rates> {
     })
 }
 
+/// Takes what is known about `pid`, unless the process that has it now started at another
+/// time: the pid was reused, and nothing about the old process holds for the new one.
+fn take_same(known: &mut HashMap<i32, Known>, pid: i32, start_ticks: u64) -> Option<Known> {
+    known.remove(&pid).filter(|k| k.start_ticks == start_ticks)
+}
+
 impl Collector for Processes {
     fn id(&self) -> CollectorId {
-        CollectorId("processes")
+        CollectorId::PROCESSES
     }
 
     fn cadence(&self) -> Cadence {
@@ -281,41 +322,24 @@ impl Collector for Processes {
         };
         self.seen.clear();
         self.unreadable.begin();
-        for &pid in &self.pids {
+        let pids = std::mem::take(&mut self.pids);
+        for &pid in &pids {
             if self.unreadable.skip(pid, now) {
                 continue;
             }
-            // Both fail for other users' processes and for pids that exited since the
-            // listing; either way there is nothing to report.
-            let Some(bsd) = libproc::bsd_info(pid) else {
+            // Both reads fail for other users' processes and for pids that exited since
+            // the listing; either way there is nothing to report.
+            let Some(ri) = running_usage(pid) else {
                 self.unreadable.failed(pid, now);
                 continue;
             };
-            let Some(ri) = libproc::rusage(pid) else {
+            let start_ticks = ri.ri_proc_start_abstime;
+            let same = take_same(&mut self.known, pid, start_ticks);
+            let Some(mut known) = same.or_else(|| self.identify(pid, start_ticks)) else {
                 self.unreadable.failed(pid, now);
                 continue;
             };
             vis.readable += 1;
-            let key = (pid, libproc::start_time_us(&bsd));
-            let mut known = self.known.remove(&key).unwrap_or_else(|| {
-                let uid = bsd.pbi_uid;
-                let user = self
-                    .users
-                    .entry(uid)
-                    .or_insert_with(|| libproc::user_name(uid).into())
-                    .clone();
-                let name = libproc::name_of(&bsd);
-                let (app, app_main) = libproc::process_app(pid, &name)
-                    .map_or((None, false), |(a, main)| (Some(Arc::from(a)), main));
-                Known {
-                    name: Arc::from(name.as_ref()),
-                    user,
-                    app,
-                    app_main,
-                    prev: None,
-                    threads: None,
-                }
-            });
             let cur = Prev {
                 cpu_ticks: ri.ri_user_time.saturating_add(ri.ri_system_time),
                 wakeups: ri.ri_interrupt_wkups,
@@ -336,7 +360,7 @@ impl Collector for Processes {
                 });
                 out.push_process(ProcessSample {
                     pid,
-                    start_time_us: key.1,
+                    start_time_us: known.start_time_us,
                     name: known.name.clone(),
                     cpu_pct: r.cpu_pct as f32,
                     mem_bytes: ri.ri_phys_footprint,
@@ -358,8 +382,9 @@ impl Collector for Processes {
                 });
             }
             known.prev = Some(cur);
-            self.seen.insert(key, known);
+            self.seen.insert(pid, known);
         }
+        self.pids = pids;
         // Processes not seen this time have exited; dropping `known` forgets them.
         std::mem::swap(&mut self.known, &mut self.seen);
         self.unreadable.end();
@@ -382,6 +407,28 @@ mod tests {
             energy_nj,
             at_ns,
         }
+    }
+
+    fn known(start_ticks: u64) -> Known {
+        Known {
+            start_ticks,
+            start_time_us: 0,
+            name: "p".into(),
+            user: "me".into(),
+            app: None,
+            app_main: false,
+            prev: Some(p(1, 1, 1, 1)),
+            threads: None,
+        }
+    }
+
+    #[test]
+    fn a_reused_pid_keeps_nothing_of_the_old_process() {
+        let mut all = HashMap::from([(7, known(100)), (8, known(200))]);
+        let same = take_same(&mut all, 7, 100).unwrap();
+        assert!(same.prev.is_some(), "the same process keeps its counters");
+        assert!(take_same(&mut all, 8, 201).is_none());
+        assert!(all.is_empty(), "the old process is forgotten");
     }
 
     #[test]
@@ -435,6 +482,52 @@ mod tests {
         assert!((r.joules - 6.0).abs() < 1e-9);
     }
 
+    /// A process keeps its row while it runs, and has none once it exited, even before its
+    /// parent reaps it: the kernel still answers `proc_pid_rusage` for it then.
+    #[test]
+    fn an_exited_process_that_was_not_reaped_has_no_row() {
+        let mut child = std::process::Command::new("/bin/sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        let pid = i32::try_from(child.id()).unwrap();
+        let mut c = Processes::new();
+        assert!(matches!(c.probe(), Probe::Supported(_)));
+        let mut n = 0;
+        let mut has_row = || {
+            n += 1;
+            let tick = Tick {
+                n,
+                wall_ms: 0,
+                continuous_ns: n * 1_000_000_000,
+                interval_ms: 1_000,
+            };
+            let mut out = SampleBuf::new();
+            c.sample(&tick, &mut out).unwrap();
+            out.processes().iter().any(|p| p.pid == pid)
+        };
+        assert!(!has_row(), "the first sample is a baseline");
+        assert!(has_row(), "running");
+
+        child.kill().unwrap();
+        // SAFETY: an all-zero siginfo_t is valid; WNOWAIT leaves the child unreaped.
+        let rc = unsafe {
+            let mut info: libc::siginfo_t = std::mem::zeroed();
+            libc::waitid(
+                libc::P_PID,
+                child.id(),
+                &mut info,
+                libc::WEXITED | libc::WNOWAIT,
+            )
+        };
+        assert_eq!(rc, 0);
+        let answered = libproc::rusage(pid).is_some();
+        let row = has_row();
+        child.wait().unwrap();
+        assert!(answered, "the kernel answers for an unreaped process");
+        assert!(!row, "exited");
+    }
+
     #[test]
     fn no_rate_without_elapsed_time() {
         assert!(rates(&p(0, 0, 0, 5), &p(9, 0, 0, 5), 1.0).is_none());
@@ -468,14 +561,7 @@ mod tests {
 
     #[test]
     fn thread_counts_are_read_every_five_seconds() {
-        let mut k = Known {
-            name: "p".into(),
-            user: "me".into(),
-            app: None,
-            app_main: false,
-            prev: None,
-            threads: None,
-        };
+        let mut k = known(0);
         let s = 1_000_000_000;
         let mut reads = 0;
         let mut at = |now: u64, n: u32| {

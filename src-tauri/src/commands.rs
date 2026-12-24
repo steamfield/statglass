@@ -3,8 +3,6 @@
 //!
 //! Commands that touch SQLite are `async` and run the query on a blocking thread, so they
 //! never hold the main thread or a runtime worker.
-//!
-//! Not here: `query_events` is v1.2.
 
 use std::sync::Arc;
 
@@ -618,7 +616,7 @@ pub fn report_popover_paint(app: AppHandle, token: u32) {
 pub fn sensor_dump(state: State<'_, AppState>, host: HostId) -> Result<SensorDump, CommandError> {
     let entry = state.host(host)?;
     let record = entry.record();
-    let catalog = statglass_schema::Catalog::builtin();
+    let catalog = statglass_schema::Catalog::shared();
     let sensors = entry
         .latest_frame()
         .map(|f| {

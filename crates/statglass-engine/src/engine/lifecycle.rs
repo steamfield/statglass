@@ -3,7 +3,7 @@
 use statglass_schema::{GapReason, Module, Settings};
 use statglass_store::Writer;
 
-use super::tick::clock_step_threshold;
+use super::clock_step::clock_step_threshold;
 use super::{Engine, EngineSettings};
 use crate::clock::ClockReading;
 use crate::inbox::SleepAck;
@@ -69,13 +69,8 @@ impl Engine {
     /// but none come while paused or asleep, and a view left open must not keep them
     /// held then (D-082). The next sample after resuming is a fresh baseline.
     fn release_on_demand(&mut self) {
-        for (slot, at) in self.slots.iter_mut().zip(self.slot_sampled_at.iter_mut()) {
-            if slot.demanded {
-                slot.collector.release();
-                slot.demanded = false;
-                slot.every.reset();
-                *at = i64::MIN;
-            }
+        for slot in self.slots.iter_mut().filter(|s| s.demanded) {
+            slot.release();
         }
     }
 

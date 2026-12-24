@@ -1,14 +1,6 @@
-import {
-  FULL_TABLE,
-  type ProcessSort,
-  type ProcessView,
-} from "@core/process-interest";
+import { FULL_TABLE, type ProcessView } from "@core/process-interest";
 import { useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
-import type {
-  ProcessColumn,
-  ProcessSort as TableSort,
-} from "~/components/process-group-table/live-columns";
 import { useHost, useHostStore } from "~/stores/host-store";
 
 /**
@@ -29,53 +21,6 @@ export function useProcessInterest(view: ProcessView | null = FULL_TABLE) {
     interest.set(id, JSON.parse(key) as ProcessView);
     return () => interest.remove(id);
   }, [interest, id, key]);
-}
-
-/** Table columns Rust can rank by (`ProcessSort`); the rest need every row. */
-const RUST_SORT: Partial<Record<ProcessColumn, ProcessSort>> = {
-  cpu: "cpu",
-  mem: "memory",
-  threads: "threads",
-  wakeups: "wakeups",
-  energy: "energy",
-  diskRead: "disk_read",
-  diskWrite: "disk_write",
-  diskTotal: "disk_total",
-  netRx: "net_rx",
-  netTx: "net_tx",
-  netTotal: "net_total",
-  gpu: "gpu",
-};
-
-const NETWORK_SORTS: ReadonlySet<ProcessSort> = new Set([
-  "net_rx",
-  "net_tx",
-  "net_total",
-]);
-
-/**
- * The view for a table that shows its top `rows` in `sort` order: the top
- * `rows` by that key when Rust can rank by it descending, otherwise the
- * full table (an ascending sort or a name column needs every row). Ranking
- * by a network key asks for network rates; `network` asks for them anyway
- * (a table that shows the columns under another sort).
- */
-export function topRowsView(
-  sort: TableSort,
-  rows: number,
-  network = false,
-  gpu = false
-): ProcessView {
-  const key = RUST_SORT[sort.by];
-  const base: ProcessView =
-    !key || sort.dir !== "desc"
-      ? FULL_TABLE
-      : { limit: rows, sort: [key], period_ms: null };
-  const withNet =
-    network || (key !== undefined && NETWORK_SORTS.has(key))
-      ? { ...base, network: true }
-      : base;
-  return gpu || key === "gpu" ? { ...withNet, gpu: true } : withNet;
 }
 
 /**

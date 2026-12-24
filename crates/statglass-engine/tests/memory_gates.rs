@@ -21,7 +21,7 @@ use statglass_collect::{
     Cadence, CollectError, Collector, CollectorId, Interest, Probe, ProcessSample, SampleBuf, Tick,
     UsageObservation,
 };
-use statglass_schema::durable_usage::UsageIncompleteCause;
+use statglass_schema::durable_usage::{HistoricalUsageMetric, UsageIncompleteCause};
 use statglass_schema::{Capabilities, Entitlement, Module};
 
 struct Live;
@@ -97,7 +97,7 @@ impl Collector for Churn {
     fn sample(&mut self, t: &Tick, out: &mut SampleBuf) -> Result<(), CollectError> {
         let Some(previous) = self.previous.replace(t.continuous_ns) else {
             out.set_usage_observation(
-                0,
+                HistoricalUsageMetric::Cpu,
                 UsageObservation {
                     span_ms: 0,
                     causes: [Some(UsageIncompleteCause::NoBaseline), None, None, None],

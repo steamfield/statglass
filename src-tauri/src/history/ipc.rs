@@ -147,7 +147,7 @@ impl From<statglass_store::ProcessesAt> for ProcessesAt {
                 .rows
                 .into_iter()
                 .map(|r| StoredProcess {
-                    name: r.name,
+                    name: r.name.to_string(),
                     pid: r.pid,
                     cpu_pct: r.cpu_pct,
                     mem_bytes: r.mem_bytes,

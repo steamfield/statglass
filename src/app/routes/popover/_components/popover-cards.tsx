@@ -45,13 +45,8 @@ import { ModuleCard } from "~/widgets/module-card";
 import { StackBar } from "~/widgets/stack-bar";
 import { StatList } from "~/widgets/stat-list";
 import { StreamArea } from "~/widgets/stream-area";
-
+import type { PresentationProps } from "../_lib/presentation-props";
 import { CompactBattery, CompactPower } from "./compact-battery";
-
-export interface PresentationProps {
-  compact?: boolean;
-  onToggle?: (() => void) | undefined;
-}
 
 /** Opens a card's module page in the dashboard window. */
 function useOpen() {
