@@ -20,14 +20,10 @@ class NativeVisibility {
   private retry: ReturnType<typeof setTimeout> | undefined;
   private failures = 0;
   private closed = false;
-  private readonly unlisten: () => void;
+  private unlisten: () => void = () => {};
 
   constructor(private readonly source: VisibilitySource) {
-    this.unlisten = source.onWindowVisibility((visible) => {
-      clearTimeout(this.retry);
-      this.publish(visible);
-    });
-    this.read();
+    this.connect();
   }
 
   close() {
@@ -47,7 +43,16 @@ class NativeVisibility {
     return this.closed || this.visible !== null;
   }
 
-  private read() {
+  /**
+   * Listens, then asks. A failed read starts both over: it also fails when
+   * the listener is missing, and an answer alone would then never change.
+   */
+  private connect() {
+    this.unlisten();
+    this.unlisten = this.source.onWindowVisibility((visible) => {
+      clearTimeout(this.retry);
+      this.publish(visible);
+    });
     this.source.windowVisible().then(
       (visible) => {
         if (!this.settled()) this.publish(visible);
@@ -58,7 +63,7 @@ class NativeVisibility {
         console.error("[query] reading native window visibility", error);
         const delay = FIRST_RETRY_MS * 2 ** this.failures++;
         this.retry = setTimeout(
-          () => this.read(),
+          () => this.connect(),
           Math.min(delay, MAX_RETRY_MS)
         );
       }

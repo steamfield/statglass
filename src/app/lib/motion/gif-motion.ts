@@ -1,6 +1,7 @@
 import type { Transport } from "@core/transport";
 import type { MotionSource } from "@steamfield/ui/playback";
 import { useEffect, useMemo, useState } from "react";
+import { watchNativeVisibility } from "~/lib/native-visibility";
 import { useTransport } from "~/lib/transport-context";
 
 /**
@@ -56,25 +57,8 @@ function useNativeWindowVisible(
   const [visible, setVisible] = useState(true);
   useEffect(() => {
     if (!enabled) return;
-    let active = true;
-    let receivedEvent = false;
-    const unsubscribe = transport.onWindowVisibility((next) => {
-      if (!active) return;
-      receivedEvent = true;
-      setVisible(next);
-    });
-    void transport.windowVisible().then(
-      (next) => {
-        if (active && !receivedEvent) setVisible(next);
-      },
-      () => {
-        // Keep visible=true if visibility query fails in an error fallback.
-      }
-    );
-    return () => {
-      active = false;
-      unsubscribe();
-    };
+    // Stays visible until the window answers.
+    return watchNativeVisibility(transport, setVisible);
   }, [transport, enabled]);
   return enabled ? visible : false;
 }

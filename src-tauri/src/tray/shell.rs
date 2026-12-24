@@ -11,9 +11,10 @@ use tauri::menu::Menu;
 use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, Manager, Wry};
 
+use super::clicks::on_tray_event;
+use super::menu;
 use super::model::{ItemKey, ItemState, TrayContent};
 use super::status_item::{draw, set_autosave_name};
-use super::{TrayMenu, on_tray_event};
 use crate::state::AppState;
 
 /// The app as the tray loop sees it.
@@ -74,11 +75,7 @@ impl Shell for AppShell {
     }
 
     fn show_paused(&self, paused: bool) {
-        if let Some(menu) = self.app.try_state::<TrayMenu>()
-            && let Err(e) = menu.pause.set_checked(paused)
-        {
-            tracing::debug!("updating the pause item: {e}");
-        }
+        menu::show_paused(&self.app, paused);
     }
 
     fn create(&mut self, key: ItemKey) -> anyhow::Result<()> {

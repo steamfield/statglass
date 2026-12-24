@@ -98,3 +98,37 @@ it("delivers native visibility only to the transport's own window", async () => 
   expect(dashboard).toHaveBeenCalledTimes(1);
   offPopover();
 });
+
+it("reads visibility only once its listener is in place, so a change is never missed", async () => {
+  mockWindows("popover");
+  const commandsSeen: string[] = [];
+  let register = () => {};
+  mockIPC((command, args) => {
+    commandsSeen.push(command);
+    if (command === "window_visible") return true;
+    if (command !== "plugin:event|listen") return undefined;
+    return new Promise((resolve) => {
+      register = () => resolve(registerListener(args));
+    });
+  });
+  const transport = createTauriTransport("popover");
+  transport.onWindowVisibility(() => {});
+  const visible = transport.windowVisible();
+  await vi.waitFor(() => expect(commandsSeen).toEqual(["plugin:event|listen"]));
+  register();
+  await expect(visible).resolves.toBe(true);
+  expect(commandsSeen).toEqual(["plugin:event|listen", "window_visible"]);
+});
+
+it("does not answer for a window whose changes it cannot hear", async () => {
+  mockWindows("popover");
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  mockIPC((command) => {
+    if (command === "plugin:event|listen") throw new Error("ipc closed");
+    return true;
+  });
+  const transport = createTauriTransport("popover");
+  transport.onWindowVisibility(() => {});
+  await expect(transport.windowVisible()).rejects.toThrow("ipc closed");
+  vi.restoreAllMocks();
+});

@@ -24,7 +24,7 @@ use crate::tray::model::Pacer;
 
 /// Every catalog metric's kind, by metric id.
 pub fn metric_kinds() -> BTreeMap<&'static str, MetricKind> {
-    statglass_schema::Catalog::builtin()
+    statglass_schema::Catalog::shared()
         .defs()
         .iter()
         .map(|d| (d.id.as_str(), d.kind))
@@ -33,7 +33,7 @@ pub fn metric_kinds() -> BTreeMap<&'static str, MetricKind> {
 
 /// Every catalog metric's unit, by metric id.
 pub fn metric_units() -> BTreeMap<&'static str, Unit> {
-    statglass_schema::Catalog::builtin()
+    statglass_schema::Catalog::shared()
         .defs()
         .iter()
         .map(|d| (d.id.as_str(), d.unit))
@@ -43,7 +43,7 @@ pub fn metric_units() -> BTreeMap<&'static str, Unit> {
 /// Every catalog metric's module, by metric id: which gaps apply to it (the mock's
 /// `query_series_stats` leaves out the module's own gaps, as `history.rs` does).
 pub fn metric_modules() -> BTreeMap<&'static str, &'static str> {
-    statglass_schema::Catalog::builtin()
+    statglass_schema::Catalog::shared()
         .defs()
         .iter()
         .map(|d| (d.id.as_str(), d.module.as_str()))
@@ -53,7 +53,7 @@ pub fn metric_modules() -> BTreeMap<&'static str, &'static str> {
 /// Every catalog metric's nominal minimum sampling period in ms (`MetricDef::period_s`),
 /// by metric id: the mock samples `self.cpu` at it, as the engine does.
 pub fn metric_periods_ms() -> BTreeMap<&'static str, u32> {
-    statglass_schema::Catalog::builtin()
+    statglass_schema::Catalog::shared()
         .defs()
         .iter()
         .map(|d| (d.id.as_str(), u32::from(d.period_s) * 1_000))

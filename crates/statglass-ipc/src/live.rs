@@ -343,7 +343,7 @@ impl Stream {
                     .filter_map(|&i| layout.series.get(i).cloned())
                     .collect(),
             };
-            let catalog = Catalog::builtin();
+            let catalog = Catalog::shared();
             let kinds = series
                 .iter()
                 .map(|k| {

@@ -583,5 +583,10 @@ export interface Transport {
   ): Unsubscribe;
   /** Native visibility, including occlusion, rather than WKWebView document visibility. */
   onWindowVisibility(cb: (visible: boolean) => void): Unsubscribe;
+  /**
+   * Whether the window can be seen now. Read after the newest
+   * `onWindowVisibility` listener is in place, so no change is lost between
+   * the two; rejects when that listener could not be registered.
+   */
   windowVisible(): Promise<boolean>;
 }

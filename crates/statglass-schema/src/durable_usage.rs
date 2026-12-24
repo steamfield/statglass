@@ -44,6 +44,7 @@ impl HistoricalUsageMetric {
 pub struct PerMetric<T>([T; HistoricalUsageMetric::ALL.len()]);
 
 impl<T> PerMetric<T> {
+    /// The value `f` gives for each resource.
     pub fn from_fn(f: impl FnMut(HistoricalUsageMetric) -> T) -> Self {
         Self(HistoricalUsageMetric::ALL.map(f))
     }

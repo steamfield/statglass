@@ -129,6 +129,28 @@ describe("a live stream in a window the document calls visible", () => {
     expect(subscribeCount()).toBe(whileHidden);
   });
 
+  it("listens again after a failed read, so a later show is heard", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const listen = transport.onWindowVisibility;
+    let attempts = 0;
+    transport.onWindowVisibility = (listener) =>
+      ++attempts === 1 ? () => {} : listen(listener);
+    transport.windowVisible = async () => {
+      if (attempts === 1) throw new Error("listen failed");
+      return false;
+    };
+    await mountStreaming();
+    await wait(HIDDEN_MS);
+    expect(subscribeCount()).toBe(1);
+
+    act(() => {
+      transport.setWindowVisible(false);
+      transport.setWindowVisible(true);
+    });
+    await wait(RESUBSCRIBE_MS);
+    expect(subscribeCount()).toBe(2);
+  });
+
   it("stops listening to the native window when it unmounts", async () => {
     let listeners = 0;
     const listen = transport.onWindowVisibility;

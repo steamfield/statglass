@@ -21,8 +21,10 @@
 //! Left click on any item toggles the popover under that item; right click or
 //! Control-click opens the menu.
 
+mod clicks;
 mod follow;
 mod items;
+mod menu;
 pub mod model;
 pub mod render;
 mod shell;
@@ -32,35 +34,20 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::Context;
-use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconEvent};
-use tauri::{AppHandle, Listener, Manager, Wry};
+use tauri::{AppHandle, Listener, Manager};
 use tauri_specta::Event;
 
 use self::follow::{TrayLoop, follow};
+pub(crate) use self::menu::on_menu_item;
 use self::model::ItemKey;
 use self::shell::AppShell;
-use crate::app_menu;
 use crate::hosts::HostEntry;
 use crate::ipc::SettingsChanged;
 use crate::live::LiveFeed;
 use crate::state::AppState;
-use crate::windows;
 
 /// The combined item's tray id.
 pub const TRAY_ID: &str = ItemKey::Combined.id();
-/// The Containers item's tray id. A click on it opens the Containers page.
-#[cfg(target_os = "macos")]
-const CONTAINERS_TRAY_ID: &str = ItemKey::Docker.id();
-/// Menu item id for "Open Dashboard" in the tray right-click menu.
-const OPEN_MENU_ID: &str = "open";
-/// Menu item id for "Pause Sampling" in the tray right-click menu.
-const PAUSE_MENU_ID: &str = "pause";
-
-/// Menu items whose state follows the engine.
-pub struct TrayMenu {
-    pause: CheckMenuItem<Wry>,
-}
 
 /// Device pixels per point for the tray image: 2 if any display is Retina. A 2x image on
 /// a 1x display is downsampled by AppKit; a 1x image on Retina would be blurry.
@@ -79,27 +66,7 @@ pub fn create(app: &AppHandle) -> anyhow::Result<()> {
     let entry = state.host(state.local).context("the local host")?;
     let status = entry.status();
 
-    let pause = CheckMenuItem::with_id(
-        app,
-        PAUSE_MENU_ID,
-        "Pause Sampling",
-        true,
-        status.paused,
-        None::<&str>,
-    )?;
-    let menu = Menu::with_items(
-        app,
-        &[
-            &MenuItem::with_id(app, OPEN_MENU_ID, "Open Dashboard", true, None::<&str>)?,
-            &app_menu::settings_item(app)?,
-            &pause,
-            &app_menu::tray_feedback_item(app)?,
-            &PredefinedMenuItem::separator(app)?,
-            &app_menu::quit_item(app)?,
-        ],
-    )?;
-    app.manage(TrayMenu { pause });
-
+    let menu = menu::build(app, status.paused)?;
     let mut tray = TrayLoop::new(
         AppShell::new(app.clone(), menu),
         entry.record().info.boot_mounts.first().cloned(),
@@ -121,66 +88,6 @@ pub fn create(app: &AppHandle) -> anyhow::Result<()> {
         .context("starting the tray thread")?;
     Ok(())
 }
-
-/// Handles the tray-only menu items. `app_menu` owns the app's one menu listener and
-/// passes on ids it doesn't handle.
-pub(crate) fn on_menu_item(app: &AppHandle, id: &str) {
-    match id {
-        OPEN_MENU_ID => {
-            if let Err(e) = windows::open_dashboard(app, None) {
-                tracing::warn!("opening the dashboard from the menu: {e}");
-            }
-        }
-        PAUSE_MENU_ID => {
-            // The check item has already toggled itself.
-            let paused = app
-                .try_state::<TrayMenu>()
-                .and_then(|m| m.pause.is_checked().ok())
-                .unwrap_or(false);
-            if let Some(state) = app.try_state::<AppState>()
-                && let Err(e) = state.set_paused(state.local, paused)
-            {
-                tracing::warn!("pausing from the tray: {e}");
-            }
-        }
-        _ => {}
-    }
-}
-
-fn on_tray_event(tray: &TrayIcon, event: TrayIconEvent) {
-    if let TrayIconEvent::Click {
-        button: MouseButton::Left,
-        button_state: MouseButtonState::Down,
-        ..
-    } = event
-    {
-        let clicked = Instant::now();
-        left_click(tray, clicked);
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn left_click(tray: &TrayIcon, clicked: Instant) {
-    if crate::platform::appkit::control_key_down() {
-        // Control-click is a right click on macOS; tray-icon only knows the button.
-        if let Err(e) = tray.with_inner_tray_icon(|t| t.show_menu()) {
-            tracing::warn!("showing the tray menu: {e}");
-        }
-        return;
-    }
-    if tray.id().as_ref() == CONTAINERS_TRAY_ID {
-        if let Err(error) =
-            windows::open_dashboard(tray.app_handle(), Some("/dashboard/containers"))
-        {
-            tracing::warn!(%error, "opening Containers from the tray");
-        }
-        return;
-    }
-    crate::popover::toggle(tray.app_handle(), clicked, tray.id().as_ref());
-}
-
-#[cfg(not(target_os = "macos"))]
-fn left_click(_tray: &TrayIcon, _clicked: Instant) {}
 
 /// The tray thread: follows `entry`'s bus until it closes.
 fn run(mut tray: TrayLoop<AppShell>, entry: &HostEntry, changed: &tokio::sync::Notify) {

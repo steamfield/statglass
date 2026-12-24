@@ -265,6 +265,11 @@ fn signed(value: u64) -> Result<i64> {
 impl Writer {
     /// Queue complete finest-resolution usage facts, before any floor or ranking.
     /// Returns the bucket's ticket for [`Writer::usage_commits`].
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Usage`] for a bucket whose times or facts are out of range, and the
+    /// queue's error when the writer cannot take it.
     pub fn write_usage_bucket(
         &self,
         host: HostId,

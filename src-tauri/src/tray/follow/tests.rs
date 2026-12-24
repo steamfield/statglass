@@ -22,6 +22,8 @@ struct FakeShell {
     settings_reads: Cell<u32>,
     /// macOS refuses to create any status item.
     refuse: bool,
+    /// AppKit takes no image, so an item keeps the one it had.
+    refuse_draws: bool,
     on_screen: BTreeSet<ItemKey>,
     /// Everything drawn, oldest first.
     drawn: Vec<(ItemKey, TrayContent)>,
@@ -53,8 +55,10 @@ impl Shell for FakeShell {
         self.on_screen.remove(&key);
     }
     fn draw(&mut self, key: ItemKey, content: TrayContent) -> bool {
-        self.drawn.push((key, content));
-        true
+        if !self.refuse_draws {
+            self.drawn.push((key, content));
+        }
+        !self.refuse_draws
     }
 }
 
@@ -185,6 +189,20 @@ fn a_held_frame_draws_when_its_timer_fires() {
     tray.on_timer(deadline);
     assert_eq!(take_drawn(&mut tray), ["CPU 20 percent"]);
     assert_eq!(tray.deadline(), None);
+}
+
+/// An equal frame is normally skipped as already on screen.
+#[test]
+fn a_frame_that_could_not_be_drawn_is_drawn_again_when_it_comes_back() {
+    let t0 = Instant::now();
+    let mut tray = started(|_| {}, t0);
+    tray.shell.refuse_draws = true;
+    tray.on_message(cpu_frame(10.0), t0 + REDRAW_PERIOD);
+    tray.shell.refuse_draws = false;
+    tray.on_message(cpu_frame(10.0), t0 + REDRAW_PERIOD * 2);
+    assert_eq!(take_drawn(&mut tray).len(), 1);
+    tray.on_message(cpu_frame(10.0), t0 + REDRAW_PERIOD * 3);
+    assert!(take_drawn(&mut tray).is_empty(), "now it is on screen");
 }
 
 #[test]

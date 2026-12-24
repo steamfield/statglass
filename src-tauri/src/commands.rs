@@ -616,7 +616,7 @@ pub fn report_popover_paint(app: AppHandle, token: u32) {
 pub fn sensor_dump(state: State<'_, AppState>, host: HostId) -> Result<SensorDump, CommandError> {
     let entry = state.host(host)?;
     let record = entry.record();
-    let catalog = statglass_schema::Catalog::builtin();
+    let catalog = statglass_schema::Catalog::shared();
     let sensors = entry
         .latest_frame()
         .map(|f| {

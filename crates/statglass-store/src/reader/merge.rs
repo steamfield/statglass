@@ -16,17 +16,17 @@ pub(super) struct Merge<'q> {
     q: &'q HistoryQuery,
     pub(super) slots: Slots,
     /// The series to keep; `None` keeps every series a selector matches.
-    pub(super) keys: Option<&'q BTreeSet<SeriesKey>>,
+    keys: Option<&'q BTreeSet<SeriesKey>>,
     /// Buckets ending after this are still open and do not move `complete_to_ms`.
-    pub(super) closed_before: i64,
+    closed_before: i64,
     /// End of the newest closed bucket that contributed a value.
     pub(super) complete_to_ms: i64,
     /// Result series in key order.
     index: BTreeMap<SeriesKey, usize>,
     /// Per series, accumulators by slot index.
     accs: Vec<SeriesMerge>,
-    /// Buckets one of these covers whole are left out. Set before adding rows.
-    pub(super) gaps: &'q [Gap],
+    /// Buckets one of these covers whole are left out.
+    gaps: &'q [Gap],
     module_gaps: HashMap<Option<Module>, GapSpans>,
 }
 
@@ -72,6 +72,23 @@ impl<'q> Merge<'q> {
             accs: Vec::new(),
             gaps: &[],
             module_gaps: HashMap::new(),
+        }
+    }
+
+    /// An empty merge of `q` that keeps only `keys` when given, leaves out buckets `gaps`
+    /// cover, and counts buckets ending after `closed_before` as still open.
+    pub(super) fn bounded(
+        q: &'q HistoryQuery,
+        slots: Slots,
+        closed_before: i64,
+        gaps: &'q [Gap],
+        keys: Option<&'q BTreeSet<SeriesKey>>,
+    ) -> Self {
+        Self {
+            closed_before,
+            gaps,
+            keys,
+            ..Self::new(q, slots)
         }
     }
 
@@ -260,8 +277,8 @@ mod tests {
             )
             .unwrap(),
         ];
-        let mut merge = Merge::new(&q, Slots::new(0, q.to_ms, WIDTH, q.max_points));
-        merge.gaps = &gaps;
+        let slots = Slots::new(0, q.to_ms, WIDTH, q.max_points);
+        let mut merge = Merge::bounded(&q, slots, i64::MAX, &gaps, None);
         let rows = rows(&metrics, 6);
         let recent = merge.recent(&rows, Tier::S10);
         merge.add_recent(&recent).unwrap();

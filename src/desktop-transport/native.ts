@@ -143,14 +143,20 @@ export function createTauriTransport(label: string): Transport {
 function windowMethods(
   label: string
 ): Pick<Transport, "windowLabel" | "windowVisible" | "onWindowVisibility"> {
+  // The newest visibility listener's registration, which Tauri finishes later.
+  let listening: Promise<unknown> = Promise.resolve();
   return {
     windowLabel: () => label,
-    windowVisible: () => commands.windowVisible(),
-    onWindowVisibility: (cb) =>
-      syncUnlisten(
-        events
-          .windowVisibilityChanged(getCurrentWindow())
-          .listen((e) => cb(e.payload.visible))
-      ),
+    async windowVisible() {
+      await listening;
+      return commands.windowVisible();
+    },
+    onWindowVisibility(cb) {
+      const registration = events
+        .windowVisibilityChanged(getCurrentWindow())
+        .listen((e) => cb(e.payload.visible));
+      listening = registration;
+      return syncUnlisten(registration);
+    },
   };
 }

@@ -189,6 +189,11 @@ impl TierAcc {
         };
         self.current = idx;
         if let Some(acc) = self.layouts.get_mut(idx) {
+            if !Arc::ptr_eq(&acc.series, series) {
+                // The same keys in a new list: hold that one, so the next tick finds the
+                // layout by its pointer instead of comparing every key.
+                acc.series = Arc::clone(series);
+            }
             acc.add(values);
         }
         closed
@@ -592,6 +597,26 @@ mod tests {
         acc.add(host, 30_000, &other, w1([5.0]), &mut out);
         assert_eq!(out.len(), 1, "no row for the layout of the bucket before");
         assert_eq!(out[0].series, other);
+    }
+
+    /// A module switched off and on again gives equal keys in a new list. Keeping the old
+    /// list would compare every key on every tick from then on.
+    #[test]
+    fn a_returning_layout_is_held_by_its_newest_list() {
+        let host = HostId(Uuid::nil());
+        let before = keys(&["cpu.total", "cpu.user"]);
+        let without = keys(&["cpu.total"]);
+        let after = keys(&["cpu.total", "cpu.user"]);
+        let mut acc = TierAcc::new(Tier::S10);
+        let mut out = Vec::new();
+        acc.add(host, 0, &before, w1([1.0, 2.0]), &mut out);
+        acc.add(host, 1_000, &without, w1([1.0]), &mut out);
+        acc.add(host, 2_000, &after, w1([3.0, 4.0]), &mut out);
+        acc.add(host, 10_000, &after, w1([5.0, 6.0]), &mut out);
+        assert_eq!(out.len(), 2, "the returning layout shares its first row");
+        out.clear();
+        acc.flush(host, &mut out);
+        assert!(Arc::ptr_eq(&out[0].series, &after));
     }
 
     #[test]
