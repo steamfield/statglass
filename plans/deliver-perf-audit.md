@@ -303,10 +303,29 @@ say so in the report.
   contracts, the missing test file, intended differences listed. Rejected: marking phase 2 lanes
   `review: lane` for the usage codec, because no lane changes its bytes and `ALL`'s order is
   pinned by a scaffold test.
-
-- Phase 2, cut from the plan: `Arc<str>` names in `ProcRow` and `NetApp`. It would save 30 small
-  strings every 10 to 30 s and touch a dozen tests. Also cut: `useHostRecentHistory`'s refetch
-  delay, which the library works out again after every fetch, so it is not a bug.
+- Phase 2, cut from the plan: `Arc<str>` names in `NetApp`, which would save little, and
+  `useHostRecentHistory`'s refetch delay, which the library works out again after every fetch, so
+  it is not a bug. `ProcRow`'s names were cut too, then done after the lanes merged, because the
+  allocation gate still counted them. Five tests changed one line each, for the type.
+- Final review, two reviewers over the whole diff: no difference in the Rust crates, one in the
+  frontend. A window could ask whether it was visible before macOS had registered its listener,
+  miss being hidden, and stream on. The answer now waits for the listener. The other findings were
+  missing tests, fresh catalogs where a shared one exists, and the tray's menu and clicks living
+  with its loop. All applied, except the wording of the visibility log line, which a test pins, and
+  tests for the network chart's memo and for labels parsed once per layout, which could only be
+  seen by mocking internal modules.
+- Fix review (Codex Astra): all nine fixed, one regression, a macOS-only import, fixed.
+- The final CPU comparison found the store writer's thread at 0.079% against 0.018% on base. Lane
+  b's `RETURNING id` was the cause: SQLite builds a temporary table each time such a statement runs.
+  Two statements brought it back to base (0.021% against 0.022%). No gate had caught it:
+  `make perf` prints the thread but only limits the total. Its baseline went from 0.25% to
+  0.20% (0.165% and 0.191% measured), so the 0.295% that build used would now fail.
+- Native check: the packaged bench build ran the tray, popover and onboarding scenarios with no
+  warnings or crashes, and opening the popover moved the engine to its 1 s tick. The lid was closed, so
+  nobody has looked at the native windows and `make bench` has not run.
+- Screens: the comparison with the base build is 31 of 31 identical on most runs and differs on one
+  screen, never the same one, on others. The base build compared with itself does the same in three
+  of six runs.
 
 ## Follow-ups
 

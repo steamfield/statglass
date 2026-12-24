@@ -157,7 +157,7 @@
     },
     "perf": {
       "baseline": {
-        "trayOnlyCpuPct": 0.25
+        "trayOnlyCpuPct": 0.2
       },
       "regressionPct": 30
     },
