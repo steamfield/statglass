@@ -7,8 +7,8 @@ Agents update this file whenever a phase starts or finishes. Each update adds a 
 ## Mac performance and architecture audit (2026-12-23)
 
 [Plan, measurements and log](../plans/deliver-perf-audit.md). Most of the engine's CPU went to Apple's
-NetworkStatistics framework describing every connection to it, loopback included. The collector now asks
-the kernel for TCP only and lets it name each flow's owner. Release engine on an M3 Max, base and new
+NetworkStatistics framework describing every connection to it, loopback included. The collector now leaves
+loopback TCP out and lets the kernel name each flow's owner. Release engine on an M3 Max, base and new
 builds side by side, as % of one core:
 
 | | 0.18.0 | Now |
