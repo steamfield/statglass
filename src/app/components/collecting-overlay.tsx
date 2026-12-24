@@ -1,24 +1,5 @@
 import { formatDuration } from "@core/format";
-import { collectingHeader } from "@core/history-state";
 import { cn } from "~/lib/utils";
-
-/**
- * Header-right text of a collecting chart: "started 22:36 · 1
- * sample/s", from the first recorded sample and the sampling interval.
- */
-export function CollectingNote({
-  startedMs,
-  intervalMs,
-}: {
-  startedMs: number;
-  intervalMs: number;
-}) {
-  return (
-    <span className="figures text-label text-muted-foreground">
-      {collectingHeader(startedMs, intervalMs)}
-    </span>
-  );
-}
 
 export interface CollectingOverlayProps {
   /** Span of history recorded so far, ms. */

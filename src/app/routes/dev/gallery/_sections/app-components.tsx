@@ -6,7 +6,7 @@ import {
   type TrayStyle,
   trayStyleMenuBar,
 } from "@core/settings-patch";
-import { DAY_MS, HOUR_MS, MINUTE_MS } from "@core/time-grid";
+import { DAY_MS, MINUTE_MS } from "@core/time-grid";
 import {
   type TrayReadings,
   type TrayUnits,
@@ -649,7 +649,7 @@ export function AppComponentsSection() {
           >
             <PopoverHeader
               hostName="MacBook Pro"
-              uptimeMs={(3 * 24 + 4) * HOUR_MS + 12 * MINUTE_MS}
+              uptime="3d 4h"
               status={{ state: "live", label: "1s" }}
               paused={false}
               onPause={noop}
@@ -671,7 +671,7 @@ export function AppComponentsSection() {
           >
             <PopoverHeader
               hostName="MacBook Pro"
-              uptimeMs={(3 * 24 + 4) * HOUR_MS}
+              uptime="3d 4h"
               status={{ state: "paused", label: "Paused" }}
               paused
               scrolled

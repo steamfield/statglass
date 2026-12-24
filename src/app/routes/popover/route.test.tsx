@@ -1,4 +1,5 @@
 import { createMockTransport } from "@core/mock-transport";
+import { HOUR_MS, MINUTE_MS } from "@core/time-grid";
 import { act, screen, waitFor } from "@testing-library/react";
 import { pushLayout } from "@tests/live-frames";
 import { renderWithProviders } from "@tests/test-utils";
@@ -29,6 +30,29 @@ describe("popover series projection (D-066)", () => {
     expect(projected).toBe(full);
     expect(full).toContain("estimated from last calibration");
   });
+});
+
+it("moves the header's uptime on every minute", async () => {
+  vi.useFakeTimers();
+  const transport = createMockTransport({ autoTick: false });
+  const [host] = await transport.listHosts();
+  if (!host) throw new Error("Missing local host fixture");
+  vi.setSystemTime(host.info.boot_time_ms + 5 * HOUR_MS + 15 * MINUTE_MS);
+  const r = renderWithProviders(<PopoverRoute />, { transport });
+  try {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(screen.getByText("5h 15m")).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(MINUTE_MS);
+    });
+    expect(screen.getByText("5h 16m")).toBeInTheDocument();
+  } finally {
+    r.unmount();
+    transport.dispose();
+    vi.useRealTimers();
+  }
 });
 
 describe("popover cards", () => {

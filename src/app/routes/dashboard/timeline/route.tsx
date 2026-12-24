@@ -25,7 +25,7 @@ import { useSeriesStats } from "~/hooks/use-series-stats";
 import { useUnits } from "~/hooks/use-units";
 import { DashboardBanners, DashboardBody } from "~/lib/dashboard-shell";
 import { useHostClock } from "~/lib/host-clock";
-import { DockerTimelineLane } from "~/routes/dashboard/containers/_components/docker-surfaces";
+import { DockerTimelineLane } from "~/routes/dashboard/containers/_components/docker-timeline-lane";
 import { useHost } from "~/stores/host-store";
 import { HeatmapCard } from "./_components/heatmap-card";
 import { LanesCard } from "./_components/lanes-card";

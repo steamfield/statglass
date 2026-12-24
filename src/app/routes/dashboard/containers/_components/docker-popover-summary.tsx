@@ -1,4 +1,7 @@
-import { errorTone } from "@core/command-error";
+/**
+ * The popover's Containers card: what is running and what uses the most CPU,
+ * for this Mac's Docker engine when its popover setting is on.
+ */
 import {
   formatBytes,
   formatClockSeconds,
@@ -6,25 +9,14 @@ import {
   MISSING,
 } from "@core/format";
 import { useMemo } from "react";
-import { InlineMessage } from "~/components/inline-message";
 import { useIsLocalHost } from "~/hooks/use-is-local-host";
 import { useTransport } from "~/lib/transport-context";
-import type { PresentationProps } from "~/routes/popover/_components/popover-cards";
+import type { PresentationProps } from "~/routes/popover/_lib/presentation-props";
 import { useSettings } from "~/stores/settings-store";
 import { MeterTrack } from "~/widgets/meter-track";
 import { ModuleCard } from "~/widgets/module-card";
-import {
-  useDocker,
-  useDockerEvents,
-  useDockerHistory,
-} from "../_hooks/use-docker";
-import {
-  containerPath,
-  cpuLeader,
-  dockerErrorMessage,
-  statusLabel,
-} from "../_lib/presentation";
-import { ContainerHistory } from "./container-history";
+import { useDocker } from "../_hooks/use-docker";
+import { containerPath, cpuLeader, statusLabel } from "../_lib/presentation";
 
 function LivePopoverSummary({ compact = false, onToggle }: PresentationProps) {
   const { snapshot } = useDocker();
@@ -109,65 +101,12 @@ function LivePopoverSummary({ compact = false, onToggle }: PresentationProps) {
     </ModuleCard>
   );
 }
+
+/** The Containers card, or nothing on a remote host or with the setting off. */
 export function DockerPopoverSummary(props: PresentationProps) {
   const local = useIsLocalHost();
   const shown = useSettings(
     (settings) => settings.docker?.enabled && settings.docker?.show_popover
   );
   return local && shown ? <LivePopoverSummary {...props} /> : null;
-}
-function LiveTimelineLane({ from, to }: { from: number; to: number }) {
-  const { snapshot } = useDocker();
-  const engine = snapshot?.engine?.id ?? "";
-  const history = useDockerHistory(
-    engine,
-    null,
-    from,
-    to,
-    snapshot?.generation
-  );
-  const events = useDockerEvents(engine, null, from, to, snapshot?.generation);
-  if (!engine) return null;
-  return (
-    <section aria-label="Docker timeline" className="flex flex-col gap-2">
-      <ContainerHistory
-        aggregate
-        title="Container workload · CPU"
-        metric="cpu_pct"
-        page={history.data}
-        from={from}
-        to={to}
-        events={events.data?.events}
-      />
-      <ContainerHistory
-        aggregate
-        title="Container workload · Working-set memory"
-        metric="working_set_bytes"
-        page={history.data}
-        from={from}
-        to={to}
-        events={events.data?.events}
-      />
-      {events.error && (
-        <InlineMessage tone={errorTone(events.error)}>
-          Container events unavailable: {dockerErrorMessage(events.error)}
-        </InlineMessage>
-      )}
-      {!!events.data?.coverage.length && (
-        <p className="text-label text-muted-foreground">
-          Container event history is incomplete in parts of this range.
-        </p>
-      )}
-      {history.error && (
-        <InlineMessage tone={errorTone(history.error)}>
-          Container history unavailable: {dockerErrorMessage(history.error)}
-        </InlineMessage>
-      )}
-    </section>
-  );
-}
-export function DockerTimelineLane(props: { from: number; to: number }) {
-  const local = useIsLocalHost();
-  const enabled = useSettings((settings) => settings.docker?.enabled);
-  return local && enabled ? <LiveTimelineLane {...props} /> : null;
 }

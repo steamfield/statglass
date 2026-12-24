@@ -9,6 +9,7 @@ import {
 } from "@core/format";
 import type { ClusterInfo } from "@core/generated/types";
 import { keyByLabel, parseLabels } from "@core/series-key";
+import { useMemo } from "react";
 import { useNiceCeiling } from "~/hooks/use-nice-ceiling";
 import { useHeld, useLayout } from "~/hooks/use-ring";
 import { useUnits } from "~/hooks/use-units";
@@ -37,8 +38,12 @@ export function RingCards({
   const units = useUnits();
   const source = usePowerSource();
   const layout = useLayout();
-  const fanIds = (layout?.byMetric.get("fan.rpm") ?? []).map(
-    (k) => parseLabels(k).fan ?? ""
+  const fanIds = useMemo(
+    () =>
+      (layout?.byMetric.get("fan.rpm") ?? []).map(
+        (k) => parseLabels(k).fan ?? ""
+      ),
+    [layout]
   );
   const pCluster = topology.find((c) => c.kind !== "efficiency")?.name;
   const pFreqKey = pCluster ? clusterFreqKey(pCluster) : "";

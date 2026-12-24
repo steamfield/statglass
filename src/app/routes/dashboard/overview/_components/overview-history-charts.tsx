@@ -1,7 +1,7 @@
 import type { TimeRange } from "@core/brush";
 import { formatRate } from "@core/format";
 import type { DiskIoPage } from "@core/generated/types";
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { ChartHistoryStatus } from "~/components/chart-history-status";
 import { COMPACT_PLOT_INSET } from "~/components/charts/layout";
 import { MirrorChart } from "~/components/charts/mirror-chart";
@@ -49,7 +49,12 @@ function uncaptioned<T extends GapSpan>(gaps: readonly T[]): T[] {
   return gaps.map((g) => ({ ...g, showCaption: false }));
 }
 
-export function OverviewHistoryChart({
+/**
+ * One module's history line on an Overview card. Memoized: the card redraws
+ * on every frame and process batch with the same chart props, and the chart
+ * follows its own series.
+ */
+export const OverviewHistoryChart = memo(function OverviewHistoryChart({
   spec,
   windowMs,
   accent,
@@ -70,9 +75,14 @@ export function OverviewHistoryChart({
       subject={spec.subject}
     />
   );
-}
+});
 
-export function OverviewNetworkChart({ windowMs }: { windowMs: number }) {
+/** The Network card's mirrored chart, memoized for the same reason. */
+export const OverviewNetworkChart = memo(function OverviewNetworkChart({
+  windowMs,
+}: {
+  windowMs: number;
+}) {
   const rate = useUnits().rate;
   const bands = useGapBands("network");
   const gaps = useMemo(() => uncaptioned(bands), [bands]);
@@ -91,7 +101,7 @@ export function OverviewNetworkChart({ windowMs }: { windowMs: number }) {
       downHeight={MIRROR_HEIGHT}
     />
   );
-}
+});
 
 export function OverviewDiskChart({
   devicesFailed,

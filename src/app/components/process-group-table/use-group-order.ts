@@ -212,16 +212,15 @@ export function useGroupOrder<G, M>(
   const carried = useRef<{ resetKey: string; keys: readonly string[] } | null>(
     null
   );
-  const live = flattenGroups(source, null);
-  if (!held) {
-    carried.current = null;
-    return { visible: live, holdProps, release };
-  }
-  const keys =
-    carried.current?.resetKey === resetKey
+  // A hold's first frame, and the first after a new sort, carry no order yet:
+  // they show the live order and hand it to the next frame.
+  const carriedKeys =
+    held && carried.current?.resetKey === resetKey
       ? carried.current.keys
-      : live.map((row) => row.key);
-  const visible = flattenGroups(source, keys);
-  carried.current = { resetKey, keys: visible.map((row) => row.key) };
+      : null;
+  const visible = flattenGroups(source, carriedKeys);
+  carried.current = held
+    ? { resetKey, keys: visible.map((row) => row.key) }
+    : null;
   return { visible, holdProps, release };
 }
