@@ -303,7 +303,10 @@ it("opens app Settings for This Mac's update", async () => {
   const card = within(await screen.findByRole("region", { name: "This Mac" }));
   expect(card.getByText(/StatGlass .* · 0.12.0 available/)).toBeInTheDocument();
   fireEvent.click(card.getByRole("button", { name: "Update" }));
-  expect(view.router.state.location.pathname).toBe("/dashboard/settings/about");
+  expect(view.router.state.location).toMatchObject({
+    pathname: "/dashboard/settings/general",
+    search: "?focus=version",
+  });
 });
 
 it("updates a Mac in place from its card without opening Add host", async () => {

@@ -1,6 +1,6 @@
 import type { SettingsTabId } from "~/lib/settings-links";
-import { AboutTab } from "./tabs/about-tab";
 import { AccessTab } from "./tabs/access-tab";
+import { FeedbackTab } from "./tabs/feedback-tab";
 import { GeneralTab } from "./tabs/general-tab";
 import { HistoryTab } from "./tabs/history-tab";
 import { MenuBarTab } from "./tabs/menu-bar-tab";
@@ -12,7 +12,7 @@ const TABS = {
   monitoring: MonitoringTab,
   history: HistoryTab,
   access: AccessTab,
-  about: AboutTab,
+  feedback: FeedbackTab,
 } satisfies Record<SettingsTabId, () => React.ReactNode>;
 
 /** The panels of one Settings tab. */

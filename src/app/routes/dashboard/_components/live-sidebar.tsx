@@ -20,12 +20,14 @@ import { currentSpaceStatus, useSpaceStatus } from "~/hooks/use-disk-space";
 import { useEdition } from "~/hooks/use-edition";
 import { useHostRecord } from "~/hooks/use-host-record";
 import { useIsLocalHost } from "~/hooks/use-is-local-host";
+import { useLocalUpdateStatus } from "~/hooks/use-local-update-status";
 import { useModuleStates } from "~/hooks/use-module-states";
 import { useRemoteHosts } from "~/hooks/use-remote-hosts";
 import { openExternalUrl } from "~/lib/github-links";
 import { useHostSelection } from "~/lib/host-selection";
 import { settingsHref } from "~/lib/settings-links";
 import { useTransport } from "~/lib/transport-context";
+import { isInstallable } from "~/lib/update-status";
 import { useHostId } from "~/stores/host-store";
 import {
   useBattery,
@@ -216,6 +218,7 @@ export function LiveSidebar() {
     return withHostAttention(listed, behind);
   }, [local, linux, cgroups, behind]);
   const utilities = useUtilityEntries();
+  const [updateStatus] = useLocalUpdateStatus();
   const configuredMs = useSettings((s) => s.sampling.interval_ms);
   const sampling = useSampling();
   const cpu = useCpu();
@@ -307,6 +310,8 @@ export function LiveSidebar() {
         }),
       }}
       version={version}
+      versionHref={settingsHref("general", "version")}
+      updateWaiting={isInstallable(updateStatus)}
       onNavigate={onNavigate}
       footerAction={<SidebarFeedbackAction />}
       footerNote={

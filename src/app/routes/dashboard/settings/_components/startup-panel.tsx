@@ -19,7 +19,11 @@ export function StartupPanel({ general }: { general: Settings["general"] }) {
           onCheckedChange={(on) => write({ general: { launch_at_login: on } })}
         />
       </SettingsRow>
-      <SettingsRow id="show-in-dock" label="Show in Dock">
+      <SettingsRow
+        id="show-in-dock"
+        label="Show in Dock"
+        sub="When off, the icon shows only while a window is open."
+      >
         <Switch
           checked={general.show_in_dock}
           aria-label="Show in Dock"

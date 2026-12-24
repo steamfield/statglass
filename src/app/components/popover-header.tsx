@@ -22,7 +22,6 @@ export interface PopoverHeaderProps {
   onSettings: () => void;
   /** Opens the performance-mode setting, from the explainer on the status pill. */
   onPerformanceSettings: () => void;
-  options?: React.ReactNode;
 }
 
 /** Popover header: app title, host and uptime, interval pill, pause, settings. */
@@ -36,7 +35,6 @@ export function PopoverHeader({
   onPause,
   onSettings,
   onPerformanceSettings,
-  options,
 }: PopoverHeaderProps) {
   return (
     <header
@@ -79,16 +77,14 @@ export function PopoverHeader({
           <Pause className="icon-light" />
         )}
       </Button>
-      {options ?? (
-        <Button
-          variant="outline"
-          size="icon"
-          aria-label="Settings"
-          onClick={onSettings}
-        >
-          <SlidersHorizontal className="icon-light" />
-        </Button>
-      )}
+      <Button
+        variant="outline"
+        size="icon"
+        aria-label="Settings"
+        onClick={onSettings}
+      >
+        <SlidersHorizontal className="icon-light" />
+      </Button>
     </header>
   );
 }

@@ -14,9 +14,11 @@ The menu bar can show one combined item or one item per module, each as a number
 
 ## The popover
 
-Popover cards collapse individually or together, keep their saved presentation, and resize the popover to fit. Clicking a card opens that module in the dashboard.
+The popover opens on the display whose menu bar you clicked. Each card collapses on its own and stays that way, and the popover resizes to fit. Clicking a card opens that module in the dashboard.
 
 ## The dashboard
+
+While the dashboard is open, StatGlass has a Dock icon and appears in ⌘-Tab. To keep the icon there all the time, turn on Show in Dock in Settings → General.
 
 Each module has a page with live charts and its top processes. CPU, GPU, Memory, Power, Network and Disk also support rolling durations and fixed date ranges. Return to Live to resume a moving window, and brush Network or Disk charts to inspect activity within a selection.
 

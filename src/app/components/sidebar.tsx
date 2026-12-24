@@ -83,6 +83,10 @@ export interface SidebarProps {
   status: SidebarStatus;
   /** App version, "0.4.0". */
   version: string;
+  /** Where the version leads: its row in Settings. */
+  versionHref: string;
+  /** A newer version is waiting to be installed. */
+  updateWaiting?: boolean | undefined;
   /** Called instead of following the href, so the router can navigate. */
   onNavigate?: ((href: string) => void) | undefined;
   /** Quiet action row above the footer divider (Feedback button). */
@@ -177,6 +181,8 @@ export function Sidebar({
   active,
   status,
   version,
+  versionHref,
+  updateWaiting = false,
   onNavigate,
   footerAction,
   footerNote,
@@ -250,6 +256,15 @@ export function Sidebar({
     items[next]?.focus();
   };
 
+  const versionLink = (
+    <SidebarVersion
+      version={version}
+      href={versionHref}
+      updateWaiting={updateWaiting}
+      onNavigate={onNavigate}
+    />
+  );
+
   return (
     // biome-ignore lint/a11y/noNoninteractiveElementInteractions: arrow keys move focus between the links inside; the handler delegates to them
     <nav
@@ -287,11 +302,47 @@ export function Sidebar({
         <div className="flex items-center gap-2">
           <SidebarStatusReadout status={status} />
           <span className="flex-1" />
-          <span className="figures text-caption text-fg-faint">v{version}</span>
+          {!updateWaiting && versionLink}
         </div>
+        {/* "v0.18.1 · Update" beside the status would cut the status short. */}
+        {updateWaiting && <div className="flex">{versionLink}</div>}
         {footerNote}
       </div>
     </nav>
+  );
+}
+
+/** The version, linking to where it is updated; says so when one is waiting. */
+function SidebarVersion({
+  version,
+  href,
+  updateWaiting,
+  onNavigate,
+}: {
+  version: string;
+  href: string;
+  updateWaiting: boolean;
+  onNavigate: SidebarProps["onNavigate"];
+}) {
+  return (
+    <a
+      href={href}
+      aria-label={
+        updateWaiting
+          ? `Version ${version}, update available`
+          : `Version ${version}`
+      }
+      onClick={(e) => {
+        if (!onNavigate) return;
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        onNavigate(href);
+      }}
+      className="figures shrink-0 rounded-chip text-caption text-fg-faint outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      v{version}
+      {updateWaiting && <span className="text-link"> · Update</span>}
+    </a>
   );
 }
 

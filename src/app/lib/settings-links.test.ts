@@ -46,9 +46,9 @@ describe("settingsHref", () => {
   });
 
   it("round-trips through parseSettingsLocation", () => {
-    const [path, search = ""] = settingsHref("about", "version").split("?");
+    const [path, search = ""] = settingsHref("general", "version").split("?");
     expect(parseSettingsLocation(path ?? "", `?${search}`)).toEqual({
-      tab: "about",
+      tab: "general",
       focus: "version",
     });
   });

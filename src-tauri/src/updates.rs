@@ -64,6 +64,11 @@ impl UpdateStatus {
             Self::Downloaded { .. } | Self::Waiting { .. } | Self::NeedsAuthorization { .. }
         )
     }
+
+    /// An update was found and can be installed, downloaded already or not.
+    fn installable(&self) -> bool {
+        self.has_download() || matches!(self, Self::Available { .. })
+    }
 }
 
 #[derive(Clone, Serialize, specta::Type, tauri_specta::Event)]
@@ -113,6 +118,14 @@ impl Updates {
     async fn restoration_guard(&self) -> Option<tokio::sync::MutexGuard<'_, ()>> {
         let operation = self.operation.lock().await;
         matches!(self.status(), UpdateStatus::Idle).then_some(operation)
+    }
+
+    /// Holds the operation for a check from the menu. Refused while another operation runs,
+    /// and with an update already found: there is nothing to look for, and a failed check
+    /// would hide it. The status is read under the lock, so a check that just finished counts.
+    fn menu_check_guard(&self) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+        let operation = self.operation.try_lock().ok()?;
+        (!self.status().installable()).then_some(operation)
     }
 
     pub fn status(&self) -> UpdateStatus {
@@ -182,6 +195,24 @@ pub async fn check_for_updates(
     state.check(&app).await
 }
 
+/// "Check for Updates…" in the app menu.
+pub fn check_from_menu(app: &AppHandle) {
+    if !updates_enabled() {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<Updates>();
+        let Some(_operation) = state.menu_check_guard() else {
+            return;
+        };
+        // The status event carries the failure to Settings.
+        if let Err(e) = state.check(&app).await {
+            tracing::warn!("checking for updates from the menu: {e}");
+        }
+    });
+}
+
 /// The caller approves the displayed version, never a URL, signature or file path.
 #[tauri::command]
 #[specta::specta]
@@ -242,5 +273,25 @@ mod tests {
         );
         *owner.status.lock_ok() = UpdateStatus::Idle;
         assert!(owner.restoration_guard().await.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_menu_check_never_replaces_an_update_already_found() {
+        let owner = Updates::default();
+        *owner.status.lock_ok() = UpdateStatus::Checking;
+        let running = owner.operation.lock().await;
+        assert!(owner.menu_check_guard().is_none(), "a check is running");
+        *owner.status.lock_ok() = UpdateStatus::Available {
+            version: "9.0.0".into(),
+            notes: String::new(),
+        };
+        drop(running);
+        assert!(owner.menu_check_guard().is_none(), "it found an update");
+        *owner.status.lock_ok() = UpdateStatus::Downloaded {
+            version: "9.0.0".into(),
+        };
+        assert!(owner.menu_check_guard().is_none(), "already downloaded");
+        *owner.status.lock_ok() = UpdateStatus::UpToDate;
+        assert!(owner.menu_check_guard().is_some());
     }
 }

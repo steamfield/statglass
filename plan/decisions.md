@@ -130,6 +130,7 @@ See [README](README.md) for the roadmap and [architecture.md](architecture.md) f
 | D-166 | The Linux agent reads bounded sync pages and uses mimalloc | Accepted |
 | D-167 | Charts load and fill in one motion, from now toward the past, and the newest hour arrives first | Accepted |
 | D-168 | NetworkStatistics runs on the kernel's update messages; per-app bytes no longer lose the start of a flow | Accepted |
+| D-169 | Windows bring a Dock icon, and the popover follows the click | Accepted |
 | D-163 | The engine-core allocation gate counts only ticks with no process churn | Accepted |
 
 ---
@@ -5230,3 +5231,39 @@ flows in three runs). The three downloads read 12.1 MB after the change.
 Per-app network figures go up, for flows that last longer than one sample interval. History
 recorded before this keeps its lower numbers. Not checked: macOS 26, where the calls may be
 missing and the fallback runs instead.
+
+## D-169: Windows bring a Dock icon, and the popover follows the click
+
+Date: 2026-12-24. Amends the popover options menu in `product-ux-polish.md` and the "Show in Dock" setting in `v1-local-monitor.md`.
+
+### What was found
+
+An open dashboard had no Dock icon and no ⌘-Tab entry, so once another window covered it the menu
+bar was the only way back. The popover was placed on the display AppKit reports for the menu bar
+item, which has one window whichever display was clicked, and it closed on any loss of focus,
+including the one a click on an inactive display's menu bar can cause.
+
+### Decision
+
+1. The activation policy is Regular while the dashboard or onboarding window is open, minimized
+   included, and Accessory otherwise. "Show in Dock" keeps it Regular all the time. `dock.rs` owns
+   this. The icon goes one second after the last window closes, and not while the popover is showing.
+2. The popover opens on the display under the pointer at the click. If it loses focus within 400 ms
+   of opening without another click or key press, it takes focus back once instead of closing.
+3. Nothing in the popover is focused when it opens. Tab goes to the first control.
+4. The popover's settings button opens Settings. Collapse all and Expand all are gone; each card
+   still collapses on its own.
+5. Version and updates are the first panel of Settings → General, linked from the sidebar's version
+   and from "Check for Updates…" in the app menu. About held only feedback after that, so it is
+   named Feedback.
+
+### Not done
+
+macOS 27 recommends `NSStatusItem.expandedInterfaceDelegate` for panels like this one. It replaces
+the click path, needs a macOS 26 fallback, and a mistake leaves the menu bar item dead, so it needs
+someone at a Mac with two displays. Leaving full screen before the dashboard closes is also open.
+
+### Consequences
+
+Which of the two popover faults caused the missing popover on a second display is not known. Every
+click and its outcome is logged at info so a remaining failure can be read from the log.

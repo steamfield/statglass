@@ -33,6 +33,22 @@ const overhead = () => {
   return m ? { pct: Number(m[1]), at: m[2] } : null;
 };
 
+it("opens on the version and the update check", async () => {
+  renderWithProviders(<SettingsRoute />, { route: "/dashboard/settings" });
+  expect(
+    await screen.findByRole("button", { name: "Check now" })
+  ).toBeVisible();
+  expect(screen.getByRole("tab", { name: "General" })).toHaveAttribute(
+    "aria-selected",
+    "true"
+  );
+  expect(
+    within(screen.getByRole("tabpanel"))
+      .getAllByRole("heading")
+      .map((h) => h.textContent)[0]
+  ).toBe("Updates");
+});
+
 describe("Settings menu bar", () => {
   it("offers each module its own-item modes and writes the choice", async () => {
     const { transport, user } = renderWithProviders(<SettingsRoute />, {
@@ -503,7 +519,7 @@ describe("Settings feedback and support", () => {
         <SettingsRoute />
         <Toaster />
       </>,
-      { route: settingsHref("about") }
+      { route: settingsHref("feedback") }
     );
     // After render: user-event installs its own clipboard during setup.
     const writeText = vi
@@ -543,7 +559,7 @@ describe("Settings feedback and support", () => {
         <SettingsRoute />
         <Toaster />
       </>,
-      { route: settingsHref("about") }
+      { route: settingsHref("feedback") }
     );
     vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(
       new Error("denied")

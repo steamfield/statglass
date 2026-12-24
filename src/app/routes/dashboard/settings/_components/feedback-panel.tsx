@@ -1,4 +1,4 @@
-/** The Feedback panel on the About tab: report an issue, star the project. */
+/** The Feedback panel on the Feedback tab: report an issue, star the project. */
 import {
   formatSystemDiagnostics,
   GITHUB_ISSUES_URL,

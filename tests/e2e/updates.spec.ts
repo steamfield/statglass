@@ -7,7 +7,7 @@ for (const theme of reviewScreens ? ["dark", "light"] : ["dark"]) {
   }) => {
     await page.setViewportSize({ width: 1280, height: 860 });
     await page.goto(
-      `/?window=dashboard&route=/dashboard/settings/about&theme=${theme}&ticks=0&update=available`
+      `/?window=dashboard&route=/dashboard/settings/general&theme=${theme}&ticks=0&update=available`
     );
     const install = page.getByRole("button", { name: "Install and restart" });
     await install.scrollIntoViewIfNeeded();

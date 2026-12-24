@@ -44,7 +44,7 @@ export function SpaceProgress({
           Reading {middleTruncate(`/${status.current ?? ""}`, 72)}
         </span>
         <span>
-          StatGlass shows as a top disk reader in Activity while it scans.
+          StatGlass shows as a top disk reader in Processes while it scans.
         </span>
       </p>
     </div>

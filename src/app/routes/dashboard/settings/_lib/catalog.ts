@@ -26,6 +26,28 @@ export interface CatalogSection {
 /** Every Settings section in tab order, then in order on its tab. */
 export const SETTINGS_CATALOG: readonly CatalogSection[] = [
   {
+    id: "updates",
+    tab: "general",
+    title: "Updates",
+    rows: [
+      {
+        id: "version",
+        label: "Version",
+        keywords: "version release check now upgrade latest about",
+      },
+      {
+        id: "check-updates",
+        label: "Check for updates automatically",
+        keywords: "upgrade update automatic release",
+      },
+      {
+        id: "install-updates",
+        label: "Install updates automatically",
+        keywords: "upgrade install restart automatic",
+      },
+    ],
+  },
+  {
     id: "startup",
     tab: "general",
     title: "Startup",
@@ -248,30 +270,8 @@ export const SETTINGS_CATALOG: readonly CatalogSection[] = [
     ],
   },
   {
-    id: "updates",
-    tab: "about",
-    title: "Updates",
-    rows: [
-      {
-        id: "version",
-        label: "Version",
-        keywords: "version release check now upgrade latest about",
-      },
-      {
-        id: "check-updates",
-        label: "Check for updates automatically",
-        keywords: "upgrade update automatic release",
-      },
-      {
-        id: "install-updates",
-        label: "Install updates automatically",
-        keywords: "upgrade install restart automatic",
-      },
-    ],
-  },
-  {
     id: "feedback",
-    tab: "about",
+    tab: "feedback",
     title: "Feedback",
     rows: [
       {

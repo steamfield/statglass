@@ -5,6 +5,7 @@ import { SettingsRow } from "~/components/settings-row";
 import { Button } from "~/components/ui/button";
 import { useLocalUpdateStatus } from "~/hooks/use-local-update-status";
 import { useTransport } from "~/lib/transport-context";
+import { isInstallable } from "~/lib/update-status";
 import { version } from "../../../../../../package.json";
 
 function updateMessage(status: UpdateStatus): string {
@@ -48,13 +49,9 @@ export function UpdateRow() {
   const act = async () => {
     setPending(true);
     try {
-      const result =
-        status.kind === "available" ||
-        status.kind === "downloaded" ||
-        status.kind === "waiting" ||
-        status.kind === "needs_authorization"
-          ? await transport.installUpdate(status.version)
-          : await transport.checkForUpdates();
+      const result = isInstallable(status)
+        ? await transport.installUpdate(status.version)
+        : await transport.checkForUpdates();
       if (result.status === "error") {
         setStatus({
           kind: "failed",
@@ -101,9 +98,7 @@ export function UpdateRow() {
         disabled={busy || status.kind === "not_configured"}
         onClick={act}
       >
-        {["available", "downloaded", "waiting", "needs_authorization"].includes(
-          status.kind
-        )
+        {isInstallable(status)
           ? "Install and restart"
           : busy
             ? "Please wait…"

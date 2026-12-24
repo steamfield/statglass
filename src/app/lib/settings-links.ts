@@ -12,7 +12,7 @@ export const SETTINGS_TABS = [
   { id: "monitoring", label: "Monitoring" },
   { id: "history", label: "History" },
   { id: "access", label: "Access" },
-  { id: "about", label: "About" },
+  { id: "feedback", label: "Feedback" },
 ] as const;
 
 /** One Settings tab's id, as it appears in the path. */

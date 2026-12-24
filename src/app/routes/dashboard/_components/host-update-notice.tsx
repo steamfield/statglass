@@ -37,13 +37,13 @@ function noticeText(notice: Notice): {
       return {
         text: `StatGlass ${notice.version} is available. Update this Mac first, then your hosts.`,
         action: "Open Settings",
-        href: settingsHref("about"),
+        href: settingsHref("general", "version"),
       };
     case "local_restart":
       return {
         text: `StatGlass ${notice.version} is installing on this Mac. Update your hosts after it restarts.`,
         action: "Open Settings",
-        href: settingsHref("about"),
+        href: settingsHref("general", "version"),
       };
   }
 }

@@ -1,6 +1,6 @@
 import { createMockTransport } from "@core/mock-transport";
 import { HOUR_MS, MINUTE_MS } from "@core/time-grid";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { pushLayout } from "@tests/live-frames";
 import { renderWithProviders } from "@tests/test-utils";
 import { Toaster } from "~/components/ui/sonner";
@@ -144,23 +144,7 @@ describe("saved card presentation", () => {
     ).toBe("/dashboard/cpu");
   });
 
-  it("Collapse all writes hidden card preferences too, and save failures retain expanded cards", async () => {
-    const first = renderWithProviders(<PopoverRoute />, {
-      transportOptions: { now: () => NOW },
-    });
-    await screen.findByRole("button", { name: "Collapse CPU" });
-    await first.user.click(
-      screen.getByRole("button", { name: "Popover options" })
-    );
-    await first.user.click(
-      await screen.findByRole("menuitem", { name: "Collapse all" })
-    );
-    await screen.findByRole("button", { name: "Expand CPU" });
-    const settings = await first.transport.getSettings();
-    expect(Object.values(settings.settings.popover ?? {})).toEqual(
-      Array(7).fill("compact")
-    );
-    first.unmount();
+  it("keeps a card expanded when its collapse could not be saved", async () => {
     const failed = renderWithProviders(<PopoverRoute />, {
       transportOptions: { now: () => NOW, settingsNotSaved: true },
     });
@@ -192,7 +176,7 @@ it("shows one retryable save error and applies the original choice after recover
   );
   await screen.findByRole("button", { name: "Collapse CPU" });
   await r.user.click(screen.getByRole("button", { name: "Collapse CPU" }));
-  await screen.findByText("Popover options could not be saved.");
+  await screen.findByText("The card layout could not be saved.");
   expect(screen.getByRole("button", { name: "Collapse CPU" })).toHaveAttribute(
     "aria-expanded",
     "true"
@@ -233,4 +217,39 @@ it("keeps sensor failure and missing values visible when compact", async () => {
   expect(
     screen.getByRole("button", { name: "Expand CPU" })
   ).toBeInTheDocument();
+});
+
+it("opens Settings straight from the header button", async () => {
+  const { transport, user } = renderWithProviders(<PopoverRoute />);
+  await user.click(await screen.findByRole("button", { name: "Settings" }));
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(
+    transport.calls.filter((c) => c.command === "open_dashboard").at(-1)?.args
+  ).toEqual(["/dashboard/settings"]);
+});
+
+describe("focus when the panel opens", () => {
+  it("rests on the panel, not on the control WebKit picked", async () => {
+    renderWithProviders(<PopoverRoute />);
+    const pause = await screen.findByRole("button", { name: "Pause sampling" });
+    pause.focus();
+    fireEvent.focus(window);
+    expect(screen.getByRole("region", { name: "StatGlass" })).toHaveFocus();
+    // WebKit's own choice can also land just after the window's focus event.
+    pause.focus();
+    await waitFor(() =>
+      expect(screen.getByRole("region", { name: "StatGlass" })).toHaveFocus()
+    );
+  });
+
+  it("forgets the control used last when the panel closes", async () => {
+    const { user } = renderWithProviders(<PopoverRoute />);
+    const pause = await screen.findByRole("button", { name: "Pause sampling" });
+    await user.click(pause);
+    fireEvent.blur(window);
+    expect(screen.getByRole("region", { name: "StatGlass" })).toHaveFocus();
+    await user.tab();
+    expect(document.activeElement).toHaveAccessibleName(/./);
+    expect(document.activeElement?.tagName).toBe("BUTTON");
+  });
 });

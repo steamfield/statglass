@@ -15,7 +15,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2_app_kit::{
     NSAccessibility, NSBitmapFormat, NSBitmapImageRep, NSDeviceRGBColorSpace, NSEvent, NSEventMask,
-    NSEventModifierFlags, NSImage, NSStatusItem, NSVariableStatusItemLength, NSWindow,
+    NSEventModifierFlags, NSImage, NSScreen, NSStatusItem, NSVariableStatusItemLength, NSWindow,
     NSWindowDidChangeOcclusionStateNotification, NSWindowOcclusionState,
 };
 use objc2_foundation::{
@@ -25,6 +25,7 @@ use objc2_foundation::{
 use tauri::{Runtime, WebviewWindow};
 
 use crate::popover::Rect;
+use crate::popover::anchor::{Anchor, Display};
 
 fn rect(r: NSRect) -> Rect {
     Rect {
@@ -43,12 +44,55 @@ pub fn ns_window<R: Runtime>(w: &WebviewWindow<R>) -> Option<Retained<NSWindow>>
     unsafe { Retained::retain(ptr) }
 }
 
-/// The status item button's frame and the visible frame of the screen it is on.
-pub fn status_item_frames(item: &NSStatusItem) -> Option<(Rect, Rect)> {
+/// The status item button's frame and the visible frame of the screen its window is on.
+pub fn status_item_anchor(item: &NSStatusItem) -> Option<Anchor> {
     let mtm = MainThreadMarker::new()?;
     let window = item.button(mtm)?.window()?;
     let screen = window.screen()?;
-    Some((rect(window.frame()), rect(screen.visibleFrame())))
+    Some(Anchor {
+        item: rect(window.frame()),
+        display: rect(screen.frame()),
+        screen: rect(screen.visibleFrame()),
+    })
+}
+
+/// Every display now, or none off the main thread.
+pub fn displays() -> Vec<Display> {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return Vec::new();
+    };
+    NSScreen::screens(mtm)
+        .iter()
+        .map(|s| Display {
+            frame: rect(s.frame()),
+            visible: rect(s.visibleFrame()),
+            housing: s.safeAreaInsets().top,
+        })
+        .collect()
+}
+
+/// Where the pointer is, in AppKit's global space.
+pub fn pointer() -> (f64, f64) {
+    let p = NSEvent::mouseLocation();
+    (p.x, p.y)
+}
+
+/// How many times a mouse button or key has gone down in this login session, in any app.
+/// Only differences between two calls mean anything.
+pub fn presses() -> u32 {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGEventSourceCounterForEventType(state: i32, event: u32) -> u32;
+    }
+    /// `kCGEventSourceStateCombinedSessionState`.
+    const SESSION: i32 = 0;
+    /// `kCGEventLeftMouseDown`, `kCGEventRightMouseDown`, `kCGEventOtherMouseDown` and
+    /// `kCGEventKeyDown`. Counts need no permission, unlike the events themselves.
+    const DOWN: [u32; 4] = [1, 3, 25, 10];
+    DOWN.iter().fold(0, |n: u32, &event| {
+        // SAFETY: a public CoreGraphics call that takes two plain integers and returns one.
+        n.wrapping_add(unsafe { CGEventSourceCounterForEventType(SESSION, event) })
+    })
 }
 
 /// Sets the status item button's VoiceOver label.

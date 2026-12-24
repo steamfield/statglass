@@ -43,9 +43,13 @@ it("lists Disk space under Utilities and selects it after navigation", async () 
   expect(
     within(nav)
       .getAllByRole("link")
-      .slice(-2)
+      .slice(-3)
       .map((link) => link.getAttribute("href"))
-  ).toEqual(["/dashboard/settings", "/dashboard/disk-space"]);
+  ).toEqual([
+    "/dashboard/settings",
+    "/dashboard/disk-space",
+    "/dashboard/settings/general?focus=version",
+  ]);
   await user.click(within(utilities).getByRole("link", { name: "Disk space" }));
   expect(screen.getByRole("link", { name: "Disk space" })).toHaveAttribute(
     "aria-current",

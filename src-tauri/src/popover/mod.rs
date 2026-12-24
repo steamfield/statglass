@@ -9,18 +9,23 @@
 //! animation frame after the panel is shown (the first frame painted with the panel on
 //! screen), which the page reports back with `report_popover_paint`.
 
+pub mod anchor;
 pub mod commands;
 
 #[cfg(target_os = "macos")]
 mod panel;
 #[cfg(target_os = "macos")]
-pub use panel::{create, hide, report_content_height, toggle, web_content_terminated};
+pub use panel::{
+    create, focus_lost, hide, report_content_height, showing, toggle, web_content_terminated,
+};
 
 use std::collections::VecDeque;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use statglass_schema::lock::LockExt;
+
+use self::anchor::Anchor;
 
 pub const LABEL: &str = "popover";
 /// The page the panel loads; the frontend maps it to its `/popover` route.
@@ -34,6 +39,9 @@ const MARGIN_PT: f64 = 8.0;
 /// A tray click this soon after the panel lost focus is the click that took the focus:
 /// the user meant "close", so it must not reopen the panel.
 const REOPEN_GUARD: Duration = Duration::from_millis(350);
+/// Losing key status this soon after opening, with no click or key press since, is macOS moving focus to
+/// the display whose menu bar was clicked. The panel takes key back once instead of closing.
+const SETTLE: Duration = Duration::from_millis(400);
 /// Open latencies kept for the p95.
 const LATENCY_WINDOW: usize = 50;
 
@@ -69,6 +77,14 @@ pub fn place_content(anchor: Rect, screen: Rect, content_height: f64) -> Rect {
         w,
         h,
     }
+}
+
+/// A click on a status item.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Click {
+    pub at: Instant,
+    /// Where the pointer was, or `None` when no pointer was involved (the benchmark).
+    pub pointer: Option<(f64, f64)>,
 }
 
 /// Click-to-paint latency samples.
@@ -129,7 +145,11 @@ struct Inner {
     latency: OpenLatency,
     content_height: Option<f64>,
     tray_id: Option<String>,
-    pending_open: Option<Instant>,
+    pending_open: Option<Click>,
+    /// What the showing panel hangs from.
+    anchor: Option<Anchor>,
+    /// While the panel may still take key back: when it opened, and the press count then.
+    settling: Option<(Instant, u32)>,
 }
 
 /// Popover state managed by Tauri.
@@ -156,6 +176,8 @@ impl Popover {
         let mut i = self.lock();
         i.hidden_at = Some(now);
         i.pending_open = None;
+        i.anchor = None;
+        i.settling = None;
         std::mem::take(&mut i.reload_on_hide)
     }
 
@@ -164,16 +186,31 @@ impl Popover {
     }
 
     /// A second click while the first page is loading cancels the pending open.
-    fn opening_height(&self, clicked: Instant, tray_id: &str) -> Option<f64> {
+    fn opening_height(&self, click: Click, tray_id: &str) -> Option<f64> {
         let mut inner = self.lock();
         inner.tray_id = Some(tray_id.to_owned());
         if let Some(height) = inner.content_height {
             return Some(height);
         }
         if inner.pending_open.take().is_none() {
-            inner.pending_open = Some(clicked);
+            inner.pending_open = Some(click);
         }
         None
+    }
+
+    /// The panel is showing under `anchor`, opened when `presses` clicks and key presses had happened.
+    fn shown(&self, anchor: Option<Anchor>, now: Instant, presses: u32) {
+        let mut i = self.lock();
+        i.anchor = anchor;
+        i.settling = Some((now, presses));
+    }
+
+    /// Whether the showing panel, having just lost key status, takes it back. Once per
+    /// open, and never after another click or key press (⌘-Tab).
+    fn takes_key_back(&self, now: Instant, presses: u32) -> bool {
+        self.lock().settling.take().is_some_and(|(opened, before)| {
+            before == presses && now.saturating_duration_since(opened) < SETTLE
+        })
     }
 
     fn set_reload_on_hide(&self) {
@@ -231,14 +268,18 @@ mod tests {
     fn hidden_startup_and_reloaded_content_wait_and_cancel_on_second_click() {
         let p = Popover::default();
         let now = Instant::now();
-        assert_eq!(p.opening_height(now, "cpu"), None);
+        let click = Click {
+            at: now,
+            pointer: None,
+        };
+        assert_eq!(p.opening_height(click, "cpu"), None);
         assert!(p.lock().pending_open.is_some());
-        assert_eq!(p.opening_height(now, "cpu"), None);
+        assert_eq!(p.opening_height(click, "cpu"), None);
         assert!(p.lock().pending_open.is_none());
         p.lock().content_height = Some(418.0);
-        assert_eq!(p.opening_height(now, "gpu"), Some(418.0));
+        assert_eq!(p.opening_height(click, "gpu"), Some(418.0));
         p.invalidate_content();
-        assert_eq!(p.opening_height(now, "gpu"), None);
+        assert_eq!(p.opening_height(click, "gpu"), None);
         p.hidden(now);
         assert!(p.lock().pending_open.is_none());
     }
@@ -315,6 +356,34 @@ mod tests {
         assert_eq!(l.count(), 50);
         let p95 = l.p95().unwrap();
         assert!((p95 - 97.0).abs() < 0.01, "{p95}");
+    }
+
+    #[test]
+    fn takes_key_back_once_right_after_opening() {
+        let p = Popover::default();
+        let t = Instant::now();
+        let soon = t + Duration::from_millis(50);
+        assert!(!p.takes_key_back(soon, 7), "never opened");
+        p.shown(None, t, 7);
+        assert!(p.takes_key_back(soon, 7));
+        assert!(!p.takes_key_back(soon, 7), "once");
+        p.shown(None, t, 7);
+        assert!(
+            !p.takes_key_back(soon, 8),
+            "the user clicked elsewhere or pressed a key"
+        );
+        p.shown(None, t, 7);
+        assert!(!p.takes_key_back(t + SETTLE, 7), "too late");
+    }
+
+    #[test]
+    fn a_closed_panel_never_takes_key_back() {
+        // Esc and a second click hide the panel, and the focus loss they cause arrives after.
+        let p = Popover::default();
+        let t = Instant::now();
+        p.shown(None, t, 7);
+        p.hidden(t + Duration::from_millis(20));
+        assert!(!p.takes_key_back(t + Duration::from_millis(30), 7));
     }
 
     #[test]

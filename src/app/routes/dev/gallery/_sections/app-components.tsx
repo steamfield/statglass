@@ -232,6 +232,7 @@ const SIDEBAR: SidebarProps = {
   active: "overview",
   status: { intervalMs: 1000, paused: false, onBattery: false },
   version: "0.4.0",
+  versionHref: "/dashboard/settings/general?focus=version",
 };
 
 const SIDEBAR_DISABLED_DISK: SidebarProps = {
@@ -660,7 +661,7 @@ export function AppComponentsSection() {
             <PopoverFooter
               selfCpuPct={0.4}
               onOpenDashboard={noop}
-              onActivity={noop}
+              onProcesses={noop}
             />
           </GalleryItem>
           <GalleryItem

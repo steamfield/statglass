@@ -4,7 +4,7 @@ import * as React from "react";
 import { cn } from "~/lib/utils";
 
 // Sizes and fills: the CTA ("Open dashboard", "Continue") is
-// solid cyan at weight 590; secondary buttons ("Activity", "Skip", "Clear")
+// solid cyan at weight 590; secondary buttons ("Processes", "Skip", "Clear")
 // are a faint fill with a 1px border; icon buttons are 28px squares.
 const buttonVariants = cva(
   "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-control transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-3.5 [&_svg]:shrink-0",

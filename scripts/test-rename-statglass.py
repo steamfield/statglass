@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the rename command only in disposable Git repositories."""
+import os
 from pathlib import Path
 import shutil
 import stat
@@ -8,6 +9,12 @@ import tempfile
 import unittest
 
 SCRIPT = Path(__file__).with_name('rename-statglass.py')
+
+# A push from a linked worktree exports an absolute GIT_DIR. Inherited, it would point
+# `git init` and `git config` here at the real repository instead of the temp one.
+ENV = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+# Nor should the fixture commits depend on the developer's own config, such as signing.
+ENV['GIT_CONFIG_GLOBAL'] = os.devnull
 
 
 class RenameTests(unittest.TestCase):
@@ -22,7 +29,7 @@ class RenameTests(unittest.TestCase):
         shutil.copy2(SCRIPT, self.root / 'scripts/rename-statglass.py')
 
     def git(self, *args):
-        return subprocess.run(['git', *args], cwd=self.root, check=True, capture_output=True)
+        return subprocess.run(['git', *args], cwd=self.root, env=ENV, check=True, capture_output=True)
 
     def put(self, path, content):
         target = self.root / path
@@ -35,7 +42,7 @@ class RenameTests(unittest.TestCase):
         self.git('commit', '-qm', 'fixture')
 
     def run_rename(self, *args, code=0):
-        result = subprocess.run(['python3', 'scripts/rename-statglass.py', *args], cwd=self.root, capture_output=True, text=True)
+        result = subprocess.run(['python3', 'scripts/rename-statglass.py', *args], cwd=self.root, env=ENV, capture_output=True, text=True)
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
         return result
 
