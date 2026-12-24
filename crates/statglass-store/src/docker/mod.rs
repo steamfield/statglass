@@ -276,8 +276,11 @@ pub struct DockerStorageStatus {
     pub allowance_bytes: u64,
     pub paused: bool,
 }
+/// Hard cap on Docker history. The writer also opens with it: the user's limit arrives with
+/// the first prune, and a smaller guess would trim history they chose to keep.
+pub const MAX_ALLOWANCE_BYTES: u64 = 256 * 1024 * 1024;
 pub fn allowance(total_history_bytes: u64) -> u64 {
-    (256 * 1024 * 1024).min(total_history_bytes / 4)
+    MAX_ALLOWANCE_BYTES.min(total_history_bytes / 4)
 }
 pub(crate) fn invalid(reason: &str) -> StoreError {
     StoreError::Docker(reason.into())

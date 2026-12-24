@@ -522,7 +522,7 @@ impl State {
             history_epoch: Arc::default(),
             docker_admission: Arc::new(std::sync::Mutex::new(docker::Admission {
                 logical_bytes,
-                allowance: crate::docker::allowance(150_000_000),
+                allowance: crate::docker::MAX_ALLOWANCE_BYTES,
                 ..Default::default()
             })),
             docker_coordination: Arc::new(std::sync::Mutex::new(())),

@@ -361,6 +361,59 @@ fn logical_budget_rejects_every_class_without_advancing_cursor() {
     assert!(!w.docker_storage_status().paused);
 }
 
+/// The writer opens without knowing the user's history limit, so it must not trim Docker
+/// history until a prune brings that limit.
+#[test]
+fn restart_keeps_docker_history_until_a_prune_applies_the_limit() {
+    let dir = temp_dir("docker-restart");
+    let store = open(&dir, "h.sqlite");
+    let w = store.writer();
+    w.upsert_host(host(1)).unwrap();
+    w.set_docker_history_budget(1_000_000_000);
+    let small = Retention {
+        max_bytes: 150_000_000,
+        ..Retention::default()
+    };
+    let detail = "x".repeat(1024);
+    let mut revision = 0;
+    while w.docker_storage_status().logical_bytes <= allowance(small.max_bytes) {
+        revision += 1;
+        assert!(revision < 40, "events are too small to pass the allowance");
+        let mut b = batch(revision);
+        b.events = (0..190)
+            .map(|i| DockerEvent {
+                entity: Some("c".into()),
+                time_ns: (T0 + revision * 1000 + i) * 1_000_000,
+                action: "exec_start".into(),
+                attributes: ["name", "image", "exitCode", "signal", "health_status"]
+                    .map(|key| (key.into(), detail.clone()))
+                    .into(),
+            })
+            .collect();
+        let ack = w.write_docker(b).unwrap();
+        w.flush().unwrap();
+        assert_eq!(ack.recv().unwrap().outcome, DockerOutcome::Persisted);
+    }
+    drop(store);
+
+    let store = open(&dir, "h.sqlite");
+    let w = store.writer();
+    let events = || -> i64 {
+        raw(&store)
+            .query_row("SELECT count(*) FROM docker_events", [], |r| r.get(0))
+            .unwrap()
+    };
+    let before = events();
+    let ack = w.write_docker(batch(revision + 1)).unwrap();
+    w.flush().unwrap();
+    assert_eq!(ack.recv().unwrap().outcome, DockerOutcome::Persisted);
+    assert_eq!(events(), before);
+
+    w.prune(T0 + 900_000, small).unwrap();
+    assert!(events() < before);
+    assert!(w.docker_storage_status().logical_bytes <= allowance(small.max_bytes));
+}
+
 #[cfg(feature = "write-stats")]
 #[test]
 fn shared_commit_failure_reports_host_and_docker_and_releases_reservations() {
@@ -469,6 +522,7 @@ fn default_allowance_churn() {
     let dir = temp_dir("docker-churn");
     let store = open(&dir, "h.sqlite");
     let w = store.writer();
+    w.set_docker_history_budget(150_000_000);
     w.upsert_host(host(1)).unwrap();
     let started = std::time::Instant::now();
     let mut rejected = 0;
