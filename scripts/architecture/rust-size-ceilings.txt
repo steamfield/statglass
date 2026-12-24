@@ -5,8 +5,7 @@ crates/statglass-collect/src/docker.rs 700
 crates/statglass-collect/src/lib.rs 550
 crates/statglass-collect/src/macos/libproc.rs 550
 crates/statglass-engine/src/docker/storage.rs 600
-crates/statglass-engine/src/engine/tick.rs 550
-crates/statglass-engine/src/usage.rs 850
+crates/statglass-engine/src/usage.rs 600
 crates/statglass-schema/src/snapshot.rs 550
 crates/statglass-session/src/source.rs 800
 crates/statglass-store/src/reader.rs 550
