@@ -81,6 +81,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             docker::docker_storage_execute, docker::docker_storage_operation,
             docker::docker_container_action,
             disk_space::disk_space_volumes, disk_space::disk_space_start,
+            disk_space::disk_space_start_sudo,
             disk_space::disk_space_status, disk_space::disk_space_cancel,
             disk_space::disk_space_report, disk_space::disk_space_subtree,
             disk_space::disk_space_largest_files, disk_space::disk_space_reveal,

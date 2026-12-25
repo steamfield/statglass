@@ -35,6 +35,9 @@ mod queries;
 mod quiesce;
 mod recent;
 mod route_watch;
+mod space;
+#[cfg(test)]
+mod space_tests;
 mod status;
 mod sync;
 mod transition_log;

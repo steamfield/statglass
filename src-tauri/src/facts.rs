@@ -375,6 +375,8 @@ pub fn register(builder: tauri_specta::Builder<tauri::Wry>) -> tauri_specta::Bui
         .constant("ALERT_LIMITS", statglass_schema::alert_limits())
         // Free bytes below which Disk flags a volume as nearly full.
         .constant("LOW_DISK_FREE_BYTES", statglass_schema::disk_space::LOW_DISK_FREE_BYTES)
+        // Where the report ids of scans run through sudo start (the mock gives them too).
+        .constant("SUDO_REPORT_IDS", statglass_schema::disk_space::SUDO_REPORT_IDS)
         .constant(
             "ALERT_DESTINATION_LIMITS",
             statglass_schema::destination_limits(),

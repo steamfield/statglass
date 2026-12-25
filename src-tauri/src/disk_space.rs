@@ -81,6 +81,23 @@ pub async fn disk_space_start(
         .map_err(CommandError::from)
 }
 
+/// Scans a Linux host's volume as root, through the login's passwordless sudo (D-170).
+#[tauri::command]
+#[specta::specta]
+pub async fn disk_space_start_sudo(
+    state: State<'_, AppState>,
+    host: HostId,
+    volume: String,
+) -> Result<SpaceScanStatus, CommandError> {
+    guard()?;
+    let Route::Remote(source) = state.route(host)? else {
+        return Err(CommandError::DiskSpace {
+            message: "Only a Linux host can be scanned with sudo".into(),
+        });
+    };
+    source.space_start_sudo(volume).await.map_err(remote_error)
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn disk_space_status(

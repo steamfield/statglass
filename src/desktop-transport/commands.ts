@@ -35,6 +35,8 @@ export const commands = {
 	dockerContainerAction: (engineId: string, containerId: string, action: DockerContainerAction) => typedError<DockerStorageOperation, CommandError>(__TAURI_INVOKE("docker_container_action", { engineId, containerId, action })),
 	diskSpaceVolumes: (host: HostId) => typedError<SpaceVolume[], CommandError>(__TAURI_INVOKE("disk_space_volumes", { host })),
 	diskSpaceStart: (host: HostId, volume: string, include: string[]) => typedError<SpaceScanStatus, CommandError>(__TAURI_INVOKE("disk_space_start", { host, volume, include })),
+	/**  Scans a Linux host's volume as root, through the login's passwordless sudo (D-170). */
+	diskSpaceStartSudo: (host: HostId, volume: string) => typedError<SpaceScanStatus, CommandError>(__TAURI_INVOKE("disk_space_start_sudo", { host, volume })),
 	diskSpaceStatus: (host: HostId) => typedError<SpaceScanStatus, CommandError>(__TAURI_INVOKE("disk_space_status", { host })),
 	diskSpaceCancel: (host: HostId) => typedError<null, CommandError>(__TAURI_INVOKE("disk_space_cancel", { host })),
 	diskSpaceReport: (host: HostId) => typedError<{

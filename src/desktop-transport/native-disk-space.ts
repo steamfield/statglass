@@ -5,6 +5,7 @@ export function nativeDiskSpace(): Pick<
   Transport,
   | "diskSpaceVolumes"
   | "diskSpaceStart"
+  | "diskSpaceStartSudo"
   | "diskSpaceStatus"
   | "diskSpaceCancel"
   | "diskSpaceReport"
@@ -23,6 +24,8 @@ export function nativeDiskSpace(): Pick<
     diskSpaceVolumes: (host) => commands.diskSpaceVolumes(host),
     diskSpaceStart: (host, volume, include) =>
       commands.diskSpaceStart(host, volume, include),
+    diskSpaceStartSudo: (host, volume) =>
+      commands.diskSpaceStartSudo(host, volume),
     diskSpaceStatus: (host) => commands.diskSpaceStatus(host),
     diskSpaceCancel: (host) => commands.diskSpaceCancel(host),
     diskSpaceReport: (host) => commands.diskSpaceReport(host),

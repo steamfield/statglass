@@ -83,6 +83,8 @@ export const SETTINGS_MODULES = ["cpu","gpu","memory","power","network","disk","
 
 export const SIZE_LIMITS_MB = [150,300,500,750,1000] as const;
 
+export const SUDO_REPORT_IDS = 2147483648 as const;
+
 export const USAGE_BUCKET_MS = 10000 as const;
 
 export const USAGE_HISTORY_MAX_RANGE_MS = 2592000000 as const;

@@ -369,6 +369,7 @@ const IDLE: SpaceScanStatus = {
 
 const unavailable = () =>
   refuse("Space reports are not available in this edition");
+const gone = refuse("this report is no longer available; scan again");
 
 type HighlightMethods = Pick<
   MockTransport,
@@ -405,7 +406,6 @@ export function createMockDiskSpace(
   settle();
   const find = (id: number) =>
     [running, report].find((s) => s !== null && s.id === id) ?? null;
-  const gone = refuse("this report is no longer available; scan again");
   const status = (): SpaceScanStatus => {
     settle();
     const scan = running ?? ended ?? report;
@@ -457,6 +457,7 @@ export function createMockDiskSpace(
           ended = null;
           return ok(running.status(now()));
         },
+        diskSpaceStartSudo: async () => refuse("not built yet"),
         diskSpaceStatus: async () => ok(status()),
         diskSpaceCancel: async () => {
           settle();
