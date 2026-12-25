@@ -2,6 +2,7 @@
 
 Skill: deliver. Profile: deliver. On resume, re-read shared/lane-dag.md before anything else.
 plan_graph: /Users/riley/.claude/plugins/cache/claude-essentials/ce/6.3.2/shared/scripts/plan_graph.py
+Status: done (2026-12-25).
 Started: 2026-12-25. Timebox: none. Landing branch: deliver/disk-space-hidden.
 Gate: `make check` then `make bindings-check`, `make mobile-rust-check`, `make rust-linux-check`. Filtered tests: `cargo test -p <crate> <name filter>`, `bun run test -- <path>`. Typecheck: `cargo check --workspace --all-targets`, `bun run typecheck`.
 Runner: plain commands. Rust commands are prefixed with `CARGO_TARGET_DIR=/private/tmp/claude-501/-Users-riley-Projects-statglass/c69ba0e1-f9c2-406a-9bd3-0c11446f4bcb/scratchpad/target` so lanes share one build cache.
