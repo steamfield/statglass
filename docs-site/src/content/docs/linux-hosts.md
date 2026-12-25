@@ -17,6 +17,12 @@ To add this host directly to an iPhone, connect over SSH and run `~/.local/bin/s
 
 Select the host to view live metrics, stored history, per-app usage and disk space reports. Linux memory charts show used and cached memory. Containers show cgroup services and containers where available. Sensor, power and container details depend on the host's hardware and read permissions.
 
+## Disk space
+
+A disk space report shows what the agent's account can read. Folders that belong to other accounts are counted in **Other**, and the report names them. If that account has passwordless sudo, choose **Scan with sudo** to measure them too. StatGlass connects a second time over SSH and runs the installed agent as root for that report. It reads file sizes, changes nothing on the server, and ends when you close the dashboard, start a normal scan or lose the connection.
+
+StatGlass never asks for or stores a sudo password. If sudo wants one, the scan stops and says so.
+
 ## Agent updates
 
 Older agents need one Update agent action to gain automatic updates. After that, each Linux host checks and installs signed compatible releases independently through systemd. Host settings show its update preferences and results.

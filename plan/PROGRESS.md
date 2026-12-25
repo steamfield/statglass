@@ -4,6 +4,17 @@ This file tracks where StatGlass is against the plan. Task-level checkboxes live
 
 Agents update this file whenever a phase starts or finishes. Each update adds a log entry: what changed, how it was verified, and anything left open. They also tick the matching checkboxes in the version doc.
 
+## Disk space on Linux hosts names what it couldn't read (2026-12-25)
+
+[Plan, reviews and log](../plans/deliver-disk-space-hidden.md), decision D-170. A Linux host's report says which
+account scanned and names the folders it had no permission to read, instead of leaving them unexplained in Other.
+Folders with a `CACHEDIR.TAG` file (Cargo, uv, pytest) are marked as caches on every host. Where the login has
+passwordless sudo, **Scan with sudo** runs the installed agent as root over a second SSH session for that one
+report; nothing privileged stays on the host. On a real server root read every folder in 31 s and Other fell from
+96 GB, before a cleanup, to 7 GB; killing the client mid-scan ended the root process at once. The button needs this
+version's agent on the host, so it appears after the host updates. Open: the button has been used on the mock, and
+the real host was scanned by a test that drives the same session, not from the app itself.
+
 ## Mac app behaviour sweep (2026-12-24)
 
 [Plan, review and native checks](../plans/sprint-macos-ux-sweep.md), decision D-169. The popover opens on the
