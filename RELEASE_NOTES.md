@@ -1,28 +1,27 @@
-# StatGlass 0.18.2
+# StatGlass 0.18.3
 
 StatGlass is a free, open-source system monitor for Apple Silicon Macs running macOS
 26 or later.
 
-This release makes StatGlass behave more like the other apps on your Mac, and stops
-Docker history from being trimmed after a restart.
+This release shows what a disk space scan of a Linux host couldn't read, and fixes the
+empty charts you saw the first time you opened a host.
 
 ## Changes
 
-- StatGlass has a Dock icon and a ⌘-Tab entry while the dashboard or setup window is
-  open, so you can get back to it. Both go away when you close the window. **Show in
-  Dock** still keeps the icon there all the time.
-- The version number and updates are now at the top of Settings → General. You can also
-  get there from the version in the sidebar, or with **Check for Updates…** in the
-  StatGlass menu.
-- The settings button in the popover opens Settings directly. Cards still collapse one
-  at a time.
-- The About tab in Settings is now called Feedback.
+- A disk space report of a Linux host names the folders its account couldn't read, and
+  who owns them. Their space used to be an unexplained part of **Other**.
+- If that account has passwordless sudo, choose **Scan with sudo** to measure those
+  folders too. The scan runs as root for that one report and leaves nothing privileged
+  on the host. StatGlass never asks for a sudo password.
+- Folders marked as caches, such as those from Cargo, uv and pytest, are labelled in the
+  report.
+
+On a Linux host these need the 0.18.3 agent, so they appear once the host updates.
 
 ## Fixes
 
-- Clicking the menu bar icon opens the popover on the display you clicked.
-- The popover no longer opens with a blue outline around a button. Press Tab to move
-  through its controls.
-- Opening StatGlass again before setup is finished brings setup back.
-- Docker history over 30 MB is no longer trimmed when StatGlass restarts. Your own
-  history limit applies.
+- Charts show their loading animation the first time you open a host. They used to sit
+  empty until its history arrived.
+- Disk charts of a host that can't be reached no longer load forever.
+- A cancelled or interrupted disk space scan no longer leaves an outdated report or an
+  empty page on screen.

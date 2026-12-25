@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.18.3](https://github.com/steamfield/statglass/compare/v0.18.2...v0.18.3) - 2026-12-25
+
+### Added
+
+- A Linux host's disk space report says which account scanned and names the folders it
+  couldn't read, with their owners (D-170).
+- "Scan with sudo" runs the installed agent as root over a second SSH session for one
+  report, where the login has passwordless sudo.
+- Folders holding a `CACHEDIR.TAG` file are marked as caches.
+
+### Changed
+
+- A host opened from the Hosts page is asked for its recent history within 5 s instead of
+  30 s.
+
+### Fixed
+
+- Charts show loading on the first visit to a remote host until its history arrives
+  (D-171).
+- Disk charts of a host out of reach read its saved history instead of loading forever.
+- The disk space report is read again after a cancelled or lost scan.
+
 ## [0.18.2](https://github.com/steamfield/statglass/compare/v0.18.1...v0.18.2) - 2026-12-24
 
 ### Added
