@@ -1,6 +1,6 @@
 //! What a scan's account had no permission to read: who scanned, and which folders to name
 //! first. Nothing here claims a size, since the folders weren't read.
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
@@ -22,8 +22,8 @@ pub struct Accounts {
     uid: u32,
     /// Account names by user id; the first line for an id wins.
     names: HashMap<u32, String>,
-    /// Home folders of the accounts that have a real one.
-    homes: HashSet<PathBuf>,
+    /// Home folders of the accounts that have a real one; the first line for a folder wins.
+    homes: HashMap<PathBuf, Class>,
 }
 
 impl Accounts {
@@ -42,7 +42,15 @@ impl Accounts {
                 .entry(entry.uid)
                 .or_insert_with(|| entry.name.to_owned());
             if is_real_home(entry.home) {
-                accounts.homes.insert(PathBuf::from(entry.home));
+                let class = if entry.uid == ROOT_UID {
+                    Class::RootHome
+                } else {
+                    Class::AccountHome
+                };
+                accounts
+                    .homes
+                    .entry(PathBuf::from(entry.home))
+                    .or_insert(class);
             }
         }
         accounts
@@ -91,11 +99,20 @@ fn is_real_home(home: &str) -> bool {
     path.is_absolute() && path != Path::new("/") && home != NO_HOME
 }
 
-/// Where a denied folder ranks: homes first, then fewer path components, then path order.
+/// What a denied folder is, likeliest to be large first. Root's home is closed on nearly
+/// every host and rarely holds much, so it never displaces another account's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Class {
+    AccountHome,
+    RootHome,
+    Other,
+}
+
+/// Where a denied folder ranks: its class, then fewer path components, then path order.
 /// The derived order is that ranking, so the worst folder is the set's last.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Rank {
-    not_a_home: bool,
+    class: Class,
     depth: usize,
     path: PathBuf,
 }
@@ -124,9 +141,19 @@ impl Denied {
     /// Records a folder by its path relative to the root.
     pub fn add(&mut self, rel: &Path) {
         self.count = self.count.saturating_add(1);
-        let path = self.root.join(rel);
+        // Joining an empty path would leave a trailing slash on the root's own name.
+        let path = if rel.as_os_str().is_empty() {
+            self.root.clone()
+        } else {
+            self.root.join(rel)
+        };
         self.best.insert(Rank {
-            not_a_home: !self.accounts.homes.contains(&path),
+            class: self
+                .accounts
+                .homes
+                .get(&path)
+                .copied()
+                .unwrap_or(Class::Other),
             depth: path.components().count(),
             path,
         });

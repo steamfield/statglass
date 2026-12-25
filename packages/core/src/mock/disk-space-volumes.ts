@@ -148,8 +148,8 @@ const READS_EVERYTHING: SpaceVisibility = {
 
 /**
  * Folders on the shared volume riley can't read, ranked like Rust's list:
- * accounts' homes, then the folders nearest the root. The system folders hold
- * next to nothing, so the tree counts them in its "smaller items".
+ * accounts' homes, root's home, then the folders nearest the root. The system
+ * folders hold next to nothing, so the tree counts them in its "smaller items".
  */
 const HIDDEN_FROM_RILEY: SpaceHiddenFolder[] = [
   { path: "/home/ci", owner: "ci" },

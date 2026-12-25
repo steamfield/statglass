@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
 use statglass_schema::disk_space::{SpaceNode, SpaceSudo, SpaceVisibility, SpaceVolume};
@@ -40,6 +40,7 @@ fn account_homes_come_first_then_folders_nearest_the_root() {
         &[
             "etc/ssl/private",
             "nonexistent",
+            "root",
             "lost+found",
             "var/lib/postgresql",
             "etc/sudoers.d",
@@ -51,13 +52,14 @@ fn account_homes_come_first_then_folders_nearest_the_root() {
         [
             "/home/ci",
             "/var/lib/postgresql",
+            "/root",
             "/lost+found",
             "/nonexistent",
             "/etc/sudoers.d",
             "/etc/ssl/private",
         ]
     );
-    assert_eq!(v.denied, 6);
+    assert_eq!(v.denied, 7);
 }
 
 #[test]
@@ -76,6 +78,8 @@ fn a_volume_mounted_elsewhere_names_absolute_paths_and_still_finds_homes() {
     let passwd = "db:x:1002:1002::/data/db:/bin/sh\n";
     let v = denied("/data", passwd, &["a", "db"]);
     assert_eq!(paths(&v), ["/data/db", "/data/a"]);
+    // The volume's own top folder.
+    assert_eq!(paths(&denied("/data", passwd, &[""])), ["/data"]);
 }
 
 #[test]
@@ -128,7 +132,11 @@ struct Locked(PathBuf);
 impl Locked {
     fn new(path: PathBuf) -> Self {
         fs::create_dir_all(&path).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+        Self::with_mode(path, 0o000)
+    }
+
+    fn with_mode(path: PathBuf, mode: u32) -> Self {
+        fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
         Self(path)
     }
 }
@@ -195,6 +203,56 @@ fn a_report_names_the_folders_the_account_may_not_read() {
     let without = run(plan(dir.path(), None), StdLister::default);
     let report = without.report(1, 0.0).unwrap();
     assert_eq!((report.visibility, report.unreadable), (None, 2));
+}
+
+#[test]
+fn a_folder_that_can_be_listed_but_not_entered_is_denied() {
+    let dir = tempfile::tempdir().unwrap();
+    let shut = dir.path().join("shut");
+    fs::create_dir(&shut).unwrap();
+    fs::write(shut.join("big"), [7u8; 4096]).unwrap();
+    let _locked = Locked::with_mode(shut.clone(), 0o444);
+    if fs::symlink_metadata(shut.join("big")).is_ok() {
+        return; // Running as root, who may enter everything.
+    }
+    let accounts = Accounts::parse(PASSWD, RILEY);
+    let report = run(plan(dir.path(), Some(accounts)), StdLister::default)
+        .report(1, 0.0)
+        .unwrap();
+    let v = report.visibility.expect("the plan has accounts");
+    assert_eq!(paths(&v), [shut.to_string_lossy()]);
+    assert_eq!((v.denied, report.unreadable), (1, 1));
+}
+
+/// A root with 60 folders, each denied; notes the order they were visited in.
+struct Closed(Arc<Mutex<Vec<String>>>);
+
+impl Lister for Closed {
+    fn list(&mut self, dir: &Path, _: u64, out: &mut Listing) -> Result<(), ListError> {
+        let name = dir.file_name().unwrap().to_string_lossy();
+        if name.starts_with("closed-") {
+            self.0.lock().unwrap().push(name.into_owned());
+            return Err(ListError::Denied);
+        }
+        out.dirs
+            .extend((0..60).map(|i| (format!("closed-{i:02}").into(), i)));
+        Ok(())
+    }
+}
+
+#[test]
+fn every_unreadable_folder_counts_and_the_first_fifty_visited_are_listed() {
+    let dir = tempfile::tempdir().unwrap();
+    let visited = Arc::new(Mutex::new(Vec::new()));
+    let seen = visited.clone();
+    let mut plan = plan(dir.path(), Some(Accounts::parse(PASSWD, RILEY)));
+    plan.threads = 1;
+    let report = run(plan, move || Closed(seen.clone()))
+        .report(1, 0.0)
+        .unwrap();
+    let v = report.visibility.expect("the plan has accounts");
+    assert_eq!((report.unreadable, v.denied, v.hidden.len()), (60, 60, 50));
+    assert_eq!(report.unreadable_paths, visited.lock().unwrap()[..50]);
 }
 
 /// Lists one folder that is gone by the time it is read.

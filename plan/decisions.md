@@ -5288,8 +5288,8 @@ SSH session for the same login can.
 
 1. `SpaceReport` gains `visibility`: the account the scan ran as, how many folders it had no
    permission to read, up to 50 of them with their owners, and whether sudo would help. Folders
-   that are an account's home come first, then those nearest the root, because those are the ones
-   likeliest to be large. No size is claimed for a folder that wasn't read. Only a Linux host sends
+   that are an account's home come first, then root's home, then those nearest the root, because
+   that is how likely they are to be large; `/root` is closed on nearly every host. No size is claimed for a folder that wasn't read. Only a Linux host sends
    it; a Mac's unreadable folders are mostly ones the system protects.
 2. `SpaceNode` gains `cache`: the folder holds a `CACHEDIR.TAG` file, which Cargo, uv, pytest and
    others write into folders that can be rebuilt. It is matched by name, since the walk opens no

@@ -31,14 +31,20 @@ impl Lister for StdLister {
         }
         out.identity = Some(super::Identity::from(&meta));
         let entries = std::fs::read_dir(dir).map_err(list_error)?;
+        let mut refused = false;
         for entry in entries {
             let Ok(entry) = entry else {
                 out.incomplete = true;
                 continue;
             };
-            let Ok(meta) = entry.metadata() else {
-                out.incomplete = true;
-                continue; // Removed since the listing.
+            let meta = match entry.metadata() {
+                Ok(meta) => meta,
+                Err(error) => {
+                    // Removed since the listing, or refused.
+                    refused |= error.kind() == std::io::ErrorKind::PermissionDenied;
+                    out.incomplete = true;
+                    continue;
+                }
             };
             let Ok(name) = entry.file_name().into_string() else {
                 out.incomplete = true;
@@ -57,6 +63,11 @@ impl Lister for StdLister {
                     linked: (meta.nlink() > 1).then(|| meta.ino() ^ meta.dev().rotate_left(32)),
                 });
             }
+        }
+        // The account may list the folder but not enter it. One refused entry among readable
+        // ones is that entry's own (another user's FUSE mount), and the rest still counts.
+        if refused && out.dirs.is_empty() && out.files.is_empty() {
+            return Err(ListError::Denied);
         }
         Ok(())
     }
