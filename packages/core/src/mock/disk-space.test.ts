@@ -370,6 +370,13 @@ describe("a sudo scan (D-170)", () => {
     expect(later).toBe(sudo + 1);
   });
 
+  it("loses its report to an ordinary start that is refused", async () => {
+    const { space, own, sudo } = await scannedTwice();
+    expect((await space.diskSpaceStart(H, "/nope", [])).status).toBe("error");
+    expect(await space.diskSpaceSubtree(H, sudo, null)).toEqual(GONE);
+    expect(data(await space.diskSpaceReport(H))?.id).toBe(own);
+  });
+
   it("is forgotten with the ordinary one when the session ends", async () => {
     const { space, own, sudo } = await scannedTwice();
     space.endSpaceSession();

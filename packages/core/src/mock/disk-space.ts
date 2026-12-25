@@ -402,6 +402,7 @@ export function createMockDiskSpace(
             : ok(mockVolumes(scenarios).map((v) => v.volume)),
         diskSpaceStart: async (_host, mount, include) => {
           if (appstore) return unavailable();
+          scans.endSudo();
           if (scans.own.isScanning()) return alreadyScanning;
           const spec = volumeAt(mount);
           if (!spec) return notAVolume(mount);

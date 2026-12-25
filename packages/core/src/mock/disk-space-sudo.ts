@@ -128,8 +128,12 @@ export class HostScans {
     this.sudo = new ScanService(now, SUDO_REPORT_IDS - 1);
   }
 
-  start(make: MakeScan): SpaceScanStatus {
+  /** Drops the sudo report. An ordinary start does, even one then refused. */
+  endSudo() {
     this.sudo.clear();
+  }
+
+  start(make: MakeScan): SpaceScanStatus {
     return this.own.start(make);
   }
 
