@@ -41,6 +41,7 @@ export function SpaceReportView({
   status,
   report,
   busy,
+  connecting,
   onRescan,
   restore,
   onNavigate,
@@ -51,8 +52,11 @@ export function SpaceReportView({
   /** The running scan's status; `null` once finished. */
   status: SpaceScanStatus | null;
   report: SpaceReport | null;
+  /** A scan is starting, connecting or running, so none can start. */
   busy: boolean;
-  onRescan: (place: ReturnPlace | null) => void;
+  /** A sudo scan is waiting for its host. */
+  connecting: boolean;
+  onRescan: (place: ReturnPlace | null, sudo: boolean) => void;
   restore: ReturnPlace | null;
   onNavigate: () => void;
   onCancel: () => void;
@@ -92,7 +96,7 @@ export function SpaceReportView({
   );
   const path = data?.path ?? [];
   const hint = report && otherHint(report);
-  function rescan() {
+  function rescan(sudo: boolean) {
     nav.cancel();
     onRescan(
       local
@@ -102,7 +106,8 @@ export function SpaceReportView({
             parts: path.slice(1).map((c) => c.name),
             anchor: table.anchor(),
           }
-        : null
+        : null,
+      sudo
     );
   }
   function jump(index: number) {
@@ -124,6 +129,7 @@ export function SpaceReportView({
           onCancel={onCancel}
           rescan={rescan}
           busy={busy}
+          connecting={connecting}
           subtree={subtree}
           nav={nav}
           onVolumes={onVolumes}
@@ -236,6 +242,7 @@ function ReportOverview({
   onCancel,
   rescan,
   busy,
+  connecting,
   subtree,
   nav,
   onVolumes,
@@ -247,8 +254,9 @@ function ReportOverview({
   report: SpaceReport | null;
   otherHint: string | null;
   onCancel: () => void;
-  rescan: () => void;
+  rescan: (sudo: boolean) => void;
   busy: boolean;
+  connecting: boolean;
   subtree: ReturnType<typeof useSpaceSubtree>;
   nav: ReturnType<typeof useSpaceNavigation>;
   onVolumes: () => void;
@@ -266,8 +274,12 @@ function ReportOverview({
         report && (
           <SpaceSummary
             report={report}
-            onRescan={rescan}
+            // A sudo report is replaced by another: an ordinary scan would
+            // hide the folders again.
+            onRescan={() => rescan(report.visibility?.sudo === "used")}
+            onSudo={() => rescan(true)}
             busy={busy || subtree.isPlaceholderData}
+            connecting={connecting}
           />
         )
       )}

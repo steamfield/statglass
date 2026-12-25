@@ -1,6 +1,7 @@
 import { bytesParts, formatBytes, formatSpan, MISSING } from "@core/format";
 import type { SpaceReport, SpaceScanStatus } from "@core/generated/types";
 import { ChevronRight } from "lucide-react";
+import type { ComponentProps } from "react";
 import { Button } from "~/components/ui/button";
 import { useHostNoun } from "~/hooks/use-host-record";
 import { useNow } from "~/hooks/use-now";
@@ -59,13 +60,8 @@ export function SpaceProgress({
  */
 export function SpaceSummary({
   report,
-  onRescan,
-  busy,
-}: {
-  report: SpaceReport;
-  onRescan: () => void;
-  busy: boolean;
-}) {
+  ...buttons
+}: { report: SpaceReport } & ComponentProps<typeof ScanButtons>) {
   const now = useNow(30_000);
   const used = bytesParts(report.used_bytes ?? 0);
   const items = [
@@ -92,7 +88,7 @@ export function SpaceSummary({
     {
       label: "Scanned",
       value: agoLabel(now, report.finished_ms),
-      secondary: `${formatSpan(report.duration_ms)} · ${itemsLabel(report.items)}`,
+      secondary: scanLabel(report),
     },
   ];
   return (
@@ -107,11 +103,64 @@ export function SpaceSummary({
           }}
           items={items}
         />
-        <Button size="sm" variant="outline" disabled={busy} onClick={onRescan}>
-          Scan again
-        </Button>
+        <ScanButtons report={report} {...buttons} />
       </div>
       <SpaceNotes report={report} />
+    </div>
+  );
+}
+
+const scannedWithSudo = (report: SpaceReport) =>
+  report.visibility?.sudo === "used";
+
+/** How the scan went: "8.0 s · 1.2 M items · with sudo". */
+function scanLabel(report: SpaceReport): string {
+  const parts = [formatSpan(report.duration_ms), itemsLabel(report.items)];
+  if (scannedWithSudo(report)) parts.push("with sudo");
+  return parts.join(" · ");
+}
+
+/** Whether root would read folders this report's account couldn't (D-170). */
+function sudoWouldHelp({ visibility }: SpaceReport): boolean {
+  return visibility?.sudo === "available" && visibility.denied > 0;
+}
+
+/**
+ * Starts the next scan of this volume. The button that starts a sudo scan
+ * says so while the host connects: "Scan with sudo" on an ordinary report,
+ * "Scan again" on a sudo one.
+ */
+function ScanButtons({
+  report,
+  onRescan,
+  onSudo,
+  busy,
+  connecting = false,
+}: {
+  report: SpaceReport;
+  onRescan: () => void;
+  onSudo?: () => void;
+  /** A scan is starting, connecting or running, so none can start. */
+  busy: boolean;
+  /** A sudo scan is waiting for its host. */
+  connecting?: boolean;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {onSudo && sudoWouldHelp(report) && (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          title="Runs StatGlass's agent once as root over SSH. It reads file sizes and changes nothing on the host."
+          onClick={onSudo}
+        >
+          {connecting ? "Connecting…" : "Scan with sudo"}
+        </Button>
+      )}
+      <Button size="sm" variant="outline" disabled={busy} onClick={onRescan}>
+        {connecting && scannedWithSudo(report) ? "Connecting…" : "Scan again"}
+      </Button>
     </div>
   );
 }
