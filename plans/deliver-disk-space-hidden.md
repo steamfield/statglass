@@ -122,6 +122,7 @@ How a sudo report's calls find it: `source/space.rs` sends a call that names a r
 
 Demo: `bun run dev:fast`, open `/?scenario=linux-host,disk-space-hidden`, pick linux-tailscale, Disk space, scan `/`. Other names `/home/ci`.
 Scaffold: 627e6b0d
+Tag: deliver-disk-space-hidden-phase-1
 Test cases:
 
 - hidden.rs ranking: a folder that is an account's home comes first (`/home/ci`, `/var/lib/postgresql`), then fewer path components, then path order. Accounts whose home is `/` or `/nonexistent` don't count.
@@ -192,9 +193,10 @@ Scaffold for this phase: module registrations in the agent's, session's and remo
 #### Lane a brief (review: lane)
 
 - Goal: the installed agent can serve disk space queries, and nothing else, on its own stdin and stdout, and can start itself that way through sudo.
-- Interface: `cli::Command::Space(SpaceCommand)` with `SpaceCommand::Sudo { system: bool }` and `SpaceCommand::Serve { host: HostId }`. `space::through_sudo()` replaces the process with `sudo -n -- <current_exe> space --stdio --host-id <id>` and only returns when it can't. `space::serve(host)` runs the session. `statglass_remote::serve_space(stream, host, service, silence)` serves one session on any stream. `SpaceService::with_sudo()`. `identity::saved(dir) -> Result<HostId, SavedIdError>`.
+- Interface, as the scaffold stubs it (the CLI parsing, its tests and the dispatch in `lib.rs` are already done): `SpaceCommand::Sudo` and `SpaceCommand::Serve { host: HostId }`. `space::through_sudo() -> ExitCode` replaces the process with `sudo -n -- <current_exe> space --stdio --host-id <id>` and only returns when it can't. `space::serve(host) -> anyhow::Result<ExitCode>` runs the session. `statglass_remote::serve_space(stream, host, service, silence)` serves one session on any stream. `SpaceService::with_sudo()`. `identity::saved(dir) -> Result<HostId, SavedIdError>`.
 - Behavior: the phase 2 agent, identity and service cases. `--sudo` runs before the async runtime starts, like the device commands. Its failures print one marker line on stderr (`SUDO_MISSING`, or `HOST_ID_UNREADABLE` followed by the reason) and exit 1. The Hello carries the given id and this machine's host info.
-- Entry points: `cli::parse` and `USAGE`, `lib.rs` `main`, `run` and `dispatch`, `SpaceAccess` (made usable by the new module), every place `SpaceService` hands out a report or an id.
+- Entry points: `SpaceAccess` (made usable by the new module), every place `SpaceService` hands out a report or an id. The user layout's data directory comes from `AgentEnv::from_process()`; there is no `--system` or `--data-dir`, since a system agent is already root.
+- Tests beyond `tests/space.rs` go in `#[cfg(test)]` modules of the owned files: the 90 s silence with paused time over an in-memory stream, a scan stopping when the stream closes, `with_sudo`'s ids and `used`, and the three `saved` errors.
 - Invalid inputs: both flags, neither, an id that isn't a UUID, no `--stdio`, stray arguments; a `host-id` file that is missing, empty, unreadable or not a UUID; a client that sends live interest, history sync, or alert rule edits.
 - Mutations: answer `History`; leave the walk running after stdin closes; drop the silence limit; give a sudo report an ordinary id.
 - Decisions already made: full root for the process's life; no files written, no locks taken, no socket, no engine.
@@ -205,7 +207,8 @@ Scaffold for this phase: module registrations in the agent's, session's and remo
 - Goal: the controller can open one sudo session to a host, ask it space queries, learn why sudo refused, and notice when it ends.
 - Interface: `SudoSpace::open(dialer, endpoint, local, host) -> Result<SudoSpace>`, `ask(query, pick) -> Result<T>`, `is_open()`; dropping it closes the stream. `calls::accept(answer, pick)` holds what `RemoteSource::ask` does with an `Answer` today, and both use it. `sudo_refusal::recognize(host, stderr) -> Option<RemoteError>`.
 - Behavior: the phase 2 command, refusal and session cases. `open` takes the source's own endpoint, whose command is an `Agent`, and swaps in `SudoSpace { bin }`; any other command, or a system agent (already root), is `Unsupported`. The command line is `exec nice -n 10 "<bin>" space --stdio --sudo` inside `sh_c`. A ping goes out every 15 s.
-- Entry points: `RemoteCommand::serve_command`, `classify_greeting_failure` (asks `recognize` first, only for `SudoSpace`), `RemoteSource::ask`.
+- Entry points: `RemoteCommand::serve_command`, `RemoteSource::ask`. `classify_greeting_failure` already asks `recognize` first, only for `SudoSpace`.
+- `policy::heartbeat_lost` is visible to the crate and is the only rule for a silent host.
 - Invalid inputs: a banner before sudo's line; sudo's harmless "unable to resolve host" warning before the real reason; a path that can't be quoted; a stream that ends mid-query; messages the loop doesn't use (live frames, status) are ignored.
 - Mutations: read sudo's text on an `Agent` session; treat the resolve warning as the refusal; keep the task alive after drop; never ping.
 - Decisions already made: `Refused` for every sudo refusal, so nothing retries it; the text shown for an unknown reason is sudo's own line.
@@ -239,4 +242,8 @@ After phase 3, inline: `docs-site/src/content/docs/linux-hosts.md`, `plan/PROGRE
 - Phase 1 gate: `make test-layout` rejects files named `*-regressions`, so lane 1/b's extra tests moved into `disk-space.test.ts` and `hidden-folders.test.tsx`; later briefs name extra test files after what they cover. Docker's disk filled up during the Linux tests, so they run on prod through `rr`, with `target/` inside the synced folder.
 - Phase 1 review (opus, 4 findings, all applied). Block: `/root` outranked every account's home, so a real host would have named it instead of the large folder; root's home now ranks after the others. Follow-ups fixed too: a folder that can be listed but not entered is denied (only when none of its entries could be read, since one refused entry can be another user's FUSE mount); a denied volume root has no trailing slash; a test covers the count and the cap of 50 through the walk.
 
+- Phase 1 gate on 447ba2ed: `make check`, `make bindings-check`, `make mobile-rust-check` and `make mobile-check` on the Mac, 2071 Rust tests on prod. One Vitest failure in the first run is the flake under Follow-ups; the whole frontend suite passed on the rerun.
+
 ## Follow-ups
+
+- `src/app/hooks/use-remote-hosts.test.tsx`, "refetches recent history once when the selected remote clock steps", failed once in a full run (2 reads instead of 1) while Rust was compiling. It passed 9 runs alone, 6 of them under CPU load. This branch changes nothing it uses except the mock's `disk-space-hidden` scenario list. Cause unknown.
