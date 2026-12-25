@@ -126,6 +126,7 @@ export class Scan {
       done: t >= n.last,
       openable: n.kind === "folder" && m.bytes > 0,
       children: [],
+      cache: null,
     };
   }
 
@@ -313,6 +314,7 @@ export class Scan {
       unreadable_paths: [...this.plan.unreadable.paths],
       skipped: this.plan.skipped,
       truncated: false,
+      visibility: this.plan.visibility,
     };
   }
 }
@@ -335,6 +337,7 @@ function synthetic(
     done,
     openable: false,
     children: [],
+    cache: null,
   };
 }
 

@@ -66,6 +66,7 @@ impl Node {
             done: self.done,
             openable: self.dir && self.bytes > 0,
             children: Vec::new(),
+            cache: None,
         }
     }
 }
@@ -370,6 +371,7 @@ impl Tree {
                 done: node.done,
                 openable: false,
                 children: Vec::new(),
+                cache: None,
             });
         }
         kids

@@ -69,7 +69,7 @@ impl SpaceAccess {
                 self.release(session);
                 Ok(Answer::Done)
             }
-            Query::SpaceReport => Ok(Answer::SpaceReport(service.report())),
+            Query::SpaceReport => Ok(Answer::SpaceReport(service.report().map(Box::new))),
             Query::SpaceSubtree { report, node } => {
                 service.subtree(report, node).map(Answer::SpaceSubtree)
             }

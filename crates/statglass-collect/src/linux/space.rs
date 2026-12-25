@@ -83,6 +83,7 @@ fn plan_in(root: &SysRoot, mount: &str) -> Result<ScanPlan, ScanError> {
         devices,
         skipped: Vec::new(),
         siblings: Vec::new(),
+        accounts: None,
         firmlinked: Vec::<PathBuf>::new(),
         threads: 2,
         volume,

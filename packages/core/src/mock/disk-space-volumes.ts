@@ -5,7 +5,7 @@
  * the mount point is the name, nothing is protected, and "/" is the boot
  * volume. Sizes match the `disk.*` series in `mock/linux.ts`.
  */
-import type { SpaceVolume } from "@core/generated/types";
+import type { SpaceVisibility, SpaceVolume } from "@core/generated/types";
 import {
   BOOT_PROTECTED,
   BOOT_SIBLINGS,
@@ -29,6 +29,8 @@ export interface MockVolume {
   siblings: readonly { label: string; bytes: number }[];
   /** Folders the walk could not read: how many, and the first few. */
   unreadable: { count: number; paths: readonly string[] };
+  /** Who scanned and what they may not read (D-170); null on a Mac. */
+  visibility: SpaceVisibility | null;
 }
 
 const HOME = "Users/riley";
@@ -119,6 +121,7 @@ function linux(
     tree,
     siblings: [],
     unreadable: NONE,
+    visibility: null,
   };
 }
 
@@ -139,6 +142,7 @@ function mac(scenarios: readonly ScenarioName[]): MockVolume[] {
     tree: BOOT_TREE,
     siblings: BOOT_SIBLINGS,
     unreadable: { count: 312, paths: UNREADABLE },
+    visibility: null,
   };
   const external: MockVolume = {
     volume: {
@@ -152,6 +156,7 @@ function mac(scenarios: readonly ScenarioName[]): MockVolume[] {
     tree: EXTERNAL_TREE,
     siblings: [],
     unreadable: NONE,
+    visibility: null,
   };
   return scenarios.includes("disk-space-boot-only") ? [boot] : [boot, external];
 }

@@ -179,7 +179,7 @@ impl RemoteSource {
 
     pub async fn space_report(&self) -> Result<Option<SpaceReport>> {
         self.ask(Query::SpaceReport, |a| match a {
-            Answer::SpaceReport(r) => Some(r),
+            Answer::SpaceReport(r) => Some(r.map(|r| *r)),
             _ => None,
         })
         .await

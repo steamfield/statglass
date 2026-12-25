@@ -95,6 +95,9 @@ pub struct SpaceNode {
     /// subfolder holding 90% or more of it previews its own entries the same way (up to
     /// three levels). Empty everywhere else.
     pub children: Vec<SpaceNode>,
+    /// The folder holds a `CACHEDIR.TAG` file: its app can rebuild what is in it (D-170).
+    /// `None` for anything but a folder, and from a host too old to say.
+    pub cache: Option<bool>,
 }
 
 /// Entries in a `SpaceNode::children` preview before the rest merge into smaller items.
@@ -158,7 +161,47 @@ pub struct SpaceReport {
     pub skipped: Vec<String>,
     /// The tree hit its retention cap: deep breakdowns are folded, totals are complete.
     pub truncated: bool,
+    /// Who scanned and what they had no permission to read (D-170). `None` on a Mac and
+    /// from a host too old to say.
+    pub visibility: Option<SpaceVisibility>,
 }
+
+/// What the account a scan ran as could not read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct SpaceVisibility {
+    /// The account's name, or its number when the host has no name for it.
+    pub account: String,
+    /// Folders the account had no permission to read.
+    pub denied: u32,
+    /// The denied folders likeliest to be large, first: accounts' homes, then those
+    /// nearest the root. At most 50.
+    pub hidden: Vec<SpaceHiddenFolder>,
+    pub sudo: SpaceSudo,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct SpaceHiddenFolder {
+    /// Absolute path on the host.
+    pub path: String,
+    /// The owner's name or number. `None` when the folder is gone since.
+    pub owner: Option<String>,
+}
+
+/// Whether scanning again through sudo would show more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum SpaceSudo {
+    /// The scan already ran as root.
+    Unneeded,
+    /// The scan ran as an ordinary account. Whether sudo lets it in isn't known until tried.
+    Available,
+    /// This report came from a sudo scan.
+    Used,
+}
+
+/// Report ids at or above this belong to a sudo scan, so a call that names a report finds
+/// the session that has it.
+pub const SUDO_REPORT_IDS: u32 = 1 << 31;
 
 /// An entry of a finished report: a folder in its tree or one of its largest files.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]

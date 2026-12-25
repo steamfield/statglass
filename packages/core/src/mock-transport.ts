@@ -24,7 +24,9 @@
  * no per-process network rates; `appstore` implies it), no-process-gpu
  * (`process_gpu` false: no per-process GPU time; `appstore` implies it),
  * disk-space-eject (the external volume disconnects 40% into its scan),
- * disk-space-boot-only (only the boot volume can be scanned). `appstore`
+ * disk-space-boot-only (only the boot volume can be scanned),
+ * disk-space-hidden (with `linux-host`: folders on it that the scan's
+ * account may not read, one of them large). `appstore`
  * also turns off disk space reports.
  * `host-unreachable` adds a saved Linux host that has never connected: no
  * samples, a zero-cadence status, and an SSH command failure on retry.

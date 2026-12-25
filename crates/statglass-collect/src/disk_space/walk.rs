@@ -10,6 +10,7 @@ use statglass_schema::lock::LockExt;
 
 use super::Identity;
 use super::developer::{Context, Index};
+use super::hidden::Denied;
 use super::tree::{FileEntry, NodeId, Tree};
 
 /// Largest files a report lists.
@@ -38,7 +39,9 @@ pub struct ListedFile {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ListError {
-    /// Permission denied, a privacy refusal, or a folder that vanished.
+    /// The account has no permission to read it.
+    Denied,
+    /// It vanished, or reading it failed for another reason. On a Mac, a refusal too.
     Unreadable,
     /// A mount point: another volume, not walked.
     OtherDevice,
@@ -81,6 +84,8 @@ pub(crate) struct Walk {
     largest: Mutex<BinaryHeap<std::cmp::Reverse<Largest>>>,
     largest_floor: AtomicU64,
     pub unreadable: Mutex<(u32, Vec<PathBuf>)>,
+    /// Set when the report says what the scan's account couldn't read.
+    pub denied: Option<Mutex<Denied>>,
 }
 
 impl Walk {
@@ -117,6 +122,7 @@ impl Walk {
             largest: Mutex::new(BinaryHeap::new()),
             largest_floor: AtomicU64::new(0),
             unreadable: Mutex::new((0, Vec::new())),
+            denied: None,
         }
     }
 
@@ -172,12 +178,17 @@ impl Walk {
         match lister.list(&job.path, self.dev, listing) {
             Ok(()) => {}
             Err(e) => {
-                if e == ListError::Unreadable {
+                if matches!(e, ListError::Denied | ListError::Unreadable) {
                     let mut u = self.unreadable.lock_ok();
                     u.0 += 1;
                     if u.1.len() < UNREADABLE_PATHS {
                         u.1.push(self.rel(&job.path).to_path_buf());
                     }
+                }
+                if e == ListError::Denied
+                    && let Some(denied) = &self.denied
+                {
+                    denied.lock_ok().add(self.rel(&job.path));
                 }
                 if let (Some(index), Some(context)) = (&self.index, &job.context) {
                     index.lock_ok().missing(context);

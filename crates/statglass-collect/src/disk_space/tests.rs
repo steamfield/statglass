@@ -30,6 +30,7 @@ fn plan(root: &Path, used: u64) -> ScanPlan {
             label: "macOS system".into(),
             bytes: 1_000,
         }],
+        accounts: None,
         used_bytes: used,
         firmlinked: Vec::new(),
         threads: 3,

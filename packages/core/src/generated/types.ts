@@ -3376,6 +3376,13 @@ export type SpaceFile = {
 	bytes: number | null,
 };
 
+export type SpaceHiddenFolder = {
+	/**  Absolute path on the host. */
+	path: string,
+	/**  The owner's name or number. `None` when the folder is gone since. */
+	owner: string | null,
+};
+
 /**  One of the largest actionable folders of the last boot-volume scan. */
 export type SpaceHighlight = {
 	/**  Absolute path, as Finder shows it. */
@@ -3441,6 +3448,11 @@ export type SpaceNode = {
 	 *  three levels). Empty everywhere else.
 	 */
 	children: SpaceNode[],
+	/**
+	 *  The folder holds a `CACHEDIR.TAG` file: its app can rebuild what is in it (D-170).
+	 *  `None` for anything but a folder, and from a host too old to say.
+	 */
+	cache: boolean | null,
 };
 
 export type SpacePhase = "idle" | "scanning" | "done" | "cancelled" | "failed";
@@ -3477,6 +3489,11 @@ export type SpaceReport = {
 	skipped: string[],
 	/**  The tree hit its retention cap: deep breakdowns are folded, totals are complete. */
 	truncated: boolean,
+	/**
+	 *  Who scanned and what they had no permission to read (D-170). `None` on a Mac and
+	 *  from a host too old to say.
+	 */
+	visibility: SpaceVisibility | null,
 };
 
 /**  Progress of the current (or last) scan. Polled while a scan runs. */
@@ -3512,8 +3529,31 @@ export type SpaceSubtree = {
 	total_bytes: number | null,
 };
 
+/**  Whether scanning again through sudo would show more. */
+export type SpaceSudo =
+/**  The scan already ran as root. */
+"unneeded" |
+/**  The scan ran as an ordinary account. Whether sudo lets it in isn't known until tried. */
+"available" |
+/**  This report came from a sudo scan. */
+"used";
+
 /**  An entry of a finished report: a folder in its tree or one of its largest files. */
 export type SpaceTarget = { kind: "node"; id: number } | { kind: "largest_file"; index: number };
+
+/**  What the account a scan ran as could not read. */
+export type SpaceVisibility = {
+	/**  The account's name, or its number when the host has no name for it. */
+	account: string,
+	/**  Folders the account had no permission to read. */
+	denied: number,
+	/**
+	 *  The denied folders likeliest to be large, first: accounts' homes, then those
+	 *  nearest the root. At most 50.
+	 */
+	hidden: SpaceHiddenFolder[],
+	sudo: SpaceSudo,
+};
 
 /**  A volume the user can scan. */
 export type SpaceVolume = {

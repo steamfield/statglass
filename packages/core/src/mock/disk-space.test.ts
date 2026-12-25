@@ -145,6 +145,58 @@ describe("mock disk space", () => {
     ).toBe("/var/lib");
   });
 
+  it("moves what a Linux account can't read into Other, and says whose it is", async () => {
+    const scan = async (scenarios: ScenarioName[]) => {
+      const { space, advance } = setup(["linux", ...scenarios]);
+      const id = data(await space.diskSpaceStart(H, "/", [])).report_id ?? -1;
+      advance(MOCK_SCAN_MS);
+      const report = data(await space.diskSpaceReport(H));
+      if (!report) throw new Error("no report");
+      return { report, root: data(await space.diskSpaceSubtree(H, id, null)) };
+    };
+    const open = await scan([]);
+    expect(open.report.unreadable).toBe(0);
+    expect(open.report.visibility).toEqual({
+      account: "riley",
+      denied: 0,
+      hidden: [],
+      sudo: "available",
+    });
+
+    const { report, root } = await scan(["disk-space-hidden"]);
+    // The volume holds the same data; less of it could be read.
+    expect(report.used_bytes).toBe(open.report.used_bytes);
+    expect(report.other_bytes).toBeGreaterThan(38e9);
+    expect(report.unreadable).toBe(35);
+    expect(report.unreadable_paths).toContain("home/ci");
+    expect(report.visibility).toMatchObject({
+      account: "riley",
+      denied: 35,
+      sudo: "available",
+    });
+    expect(report.visibility?.hidden.slice(0, 2)).toEqual([
+      { path: "/home/ci", owner: "ci" },
+      { path: "/root", owner: "root" },
+    ]);
+    // A folder that couldn't be read is in the tree with nothing in it.
+    expect(root.children.map((c) => c.name)).not.toContain("root");
+  });
+
+  it("marks cache folders, and says nothing of a cache for what isn't a folder", async () => {
+    const { space, advance } = setup();
+    const id = data(await space.diskSpaceStart(H, "/", [])).report_id ?? -1;
+    advance(MOCK_SCAN_MS);
+    let at = data(await space.diskSpaceSubtree(H, id, null));
+    for (const c of at.children)
+      expect(c.cache).toBe(c.kind === "folder" ? false : null);
+    for (const name of ["Users", "riley", "Projects", "statglass"]) {
+      const next = at.children.find((c) => c.name === name);
+      at = data(await space.diskSpaceSubtree(H, id, next?.id ?? -1));
+    }
+    const caches = at.children.filter((c) => c.cache).map((c) => c.name);
+    expect(caches).toEqual(["target"]);
+  });
+
   it("is unavailable in the App Store edition", async () => {
     const { space } = setup(["appstore"]);
     expect((await space.diskSpaceVolumes(H)).status).toBe("error");

@@ -1,0 +1,215 @@
+# Plan: Disk space shows what it can't read
+
+Skill: deliver. Profile: deliver. On resume, re-read shared/lane-dag.md before anything else.
+plan_graph: /Users/riley/.claude/plugins/cache/claude-essentials/ce/6.3.2/shared/scripts/plan_graph.py
+Started: 2026-12-25. Timebox: none. Landing branch: deliver/disk-space-hidden.
+Gate: `make check` then `make bindings-check`, `make mobile-rust-check`, `make rust-linux-check`. Filtered tests: `cargo test -p <crate> <name filter>`, `bun run test -- <path>`. Typecheck: `cargo check --workspace --all-targets`, `bun run typecheck`.
+Runner: plain commands. Rust commands are prefixed with `CARGO_TARGET_DIR=/private/tmp/claude-501/-Users-riley-Projects-statglass/c69ba0e1-f9c2-406a-9bd3-0c11446f4bcb/scratchpad/target` so lanes share one build cache.
+Worktree setup: `bun install --frozen-lockfile && make stub-dist`.
+Suppressions: biome-ignore, #[allow(, #[expect(
+Manifests: Cargo.toml, package.json
+
+## Spec
+
+On a Linux host where the agent runs as an ordinary user, the disk space report puts every folder that user can't read into "Other" and says only how many there were. On one host that hid 60 GB of Rust build output in another account's home: 96 GB of "Other" on a 118 GB disk. This change names those folders, marks caches as caches, and lets a user with passwordless sudo rescan the volume as root so nothing is hidden.
+
+### What was found (2026-12-24)
+
+- The agent runs as the SSH login user under a systemd user unit with `NoNewPrivileges=yes`, so the daemon can never use sudo. A new SSH session for the same login can.
+- 35 folders were unreadable. 34 were small system folders and one was `/home/rr` (`rr:rr`, mode 750), which held nearly all of the space. The report keeps the first 50 unreadable folders in walk order, unranked and without owners, behind a closed "Skipped folders" disclosure.
+- The space inside `/home/rr` was Cargo target folders. Cargo writes a `CACHEDIR.TAG` file (https://bford.info/cachedir/) in each one, as do uv, pytest, ruff, mypy and others. StatGlass doesn't look for it: `developer.rs` recognizes `target` only beside a `Cargo.toml`, and only on this Mac.
+- Over `ssh -T`, `sudo -n` (sudo-rs 0.2.13) passed 200 KB of binary through unchanged and the child saw stdin close when the SSH client went away.
+
+In scope:
+
+1. A Linux host's report says which account the scan ran as and names the unreadable folders with their owners, likeliest to be large first. "Other" shows the first of them in the tile's tooltip, the table row and the summary note.
+2. A folder holding a `CACHEDIR.TAG` file is marked as a cache on every host, this Mac included, in the table and the tile's tooltip.
+3. "Scan with sudo" on a Linux host's report that has unreadable folders. It opens a second SSH session that runs the installed agent through `sudo -n`, scans as root, and answers the same space queries. The process exits when the session closes. Nothing is installed, and no sudo rule or setting changes.
+
+Out of scope: deleting anything on any host, from StatGlass or through a copied command (D-132); asking for or storing a sudo password; a persistent root helper; the phone; sizes or estimates for folders that weren't read; a list of all caches; changes to rr; naming hidden folders on a Mac, whose unreadable folders are mostly system-protected.
+
+Assumptions (the user can override):
+
+- `CACHEDIR.TAG` is matched by name on a regular file. The walk is metadata only and opens no file (D-114), so the tag's signature line isn't checked.
+- The sudo process keeps full root for its life. It could drop to the login user plus `CAP_DAC_READ_SEARCH`, but the login user already has passwordless sudo, so that guards only against bugs in code that calls stat and readdir, and costs a page of unsafe FFI that has to run before any thread starts.
+- "Scan again" on a sudo report scans with sudo again. A scan from the volume list never does.
+- The sudo report lives only as long as its SSH session, like every remote report (D-117).
+- The sudo process runs outside the agent's systemd unit, so it gets no memory limit. It starts under `nice -n 10` like the unit, which also lowers its best-effort I/O priority, and walks on two threads as the agent does.
+
+Error model:
+
+| What fails | Where it is detected | What the user sees |
+| --- | --- | --- |
+| sudo wants a password | sudo's stderr, checked only when the endpoint's command is `SudoSpace`; `RemoteError::Refused` | "sudo on prod asks for a password. A sudo scan needs passwordless sudo for this login." The old report stays. |
+| sudo refuses for another reason | same | "sudo on prod refused: <sudo's text>" |
+| sudo isn't installed | the agent's own marker line, same check; `Refused` | "sudo isn't installed on prod." |
+| The agent's host id is missing, unreadable or malformed | `identity::saved` returns an error for each; the agent prints a marker line with the reason and exits before sudo; `Refused` | "The agent on prod couldn't read its host id: <reason>" |
+| The host can't be reached, or answers as another host | the existing handshake | the existing connection errors |
+| One route is refused by sudo and the other times out | `connect()`, which picks the cause the user has to act on, not `connect_routes()` | the refusal |
+| The sudo session drops while scanning, or while its report is open | the session's own loop: the stream ends, or nothing arrives for 45 s while a ping is unanswered | Status reads as failed until the next start or clear: "The sudo scan's connection to prod ended, so its report is gone." A folder or file read of that report is `Refused` with the same text, which makes the view read status again. The agent's own report shows if there is one. |
+| The agent or the sudo session is already scanning | the source asks the agent's status before it connects; the service itself on a live session | "a scan is already running" |
+| The dashboard closes, the Mac sleeps, the host is removed, or a normal scan or cancel arrives while sudo is still connecting | a generation number in the source, raised by each of those | the start returns `Refused("The scan was cancelled")`; the new session is dropped and no scan starts |
+| The connection dies without a close, so the root process hears nothing | the agent, when no bytes arrive on stdin for 90 s (the client pings every 15 s) | nothing; the process exits |
+| The host's agent is too old | `visibility` is absent | no button and today's wording |
+
+## Contracts (scaffold commit)
+
+Decision entry D-170 in `plan/decisions.md`, written before the types change, since the report crosses the wire.
+
+`crates/statglass-schema/src/disk_space.rs` (added fields only, `Option` so an older host decodes as `None`):
+
+    pub struct SpaceNode { ..., /// The folder holds a CACHEDIR.TAG file. None: the host is too old to say.
+        pub cache: Option<bool> }
+    pub struct SpaceReport { ..., /// Who scanned and what they couldn't read. None on a Mac or an older host.
+        pub visibility: Option<SpaceVisibility> }
+    pub struct SpaceVisibility {
+        pub account: String,                 // "riley"
+        pub hidden: Vec<SpaceHiddenFolder>,  // permission denied only, likeliest to be large first, at most 50
+        pub sudo: SpaceSudo,
+        /// How many folders the account had no permission to read.
+        pub denied: u32,
+    }
+    pub struct SpaceHiddenFolder { pub path: String /* absolute */, pub owner: Option<String> /* None: gone since */ }
+    pub enum SpaceSudo { Unneeded, Available, Used }   // snake_case
+    pub const SUDO_REPORT_IDS: u32 = 1 << 31;          // report ids at or above this belong to a sudo scan
+
+`SpaceReport::unreadable` and `unreadable_paths` keep their meaning and stay relative to the volume root. They still count folders that vanished or failed to read for another reason; `visibility` doesn't.
+
+`ScanPlan` gains `accounts: Option<Accounts>`, the host's accounts and the one scanning. Linux fills it; `None` leaves `visibility` out of the report, so no code is gated by platform inside `report()` and the tests run on a Mac. `ListError` gains `Denied`, which `StdLister` returns for a permission error.
+
+Phases 2 and 3 each open with a small scaffold of their own, which owns the files a new variant or command touches elsewhere: the match in `src-tauri/src/handover/worker.rs`, the command list in `src-tauri/src/lib.rs`, `src/desktop-transport/native-disk-space.ts` and the generated bindings.
+
+Layout:
+
+    crates/statglass-collect/src/disk_space/
+      hidden.rs          NEW: Accounts (parses passwd) and Denied, the 50 best denied folders so far.
+                         A better one evicts the worst, so order found doesn't matter
+      walk.rs            records denied folders in Denied; flags a folder whose listing has the tag
+      tree.rs            Node carries `cache`
+      portable.rs        a permission error is ListError::Denied
+      mod.rs             report() fills visibility when the plan has accounts
+    crates/statglass-collect/src/linux/space.rs   plan() fills accounts from /etc/passwd and geteuid()
+    crates/statglass-engine/src/
+      disk_space.rs      SpaceService::with_sudo(): ids start at SUDO_REPORT_IDS | epoch seconds, reports say Used
+      identity.rs        saved(dir) -> Result<HostId, SavedIdError>: reads host-id and never writes
+    crates/statglass-remote/src/
+      space_server.rs    NEW: serve_space(stream, host, service): a ServerProvider that answers space queries only
+    crates/statglass-agent/src/
+      cli.rs             `space --stdio (--sudo | --host-id ID)`
+      space.rs           NEW: --sudo reads the host id and execs sudo on itself; --host-id serves the scan on stdio
+                         and exits when stdin closes or stays silent for 90 s
+    crates/statglass-session/src/
+      command.rs         RemoteCommand::SudoSpace { bin }, #[serde(skip)], never saved
+      sudo_refusal.rs    NEW: turns a sudo run's stderr into Refused
+      connect.rs         asks sudo_refusal first, only when the endpoint's command is SudoSpace
+      calls.rs           serve_queries(): the request/reply loop, with pings, for a session that carries nothing else;
+                         accept() turns an Answer into a Result for both callers
+      sudo_space.rs      NEW: SudoSpace, one sudo session: open(), call(), and close on drop
+      source/queries.rs  loses the space_* methods
+      source/space.rs    NEW: the space_* methods, sending each call to the agent's session or the sudo one
+      source.rs, source/control.rs   sleep() and stop() end the sudo session
+    src-tauri/src/disk_space.rs   disk_space_start_sudo(host, volume)
+    packages/core/src/
+      transport/contracts.ts      diskSpaceStartSudo(host, volume)
+      mock/disk-space*.ts         visibility, cache and sudo in the mock, behind the `disk-space-hidden` scenario
+    src/app/routes/dashboard/disk-space/_lib/hidden.ts   NEW: the wording for hidden folders
+
+How a sudo report's calls find it: `source/space.rs` sends a call that names a report by its id (at or above `SUDO_REPORT_IDS` goes to the sudo session). Status goes to the sudo session while there is one. Report asks the sudo session first and falls back to the agent's. Volumes always go to the agent. Cancel goes to whichever is scanning. Clear, a normal start, sleep and stop end the sudo session. The shell's other commands don't change.
+
+## Phases
+
+### Phase 1: hidden folders are named and caches are marked (MVP)
+
+Demo: `bun run dev:fast`, open `/?scenario=linux-host,disk-space-hidden`, pick linux-tailscale, Disk space, scan `/`. Other names `/home/ci`.
+Test cases:
+
+- hidden.rs ranking: a folder that is an account's home comes first (`/home/ci`, `/var/lib/postgresql`), then fewer path components, then path order. Accounts whose home is `/` or `/nonexistent` don't count.
+- hidden.rs: with 5,000 small folders found before `/home/ci`, `/home/ci` is still first and 50 are listed.
+- portable: a folder removed between its parent's listing and its own counts in `unreadable` but not in `denied` or `hidden`.
+- hidden.rs owners: the passwd name, the number when passwd has no such uid, `None` when the folder is gone. Garbled passwd lines are skipped.
+- hidden.rs: a volume mounted at `/data` gives absolute paths under `/data`, and homes are matched on the absolute path.
+- walk: every unreadable folder counts. `unreadable_paths` stays at 50 in walk order.
+- report on Linux as a normal user: `account` is the effective user and `sudo` is `available`. As root it is `unneeded`. On a Mac `visibility` is `None`.
+- cache: a folder with a regular file `CACHEDIR.TAG` has `cache: Some(true)`. Its parent and a folder with a subfolder of that name have `Some(false)`. A cache inside a preview keeps the flag. Files and synthetic entries have `None`.
+- skew: a report and a node encoded without the new fields decode with `None`, and new ones decode with the old struct shapes.
+- UI: with hidden folders the note reads "Other is used space no file accounts for: snapshots, filesystem metadata and 35 folders riley can't read, including /home/ci." The disclosure lists "/home/ci, owned by ci". The Other row's note and tile tooltip name the first folders.
+- UI: a report with `visibility: null`, or a Mac's, reads as it does today.
+- UI: a cache row's note is "Cache: its app can rebuild it", and its tooltip says "Cache folder".
+
+| Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| a | M | crates/statglass-collect/src/disk_space/hidden.rs, crates/statglass-collect/src/disk_space/walk.rs, crates/statglass-collect/src/disk_space/tree.rs, crates/statglass-collect/src/disk_space/portable.rs, crates/statglass-collect/src/disk_space/mod.rs, crates/statglass-collect/src/disk_space/tests.rs, crates/statglass-collect/src/linux/space.rs | contracts, crates/statglass-collect/src/linux/procfs.rs | crates/statglass-collect/src/disk_space/hidden_tests.rs | sonnet | pending | | hidden and disk_space tests pass |
+| b | M | packages/core/src/mock/disk-space.ts, packages/core/src/mock/disk-space-tree.ts, packages/core/src/mock/disk-space-regressions.test.ts, packages/core/src/mock/disk-space-fixture.ts, packages/core/src/mock/disk-space-volumes.ts, src/app/routes/dashboard/disk-space/_lib/, src/app/routes/dashboard/disk-space/_components/space-summary.tsx, src/app/routes/dashboard/disk-space/_components/space-map.tsx, src/app/routes/dashboard/disk-space/_components/space-table.tsx, src/app/routes/dashboard/disk-space/_components/space-report.tsx, src/app/routes/dashboard/disk-space/hidden-regressions.test.tsx | contracts, plan/design-system.md | src/app/routes/dashboard/disk-space/hidden-folders.test.tsx, packages/core/src/mock/disk-space.test.ts | opus | pending | | hidden-folders tests pass |
+
+#### Lane a brief
+
+- Goal: the collector says who scanned, names the unreadable folders with owners in a useful order, and marks cache folders.
+- Interface: as stubbed in `hidden.rs`: `Accounts::parse(passwd, uid)`, `Denied::new(root, accounts)`, `add(&rel)`, `visibility()`. The scaffold already wires them: the walk holds an `Option<Denied>` made from `ScanPlan::accounts`, `visit` adds to it on `ListError::Denied`, and `report()` reads it. `tree::Node.cache: bool`, set through `Tree::mark_cache(id)`. `Scan::report` keeps its signature. `linux::space::plan_in` fills `accounts` from `/etc/passwd` under its `SysRoot` and `geteuid()`.
+- Behavior: the phase 1 cases for hidden.rs, walk, report and cache. The passwd text comes from `/etc/passwd`; when it can't be read, homes rank nothing and owners are numbers.
+- Entry points: `Walk::visit` (both the unreadable branch and the listing), `Tree::record_listing` and the prune and fold paths (a kept node keeps its flag), `Node::view` (used by `subtree`, `breakdown` and previews), `synthetic()`, `Scan::report`. `highlights` and `projection` don't read the flag and stay unchanged.
+- Invalid inputs: an empty passwd, lines with too few fields, a non-numeric uid, a relative or empty home, a path that isn't UTF-8 (shown lossily, as `display` does), no unreadable folders (an empty list).
+- Mutations: keep the first 50 denied folders instead of the best 50; count a vanished folder as denied; match homes on the root-relative path; mark the parent instead of the folder; accept a directory named `CACHEDIR.TAG`.
+- Decisions already made: match by name only; homes and paths are absolute under `ScanPlan::root`; at most 50 folders are held in memory whatever the count; owners read with `symlink_metadata` when the report is built, for the listed 50 only.
+- Out of scope: opening any file in the walk; sizes for hidden folders; macOS visibility; a new `SpaceKind` or `SpaceCategory`.
+- Done when: `cargo test -p statglass-collect disk_space` passes and `make rust-linux-check` compiles.
+
+#### Lane b brief
+
+- Goal: the report's Other tile, row and note name the hidden folders, caches are labelled, and the mock reproduces both.
+- Interface: `_lib/hidden.ts` exports `hiddenNote(report): string | null` ("35 folders riley can't read, including /home/ci", counted by `denied`; for one folder, "/home/ci, which riley can't read") and `otherHint(report): string | null` ("Includes /home/ci, /root and 33 more folders riley can't read"; for two, "Includes /home/ci and /root, which riley can't read"). Unreadable folders beyond `denied` keep today's wording as one more part of the note. `SpaceMap` and `SpaceTable` take `otherHint: string | null`. `MockVolume.visibility: SpaceVisibility | null`, and the mock tree's `Node` carries `cache`.
+- Behavior: the phase 1 UI cases. The scenario `disk-space-hidden` moves linux-tailscale's 38.6 GB `/home/riley/media` into `/home/ci/.cache/sg-target` (a cache), which the normal scan can't read, so used space still matches the `disk.*` series.
+  Without `visibility` or with `denied: 0`, every sentence stays as it is today. In the disclosure the hidden folders replace the "Could not read" lines, and the count of the rest keeps its sentence. The Other row shows the hint in place of its note, the tile's tooltip shows it on its own line, and `kindLabel` says "Cache folder" for a finished cache. The Mac tree's `Projects/statglass/target` is a cache too.
+- Entry points: `SpaceNotes`, `TileTip`, `NameCell`, `kindLabel`, the mock's `view`, `synthetic` and `report`.
+- Invalid inputs: `denied: 0` with `unreadable > 0` (today's "folders that could not be read" wording); `owner: null` (no "owned by"); a very long path (truncated with a title, as the list does now).
+- Mutations: name folders on a report without `visibility`; drop the note when only one folder is hidden; show the cache note on every folder.
+- Decisions already made: no per-folder size claims; no change to the tile's own label; no new card, badge or color.
+- Out of scope: the sudo button; Mac wording; the phone.
+- Done when: `bun run test -- src/app/routes/dashboard/disk-space packages/core/src/mock` passes and `bun run typecheck` is clean.
+
+### Phase 2: a sudo session answers space queries
+
+Demo: a built agent in a temp folder on prod, driven by an ignored test in `crates/statglass-remote/tests/` over real SSH. It scans `/` through `sudo -n` and prints the size of `/home/rr`.
+Depends on: phase 1
+Test cases:
+
+- agent CLI: `space --stdio --sudo` and `space --stdio --host-id ID` parse. Both flags, neither, a bad id or a missing `--stdio` is a usage error.
+- agent `--sudo`: with a fake `sudo` first on PATH, it runs `sudo -n -- <self> space --stdio --host-id <saved id>` with `LC_ALL=C`, and the stdio session works through it. With no sudo, or no usable host id, it prints that marker and exits non-zero.
+- agent `--host-id`: greets with that id, answers `SpaceVolumes`, refuses `History`, `AlertRules` and `SetAlertRules` as unsupported, answers pings, exits when stdin closes (also mid-scan) and after 90 s of silence.
+- `identity::saved`: a missing, unreadable and malformed file are three errors, and none creates or changes a file.
+- service: ids from `with_sudo` are at or above `SUDO_REPORT_IDS`, two services started a second apart don't share one, and reports say `used`.
+- command: `SudoSpace` runs under `nice -n 10`, quotes its path like `Agent`, and can't be serialized into a saved host.
+- refusals: classic sudo and sudo-rs password texts, "not allowed to execute", a sudo line after a login banner. An `Agent` session whose stderr holds the same text keeps its ordinary retryable error.
+- session: replies reach their callers, a peer that goes silent ends the session after 45 s, and dropping it closes the stream.
+
+| Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| a | M | crates/statglass-agent/src/space.rs, crates/statglass-agent/src/cli.rs, crates/statglass-agent/src/lib.rs, crates/statglass-remote/src/space_server.rs, crates/statglass-remote/src/host_queries.rs, crates/statglass-engine/src/disk_space.rs, crates/statglass-engine/src/identity.rs | | crates/statglass-agent/tests/space.rs | opus | pending | | |
+| b | M | crates/statglass-session/src/command.rs, crates/statglass-session/src/sudo_refusal.rs, crates/statglass-session/src/connect.rs, crates/statglass-session/src/calls.rs, crates/statglass-session/src/sudo_space.rs, crates/statglass-session/src/source/queries.rs | | crates/statglass-session/src/sudo_space_tests.rs | opus | pending | | |
+
+(Briefs written during phase 1. Lane a gets `review: lane`: it is the code that runs as root.)
+
+### Phase 3: Scan with sudo in the app
+
+Demo: the phase 1 mock page, press "Scan with sudo", and `/home/ci` appears with its size.
+Depends on: phase 2
+Test cases:
+
+- source: calls route by report id. Status and report prefer the sudo session. A dropped session reads as failed until the next start or clear, and the agent's report comes back. A second sudo scan reuses a live session. Cancel reaches the session that is scanning.
+- source: clear, sleep, stop, cancel and a normal start each end a live sudo session or abandon one still connecting (cancel leaves a finished one alone). A sudo start while the agent scans is refused before any connection.
+- UI: the button shows only when `sudo` is `available` and `denied` is above 0. A refusal shows its message and keeps the report. "Scan again" on a sudo report uses sudo. A sudo report says "with sudo" beside its scan time.
+
+| Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| a | M | crates/statglass-session/src/source/space.rs, crates/statglass-session/src/source/queries.rs, crates/statglass-session/src/source.rs, crates/statglass-session/src/source/control.rs, src-tauri/src/disk_space.rs | | crates/statglass-session/src/source/space_tests.rs | opus | pending | | |
+| b | S | packages/core/src/mock/disk-space.ts, packages/core/src/mock/disk-space-hosts.ts, packages/core/src/mock/disk-space-volumes.ts, src/app/hooks/use-disk-space.ts, src/app/routes/dashboard/disk-space/_components/space-view.tsx, src/app/routes/dashboard/disk-space/_components/space-report.tsx, src/app/routes/dashboard/disk-space/_components/space-summary.tsx | | src/app/routes/dashboard/disk-space/sudo-scan.test.tsx | sonnet | pending | | |
+
+(Briefs written during phase 2.)
+
+After phase 3, inline: `docs-site/src/content/docs/linux-hosts.md`, `plan/PROGRESS.md`, `plans/README.md`.
+
+## Log
+
+- 2026-12-25: the user chose the sudo scan over naming alone, and asked whether rr should clean these folders up. Answered: rr manages only the folder it syncs into, and these were written outside it by a `CARGO_TARGET_DIR` in a worktree's `.rr.yaml`, so no rr change is planned.
+- 2026-12-25, plan critique (opus, 8 findings). Applied: sudo text is read only for a `SudoSpace` command; sleep, stop and a silent connection end the root process; a dropped session stays failed until the next start; refusals are `Refused` through `connect()`; `identity::saved` returns typed errors; `nice` and the one-scan rule; denied folders are ranked as they are found and kept apart from vanished ones; the scaffold owns the handover match, command list and native transport; the controller work is split across phases 2 and 3; the root lane gets its own review. Not applied: `review: lane` on the controller lane, because the new `RemoteCommand` variant is `#[serde(skip)]` and a test proves it never reaches a saved host.
+
+## Follow-ups

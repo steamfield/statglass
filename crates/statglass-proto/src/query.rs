@@ -84,7 +84,7 @@ pub enum Answer {
     UsageProcesses(UsageProcessReply),
     SpaceVolumes(Vec<SpaceVolume>),
     SpaceStatus(SpaceScanStatus),
-    SpaceReport(Option<SpaceReport>),
+    SpaceReport(Option<Box<SpaceReport>>),
     SpaceSubtree(SpaceSubtree),
     SpaceFiles(Vec<SpaceFile>),
     SpacePath(String),
