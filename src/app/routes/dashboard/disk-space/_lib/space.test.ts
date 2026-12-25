@@ -47,6 +47,7 @@ const report = (id: number, mount = "/"): SpaceReport => ({
   unreadable_paths: [],
   skipped: [],
   truncated: false,
+  visibility: null,
 });
 
 describe("spaceScreen", () => {
@@ -127,6 +128,7 @@ describe("canOpen", () => {
     done: true,
     openable: true,
     children: [],
+    cache: false,
   };
   it("opens finished folders only", () => {
     expect(canOpen(folder)).toBe(true);

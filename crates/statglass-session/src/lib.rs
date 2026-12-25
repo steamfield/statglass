@@ -22,6 +22,10 @@ pub mod pairing;
 mod recent_rows;
 mod session;
 mod source;
+mod sudo_refusal;
+mod sudo_space;
+#[cfg(test)]
+mod sudo_space_tests;
 #[cfg(test)]
 mod test_support;
 pub mod wire;
@@ -47,3 +51,5 @@ pub use source::{
     ConnectionFailureKind, ConnectionStatus, IncompatibleSide, NETWORK_CHANGE_PROBE, RemoteSource,
     RouteFailure, SourceOptions, StatusCallback,
 };
+pub use sudo_refusal::{HOST_ID_UNREADABLE, SUDO_MISSING, SUDO_NOT_STARTED};
+pub use sudo_space::SudoSpace;

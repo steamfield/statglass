@@ -36,7 +36,7 @@
 //! The file format, the binding input and its hash are a one-way door: changing any of
 //! them makes every existing install look cloned.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 use statglass_collect::host_info::machine;
@@ -165,6 +165,42 @@ fn read_file(path: &Path) -> IdFile {
         }
     }
     IdFile { id, binding }
+}
+
+/// Why [`saved`] has no host id to give.
+#[derive(Debug, thiserror::Error)]
+pub enum SavedIdError {
+    #[error("{} doesn't exist", .0.display())]
+    Missing(PathBuf),
+    #[error("reading {}", path.display())]
+    Unreadable {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("{} holds no host id", .0.display())]
+    Malformed(PathBuf),
+}
+
+/// The host id saved in `dir`, without recovering, binding or writing one: for a process
+/// that only speaks for the agent whose directory this is.
+///
+/// # Errors
+///
+/// [`SavedIdError::Missing`] when there is no file, [`SavedIdError::Unreadable`] when it
+/// can't be read, and [`SavedIdError::Malformed`] when its first line isn't an id.
+pub fn saved(dir: &Path) -> Result<HostId, SavedIdError> {
+    let path = dir.join(HOST_ID_FILE);
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(SavedIdError::Missing(path));
+        }
+        Err(source) => return Err(SavedIdError::Unreadable { path, source }),
+    };
+    let first_line = text.lines().next().unwrap_or_default().trim();
+    Uuid::parse_str(first_line)
+        .map(HostId)
+        .map_err(|_| SavedIdError::Malformed(path))
 }
 
 /// Reads the host id from `dir/host-id`, or recovers or creates it as described in the
@@ -476,6 +512,58 @@ mod tests {
         let (id, src) = load(dir, None);
         assert_eq!(src, IdSource::Created);
         assert_ne!(id, local);
+    }
+
+    /// Every entry in `dir` with its bytes, to show that a read changed nothing.
+    fn contents(dir: &Path) -> Vec<(PathBuf, Option<Vec<u8>>)> {
+        let mut entries: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .map(|path| (path.clone(), std::fs::read(path).ok()))
+            .collect();
+        entries.sort();
+        entries
+    }
+
+    #[test]
+    fn the_saved_id_is_the_files_first_line() {
+        let tmp = temp_dir("id-saved");
+        let id = HostId(Uuid::new_v4());
+        // Another machine's binding: `saved` doesn't check it or add this machine's.
+        let text = format!("{id}\nmachine=elsewhere\n");
+        std::fs::write(tmp.path().join(HOST_ID_FILE), text).unwrap();
+        let before = contents(tmp.path());
+        assert_eq!(saved(tmp.path()).unwrap(), id);
+        assert_eq!(contents(tmp.path()), before);
+    }
+
+    #[test]
+    fn a_saved_id_that_is_missing_unreadable_or_malformed_is_its_own_error() {
+        let missing = temp_dir("id-saved-missing");
+        let error = saved(missing.path()).unwrap_err();
+        assert!(matches!(error, SavedIdError::Missing(_)), "{error:?}");
+        assert!(contents(missing.path()).is_empty(), "it creates no id");
+        let absent = missing.path().join("absent");
+        assert!(matches!(saved(&absent), Err(SavedIdError::Missing(_))));
+        assert!(!absent.exists());
+
+        // A folder in the file's place fails to read for every user, root included.
+        let unreadable = temp_dir("id-saved-unreadable");
+        std::fs::create_dir(unreadable.path().join(HOST_ID_FILE)).unwrap();
+        let error = saved(unreadable.path()).unwrap_err();
+        assert!(
+            matches!(error, SavedIdError::Unreadable { .. }),
+            "{error:?}"
+        );
+
+        for text in ["", "\n", "not an id\n", "machine=abc\n"] {
+            let malformed = temp_dir("id-saved-malformed");
+            std::fs::write(malformed.path().join(HOST_ID_FILE), text).unwrap();
+            let before = contents(malformed.path());
+            let error = saved(malformed.path()).unwrap_err();
+            assert!(matches!(error, SavedIdError::Malformed(_)), "{error:?}");
+            assert_eq!(contents(malformed.path()), before, "{text:?}");
+        }
     }
 
     /// `open_local` makes the directory, opens history in it and, with the file lost,

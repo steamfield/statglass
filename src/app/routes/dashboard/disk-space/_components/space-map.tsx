@@ -37,11 +37,14 @@ const ramp = (step: 2 | 3 | 4) => rampColor(step, "var(--color-disk)");
  */
 export const SpaceMap = memo(function SpaceMap({
   subtree,
+  otherHint,
   hovered,
   onHover,
   onOpen,
 }: {
   subtree: SpaceSubtree;
+  /** The folders behind Other, for its tile's tooltip. */
+  otherHint: string | null;
   hovered: string | null;
   onHover: (key: string | null) => void;
   onOpen: (node: SpaceNode) => void;
@@ -104,7 +107,13 @@ export const SpaceMap = memo(function SpaceMap({
           hoveredTile ? "visible" : "invisible"
         )}
       >
-        {hoveredTile && <TileTip tile={hoveredTile} folder={subtree.folder} />}
+        {hoveredTile && (
+          <TileTip
+            tile={hoveredTile}
+            folder={subtree.folder}
+            otherHint={otherHint}
+          />
+        )}
       </div>
     </div>
   );
@@ -364,7 +373,15 @@ function tileName(t: SpaceTile): string {
   return t.node?.name ?? "";
 }
 
-function TileTip({ tile: t, folder }: { tile: SpaceTile; folder: SpaceNode }) {
+function TileTip({
+  tile: t,
+  folder,
+  otherHint,
+}: {
+  tile: SpaceTile;
+  folder: SpaceNode;
+  otherHint: string | null;
+}) {
   const items =
     t.kind === "folder" || t.kind === "smaller"
       ? ` · ${itemsLabel(t.node?.items ?? null)}`
@@ -395,6 +412,11 @@ function TileTip({ tile: t, folder }: { tile: SpaceTile; folder: SpaceNode }) {
         {kindLabel(t.kind, t.node)}
         {action}
       </div>
+      {t.kind === "other" && otherHint && (
+        <div className="mt-0.5 break-words text-muted-foreground">
+          {otherHint}
+        </div>
+      )}
     </>
   );
 }

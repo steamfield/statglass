@@ -30,6 +30,7 @@ fn plan(root: &Path, used: u64) -> ScanPlan {
             label: "macOS system".into(),
             bytes: 1_000,
         }],
+        accounts: None,
         used_bytes: used,
         firmlinked: Vec::new(),
         threads: 3,
@@ -517,4 +518,101 @@ fn cap_stops_indexing_but_finishes_the_volume() {
         4096 * 1024
     );
     assert_eq!(scan.report(1, 42.).unwrap().files_bytes, 4097. * 1024.);
+}
+
+fn list_one(dir: &Path) -> Result<Listing, ListError> {
+    use std::os::unix::fs::MetadataExt;
+    let dev = fs::metadata(dir.parent().unwrap()).unwrap().dev();
+    let mut listing = Listing::default();
+    StdLister::default().list(dir, dev, &mut listing)?;
+    Ok(listing)
+}
+
+#[test]
+fn the_portable_lister_tells_a_refusal_from_a_folder_that_cannot_be_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let locked = dir.path().join("locked");
+    fs::create_dir(&locked).unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    let refused = list_one(&locked).err();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    if fs::read_dir(&locked).is_ok() && refused.is_none() {
+        return; // Running as root, who may read everything.
+    }
+    assert_eq!(refused, Some(ListError::Denied));
+
+    // The parent is locked: even the metadata call is refused.
+    let inner = locked.join("inner");
+    fs::create_dir(&inner).unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    let through_locked = list_one(&inner).err();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(through_locked, Some(ListError::Denied));
+
+    write(&dir.path().join("plain.txt"), 10);
+    assert_eq!(
+        list_one(&dir.path().join("plain.txt")).err(),
+        Some(ListError::Unreadable)
+    );
+    assert_eq!(
+        list_one(&dir.path().join("gone")).err(),
+        Some(ListError::Unreadable)
+    );
+}
+
+#[test]
+fn a_cache_mark_survives_pruning_and_a_pruned_folder_takes_its_mark_with_it() {
+    use super::tree::{FileEntry, Tree};
+    let file = |name: &str, bytes| FileEntry {
+        name: name.into(),
+        bytes,
+    };
+    let (mut tree, root) = Tree::with_root("root");
+    let subs = tree.record_listing(
+        root,
+        vec!["cache".into(), "plain".into(), "tiny".into()],
+        vec![],
+    );
+    for id in [subs[0], subs[2]] {
+        tree.mark_cache(id);
+    }
+    tree.record_listing(subs[0], vec![], vec![file("blob", 1_000_000)]);
+    tree.record_listing(subs[1], vec![], vec![file("blob", 1_000_000)]);
+    tree.record_listing(subs[2], vec![], vec![file("blob", 1)]);
+
+    let marks: Vec<_> = tree
+        .breakdown(root)
+        .iter()
+        .map(|n| (n.name.clone(), n.cache))
+        .collect();
+    assert_eq!(
+        marks,
+        [
+            ("cache".to_owned(), Some(true)),
+            ("plain".to_owned(), Some(false)),
+            ("1 smaller item".to_owned(), None),
+        ],
+        "tiny is folded away, and the files and merged entries carry no flag"
+    );
+    assert!(tree.get(subs[2]).is_none());
+}
+
+#[test]
+fn a_symlink_named_like_the_cache_tag_does_not_mark_its_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    write(&dir.path().join("real/CACHEDIR.TAG"), 10);
+    write(&dir.path().join("linked/data.bin"), 1 << 20);
+    write(&dir.path().join("linked/target.txt"), 10);
+    std::os::unix::fs::symlink("target.txt", dir.path().join("linked/CACHEDIR.TAG")).unwrap();
+    write(&dir.path().join("real/data.bin"), 1 << 20);
+
+    let root = run(plan(dir.path(), 100 << 20)).subtree(None).unwrap();
+    let marks: Vec<_> = root
+        .children
+        .iter()
+        .filter(|n| n.kind == SpaceKind::Folder)
+        .map(|n| (n.name.as_str(), n.cache))
+        .collect();
+    assert_eq!(marks, [("linked", Some(false)), ("real", Some(true))]);
 }

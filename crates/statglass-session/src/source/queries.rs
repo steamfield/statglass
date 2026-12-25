@@ -1,42 +1,23 @@
 //! Typed remote queries (D-117): each asks the host one `Query` and takes the `Answer`
 //! it expects. How a refusal or a mismatched answer becomes an error is decided once, in
-//! `ask`.
+//! [`accept`].
 use super::RemoteSource;
+use crate::calls::{ANSWER_WITHIN, accept};
 use crate::{RemoteError, Result};
 use statglass_proto::{
-    Answer, ErrorCode, HistoryAnswer, HistoryQuery, HostAddresses, HostAlertRules, Query,
-    RecentSamplesAnswer, RecentSamplesQuery, RuleEntry,
-};
-use statglass_schema::disk_space::{
-    SpaceFile, SpaceReport, SpaceScanStatus, SpaceSubtree, SpaceTarget, SpaceVolume,
+    Answer, HistoryAnswer, HistoryQuery, HostAddresses, HostAlertRules, Query, RecentSamplesAnswer,
+    RecentSamplesQuery, RuleEntry,
 };
 use statglass_schema::usage::{UsageByApp, UsageKey};
-use std::time::Duration;
 use uuid::Uuid;
 
-/// How long a query waits for its answer before the host counts as busy.
-const ANSWER_WITHIN: Duration = Duration::from_secs(15);
-
 impl RemoteSource {
-    async fn ask<T>(&self, query: Query, pick: impl FnOnce(Answer) -> Option<T>) -> Result<T> {
-        match self.call(query, ANSWER_WITHIN).await? {
-            Answer::Error { code, message } => Err(match code {
-                ErrorCode::Unsupported => RemoteError::Unsupported(message),
-                ErrorCode::HistoryUnavailable => RemoteError::HistoryUnavailable(message),
-                ErrorCode::InvalidArgument => RemoteError::InvalidArgument(message),
-                ErrorCode::Busy => RemoteError::Busy(message),
-                ErrorCode::Internal => RemoteError::Internal(message),
-                ErrorCode::Stale => RemoteError::Stale(message),
-                _ => RemoteError::Refused(message),
-            }),
-            // A newer host's answer this build cannot read.
-            Answer::Unknown => Err(RemoteError::Unsupported(
-                "This host sent an answer this version can't read. Update StatGlass on this device."
-                    .into(),
-            )),
-            answer => pick(answer)
-                .ok_or_else(|| RemoteError::Protocol("the host sent an unexpected answer".into())),
-        }
+    pub(super) async fn ask<T>(
+        &self,
+        query: Query,
+        pick: impl FnOnce(Answer) -> Option<T>,
+    ) -> Result<T> {
+        accept(self.call(query, ANSWER_WITHIN).await?, pick)
     }
 
     pub async fn alert_rules(&self) -> Result<HostAlertRules> {
@@ -146,68 +127,6 @@ impl RemoteSource {
         })
         .await
     }
-
-    pub async fn space_volumes(&self) -> Result<Vec<SpaceVolume>> {
-        self.ask(Query::SpaceVolumes, |a| match a {
-            Answer::SpaceVolumes(v) => Some(v),
-            _ => None,
-        })
-        .await
-    }
-
-    pub async fn space_start(&self, volume: String) -> Result<SpaceScanStatus> {
-        // A remote scan never enters protected locations (D-117), so none are asked for.
-        let query = Query::SpaceStart {
-            volume,
-            include: Vec::new(),
-        };
-        self.ask(query, status).await
-    }
-
-    pub async fn space_status(&self) -> Result<SpaceScanStatus> {
-        self.ask(Query::SpaceStatus, status).await
-    }
-
-    pub async fn space_cancel(&self) -> Result<()> {
-        self.ask(Query::SpaceCancel, done).await
-    }
-
-    /// Drops the scan this session started there (the dashboard closed).
-    pub async fn space_clear(&self) -> Result<()> {
-        self.ask(Query::SpaceClear, done).await
-    }
-
-    pub async fn space_report(&self) -> Result<Option<SpaceReport>> {
-        self.ask(Query::SpaceReport, |a| match a {
-            Answer::SpaceReport(r) => Some(r),
-            _ => None,
-        })
-        .await
-    }
-
-    pub async fn space_subtree(&self, report: u32, node: Option<u32>) -> Result<SpaceSubtree> {
-        self.ask(Query::SpaceSubtree { report, node }, |a| match a {
-            Answer::SpaceSubtree(s) => Some(s),
-            _ => None,
-        })
-        .await
-    }
-
-    pub async fn space_largest_files(&self, report: u32) -> Result<Vec<SpaceFile>> {
-        self.ask(Query::SpaceLargestFiles { report }, |a| match a {
-            Answer::SpaceFiles(f) => Some(f),
-            _ => None,
-        })
-        .await
-    }
-
-    pub async fn space_path(&self, report: u32, target: SpaceTarget) -> Result<String> {
-        self.ask(Query::SpacePath { report, target }, |a| match a {
-            Answer::SpacePath(p) => Some(p),
-            _ => None,
-        })
-        .await
-    }
 }
 
 fn pick_alert_rules(answer: Answer) -> Option<HostAlertRules> {
@@ -215,17 +134,6 @@ fn pick_alert_rules(answer: Answer) -> Option<HostAlertRules> {
         Answer::AlertRules(rules) => Some(rules),
         _ => None,
     }
-}
-
-fn status(answer: Answer) -> Option<SpaceScanStatus> {
-    match answer {
-        Answer::SpaceStatus(s) => Some(s),
-        _ => None,
-    }
-}
-
-fn done(answer: Answer) -> Option<()> {
-    matches!(answer, Answer::Done).then_some(())
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -281,11 +189,12 @@ impl RemoteSource {
 mod tests {
     use super::*;
     use crate::{Route, codec, test_support::fixture_hello};
-    use statglass_proto::Message;
+    use statglass_proto::{ErrorCode, Message};
     use statglass_schema::{
         AlertRule, Cmp, Condition, HostId, HostRecord, Labels, MetricId, SeriesSelector,
     };
     use std::sync::Arc;
+    use std::time::Duration;
     use tokio::io::{AsyncReadExt, DuplexStream};
 
     async fn request(peer: &mut DuplexStream, expected: Query) -> u32 {

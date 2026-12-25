@@ -23,6 +23,7 @@ import {
   useSpaceSubtree,
 } from "../_hooks/use-space-report";
 import { useTableDestination } from "../_hooks/use-table-destination";
+import { otherHint, scannedWithSudo } from "../_lib/hidden";
 import { canOpen } from "../_lib/space";
 import { ActiveFolderChange } from "./folder-change";
 import { SpaceMap } from "./space-map";
@@ -40,6 +41,7 @@ export function SpaceReportView({
   status,
   report,
   busy,
+  connecting,
   onRescan,
   restore,
   onNavigate,
@@ -50,8 +52,11 @@ export function SpaceReportView({
   /** The running scan's status; `null` once finished. */
   status: SpaceScanStatus | null;
   report: SpaceReport | null;
+  /** A scan is starting, connecting or running, so none can start. */
   busy: boolean;
-  onRescan: (place: ReturnPlace | null) => void;
+  /** A sudo scan is waiting for its host. */
+  connecting: boolean;
+  onRescan: (place: ReturnPlace | null, sudo: boolean) => void;
   restore: ReturnPlace | null;
   onNavigate: () => void;
   onCancel: () => void;
@@ -90,7 +95,8 @@ export function SpaceReportView({
     [clear, go]
   );
   const path = data?.path ?? [];
-  function rescan() {
+  const hint = report && otherHint(report);
+  function rescan(sudo: boolean) {
     nav.cancel();
     onRescan(
       local
@@ -100,7 +106,8 @@ export function SpaceReportView({
             parts: path.slice(1).map((c) => c.name),
             anchor: table.anchor(),
           }
-        : null
+        : null,
+      sudo
     );
   }
   function jump(index: number) {
@@ -118,9 +125,11 @@ export function SpaceReportView({
         <ReportOverview
           status={status}
           report={report}
+          otherHint={hint}
           onCancel={onCancel}
           rescan={rescan}
           busy={busy}
+          connecting={connecting}
           subtree={subtree}
           nav={nav}
           onVolumes={onVolumes}
@@ -159,6 +168,7 @@ export function SpaceReportView({
               sort={nav.sort}
               rows={data.children}
               total={data.total_bytes ?? 0}
+              otherHint={hint}
               hovered={hovered}
               onHover={setHovered}
               onOpen={open}
@@ -228,9 +238,11 @@ function Breadcrumb({
 function ReportOverview({
   status,
   report,
+  otherHint,
   onCancel,
   rescan,
   busy,
+  connecting,
   subtree,
   nav,
   onVolumes,
@@ -240,9 +252,11 @@ function ReportOverview({
 }: {
   status: SpaceScanStatus | null;
   report: SpaceReport | null;
+  otherHint: string | null;
   onCancel: () => void;
-  rescan: () => void;
+  rescan: (sudo: boolean) => void;
   busy: boolean;
+  connecting: boolean;
   subtree: ReturnType<typeof useSpaceSubtree>;
   nav: ReturnType<typeof useSpaceNavigation>;
   onVolumes: () => void;
@@ -260,8 +274,12 @@ function ReportOverview({
         report && (
           <SpaceSummary
             report={report}
-            onRescan={rescan}
+            // A sudo report is replaced by another: an ordinary scan would
+            // hide the folders again.
+            onRescan={() => rescan(scannedWithSudo(report))}
+            onSudo={() => rescan(true)}
             busy={busy || subtree.isPlaceholderData}
+            connecting={connecting}
           />
         )
       )}
@@ -294,6 +312,7 @@ function ReportOverview({
         >
           <SpaceMap
             subtree={subtree.data}
+            otherHint={otherHint}
             hovered={hovered}
             onHover={setHovered}
             onOpen={open}

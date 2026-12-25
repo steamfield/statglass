@@ -36,7 +36,7 @@ pub(super) const REPLY_LIMIT: Duration = Duration::from_secs(120);
 
 /// Whether the host stopped answering. Any message counts as life, since a Pong can queue
 /// behind a page on a slow link, but the Pong itself must still come within two minutes.
-pub(super) fn heartbeat_lost(now: Instant, sent: Instant, last_message: Instant) -> bool {
+pub(crate) fn heartbeat_lost(now: Instant, sent: Instant, last_message: Instant) -> bool {
     unanswered(now, sent, last_message, HEARTBEAT_SILENCE)
 }
 

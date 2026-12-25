@@ -24,6 +24,10 @@ pub enum RemoteCommand {
     /// (RFC 2.3). The session sends only the bare token, which the forced command reads
     /// from `SSH_ORIGINAL_COMMAND`.
     Restricted { forced: ForcedToken },
+    /// The Linux agent started through sudo to scan as root (D-170). One session asks for
+    /// it; it is never part of a saved host.
+    #[serde(skip)]
+    SudoSpace { bin: String },
 }
 
 /// The bare `SSH_ORIGINAL_COMMAND` a forced-command key sends.
@@ -73,6 +77,11 @@ impl RemoteCommand {
                 sh_c(&inner)
             }
             Self::Restricted { forced } => Ok(forced.as_str().to_owned()),
+            // The agent's unit runs at this priority; sudo starts outside that unit.
+            Self::SudoSpace { bin } => sh_c(&format!(
+                "exec nice -n 10 {} space --stdio --sudo",
+                sh_word(bin)?
+            )),
         }
     }
 }

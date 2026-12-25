@@ -10,6 +10,7 @@ use statglass_schema::lock::LockExt;
 
 use super::Identity;
 use super::developer::{Context, Index};
+use super::hidden::Denied;
 use super::tree::{FileEntry, NodeId, Tree};
 
 /// Largest files a report lists.
@@ -38,7 +39,9 @@ pub struct ListedFile {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ListError {
-    /// Permission denied, a privacy refusal, or a folder that vanished.
+    /// The account has no permission to read it.
+    Denied,
+    /// It vanished, or reading it failed for another reason. On a Mac, a refusal too.
     Unreadable,
     /// A mount point: another volume, not walked.
     OtherDevice,
@@ -55,6 +58,17 @@ struct Job {
     id: NodeId,
     context: Option<Context>,
     path: PathBuf,
+}
+
+/// The file whose presence marks a folder as a cache its app can rebuild.
+const CACHE_TAG: &str = "CACHEDIR.TAG";
+
+/// Whether the listing has a regular file named [`CACHE_TAG`]. Matches by name; opens nothing.
+fn has_cache_tag(listing: &Listing) -> bool {
+    listing
+        .files
+        .iter()
+        .any(|file| file.regular && &*file.name == CACHE_TAG)
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
@@ -81,6 +95,8 @@ pub(crate) struct Walk {
     largest: Mutex<BinaryHeap<std::cmp::Reverse<Largest>>>,
     largest_floor: AtomicU64,
     pub unreadable: Mutex<(u32, Vec<PathBuf>)>,
+    /// Set when the report says what the scan's account couldn't read.
+    pub denied: Option<Mutex<Denied>>,
 }
 
 impl Walk {
@@ -117,6 +133,7 @@ impl Walk {
             largest: Mutex::new(BinaryHeap::new()),
             largest_floor: AtomicU64::new(0),
             unreadable: Mutex::new((0, Vec::new())),
+            denied: None,
         }
     }
 
@@ -172,12 +189,17 @@ impl Walk {
         match lister.list(&job.path, self.dev, listing) {
             Ok(()) => {}
             Err(e) => {
-                if e == ListError::Unreadable {
+                if matches!(e, ListError::Denied | ListError::Unreadable) {
                     let mut u = self.unreadable.lock_ok();
                     u.0 += 1;
                     if u.1.len() < UNREADABLE_PATHS {
                         u.1.push(self.rel(&job.path).to_path_buf());
                     }
+                }
+                if e == ListError::Denied
+                    && let Some(denied) = &self.denied
+                {
+                    denied.lock_ok().add(self.rel(&job.path));
                 }
                 if let (Some(index), Some(context)) = (&self.index, &job.context) {
                     index.lock_ok().missing(context);
@@ -187,10 +209,15 @@ impl Walk {
                 return;
             }
         }
+        // Before `count_files` drains the listing's files.
+        let is_cache = has_cache_tag(listing);
         let children = self.children(job, listing);
         let files = self.count_files(&job.path, listing);
         let (dirs, jobs): (Vec<_>, Vec<_>) = children.into_iter().unzip();
         let mut tree = self.tree.lock_ok();
+        if is_cache {
+            tree.mark_cache(job.id);
+        }
         if self.index.is_some() {
             let verified = job
                 .context

@@ -33,6 +33,8 @@ pub(crate) struct Node {
     pub smaller_bytes: u64,
     pub smaller_items: u64,
     pub smaller_count: u64,
+    /// The folder holds a `CACHEDIR.TAG` file.
+    pub cache: bool,
 }
 
 impl Node {
@@ -49,6 +51,7 @@ impl Node {
             smaller_bytes: 0,
             smaller_items: 0,
             smaller_count: 0,
+            cache: false,
         }
     }
 
@@ -66,6 +69,7 @@ impl Node {
             done: self.done,
             openable: self.dir && self.bytes > 0,
             children: Vec::new(),
+            cache: self.dir.then_some(self.cache),
         }
     }
 }
@@ -133,6 +137,13 @@ impl Tree {
                 }
                 parent = self.get(id).and_then(|n| n.parent);
             }
+        }
+    }
+
+    /// Marks a folder as holding a `CACHEDIR.TAG` file. The mark stays through pruning.
+    pub fn mark_cache(&mut self, id: NodeId) {
+        if let Some(node) = self.nodes.get_mut(&id) {
+            node.cache = true;
         }
     }
 
@@ -370,6 +381,7 @@ impl Tree {
                 done: node.done,
                 openable: false,
                 children: Vec::new(),
+                cache: None,
             });
         }
         kids

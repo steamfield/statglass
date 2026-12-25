@@ -2,7 +2,8 @@
 //! [`Dialer`].
 use crate::{
     ConnectionFailureKind, DialFailure, DialedStream, Dialer, Endpoint, HandshakeFailure,
-    IncompatibleSide, RemoteError, Result, RouteError, SshSession, Target, marker_error,
+    IncompatibleSide, RemoteCommand, RemoteError, Result, RouteError, SshSession, Target,
+    marker_error, sudo_refusal,
 };
 use statglass_proto::{HandshakeError, Hello, Message, Negotiated, Offer};
 use statglass_schema::HostId;
@@ -231,7 +232,7 @@ async fn connect_target(
     {
         Ok(hello) => *hello,
         Err(outcome) => {
-            return Err(classify_greeting_failure(dialer, target, stream, outcome).await);
+            return Err(classify_greeting_failure(dialer, endpoint, target, stream, outcome).await);
         }
     };
     let handshake = async {
@@ -253,6 +254,7 @@ async fn connect_target(
 
 async fn classify_greeting_failure(
     dialer: &dyn Dialer,
+    endpoint: &Endpoint,
     target: &Target,
     stream: DialedStream,
     outcome: HandshakeFailure,
@@ -261,6 +263,11 @@ async fn classify_greeting_failure(
     tokio::task::yield_now().await;
     let stderr = stream.stderr.text();
     tracing::debug!(?outcome, %stderr, host = %target.host, "remote handshake failed");
+    if matches!(endpoint.command, RemoteCommand::SudoSpace { .. })
+        && let Some(refusal) = sudo_refusal::recognize(&target.host, &stderr)
+    {
+        return refusal;
+    }
     marker_error(target, &stderr).unwrap_or_else(|| {
         dialer.classify(&DialFailure {
             target,

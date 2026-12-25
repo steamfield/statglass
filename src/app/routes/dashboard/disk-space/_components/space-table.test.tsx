@@ -18,6 +18,7 @@ const node = (
   done: true,
   openable: id !== null,
   children: [],
+  cache: null,
 });
 const rows = [
   node(9, "proc9", 20, 1),

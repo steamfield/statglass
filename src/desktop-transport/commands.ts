@@ -2,7 +2,7 @@
 
 import { invoke as __TAURI_INVOKE, Channel } from "@tauri-apps/api/core";
 import * as __TAURI_EVENT from "@tauri-apps/api/event";
-import type { AlertDestinationsChanged, AlertDestinationsView, AlertRule, ByteCount, Capabilities, CapabilitiesChanged, CliLinkStatus, CommandError, DeliveryOutcome, Destination, DeveloperFiles, DeviceIntentInfo, DiskIoDevices, DiskIoPage, DiskIoRequest, DockerComparisonPage, DockerComparisonRequest, DockerContainer, DockerContainerAction, DockerEngine, DockerEventsPage, DockerEventsRequest, DockerHistoryPage, DockerHistoryRequest, DockerLogBatch, DockerLogsRequest, DockerRetainedPage, DockerRetainedRequest, DockerRuntimeKind, DockerSettings, DockerSnapshot, DockerStorageOperation, DockerStorageReview, DockerStorageSelection, DockerStorageView, Edition, Event, EventRecorded, ExportOutcome, ExportRequest, HandoverOffer, HeatmapDay, HeatmapRequest, HistoricalUsageReply, HistoricalUsageRequest, HistoryHealth, HistoryHealthChanged, HistoryPage, HistoryRequest, HostAddressesInfo, HostId, HostRecord, HostVitals, HostsChanged, ListenerAction, ListenerSnapshot, LiveMsg, Micros, Millis, NavigateRequested, NetworkByApp, PairedDeviceInfo, PairingOffer, PairingStatus, ProcessResolution, ProcessSignalError, ProcessSort, RemoteAlertRules, RemoteHostConfig, RemoteHostPreparation, RemoteHostRecord, RemoteHostsChanged, RemoteSshConfigStatus, RemoteSshHostTrust, RemoteUpdateStatus, RulesRevision, SensorDump, SeriesSelector, SeriesStats, SettingsChanged, SettingsPatch, SettingsSnapshot, SignalKind, SpaceFile, SpaceHighlight, SpaceLocation, SpaceScanStatus, SpaceSubtree, SpaceTarget, SpaceVolume, StarPromptAction, StarPromptChanged, StarPromptStatus, StoredProcess, SubscriptionInfo, UpdateStatus, UpdateStatusChanged, UsageByApp, UsageHistoryGrowth, UsageKey, UsageProcessReply, UsageProcessRequest, UsageSeries, WindowAppearance, WindowAppearanceChanged, WindowVisibilityChanged } from "@core/generated/types";
+import type { AlertDestinationsChanged, AlertDestinationsView, AlertRule, ByteCount, Capabilities, CapabilitiesChanged, CliLinkStatus, CommandError, DeliveryOutcome, Destination, DeveloperFiles, DeviceIntentInfo, DiskIoDevices, DiskIoPage, DiskIoRequest, DockerComparisonPage, DockerComparisonRequest, DockerContainer, DockerContainerAction, DockerEngine, DockerEventsPage, DockerEventsRequest, DockerHistoryPage, DockerHistoryRequest, DockerLogBatch, DockerLogsRequest, DockerRetainedPage, DockerRetainedRequest, DockerRuntimeKind, DockerSettings, DockerSnapshot, DockerStorageOperation, DockerStorageReview, DockerStorageSelection, DockerStorageView, Edition, Event, EventRecorded, ExportOutcome, ExportRequest, HandoverOffer, HeatmapDay, HeatmapRequest, HistoricalUsageReply, HistoricalUsageRequest, HistoryHealth, HistoryHealthChanged, HistoryPage, HistoryRequest, HostAddressesInfo, HostId, HostRecord, HostVitals, HostsChanged, ListenerAction, ListenerSnapshot, LiveMsg, Micros, Millis, NavigateRequested, NetworkByApp, PairedDeviceInfo, PairingOffer, PairingStatus, ProcessResolution, ProcessSignalError, ProcessSort, RemoteAlertRules, RemoteHostConfig, RemoteHostPreparation, RemoteHostRecord, RemoteHostsChanged, RemoteSshConfigStatus, RemoteSshHostTrust, RemoteUpdateStatus, RulesRevision, SensorDump, SeriesSelector, SeriesStats, SettingsChanged, SettingsPatch, SettingsSnapshot, SignalKind, SpaceFile, SpaceHighlight, SpaceLocation, SpaceScanStatus, SpaceSubtree, SpaceTarget, SpaceVisibility, SpaceVolume, StarPromptAction, StarPromptChanged, StarPromptStatus, StoredProcess, SubscriptionInfo, UpdateStatus, UpdateStatusChanged, UsageByApp, UsageHistoryGrowth, UsageKey, UsageProcessReply, UsageProcessRequest, UsageSeries, WindowAppearance, WindowAppearanceChanged, WindowVisibilityChanged } from "@core/generated/types";
 
 /** Commands */
 export const commands = {
@@ -35,6 +35,8 @@ export const commands = {
 	dockerContainerAction: (engineId: string, containerId: string, action: DockerContainerAction) => typedError<DockerStorageOperation, CommandError>(__TAURI_INVOKE("docker_container_action", { engineId, containerId, action })),
 	diskSpaceVolumes: (host: HostId) => typedError<SpaceVolume[], CommandError>(__TAURI_INVOKE("disk_space_volumes", { host })),
 	diskSpaceStart: (host: HostId, volume: string, include: string[]) => typedError<SpaceScanStatus, CommandError>(__TAURI_INVOKE("disk_space_start", { host, volume, include })),
+	/**  Scans a Linux host's volume as root, through the login's passwordless sudo (D-170). */
+	diskSpaceStartSudo: (host: HostId, volume: string) => typedError<SpaceScanStatus, CommandError>(__TAURI_INVOKE("disk_space_start_sudo", { host, volume })),
 	diskSpaceStatus: (host: HostId) => typedError<SpaceScanStatus, CommandError>(__TAURI_INVOKE("disk_space_status", { host })),
 	diskSpaceCancel: (host: HostId) => typedError<null, CommandError>(__TAURI_INVOKE("disk_space_cancel", { host })),
 	diskSpaceReport: (host: HostId) => typedError<{
@@ -60,6 +62,11 @@ export const commands = {
 	skipped: string[],
 	/**  The tree hit its retention cap: deep breakdowns are folded, totals are complete. */
 	truncated: boolean,
+	/**
+	 *  Who scanned and what they had no permission to read (D-170). `None` on a Mac and
+	 *  from a host too old to say.
+	 */
+	visibility: SpaceVisibility | null,
 } | null, CommandError>(__TAURI_INVOKE("disk_space_report", { host })),
 	diskSpaceSubtree: (host: HostId, report: number, node: number | null) => typedError<SpaceSubtree, CommandError>(__TAURI_INVOKE("disk_space_subtree", { host, report, node })),
 	diskSpaceLargestFiles: (host: HostId, report: number) => typedError<SpaceFile[], CommandError>(__TAURI_INVOKE("disk_space_largest_files", { host, report })),

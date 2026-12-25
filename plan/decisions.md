@@ -131,6 +131,7 @@ See [README](README.md) for the roadmap and [architecture.md](architecture.md) f
 | D-167 | Charts load and fill in one motion, from now toward the past, and the newest hour arrives first | Accepted |
 | D-168 | NetworkStatistics runs on the kernel's update messages; per-app bytes no longer lose the start of a flow | Accepted |
 | D-169 | Windows bring a Dock icon, and the popover follows the click | Accepted |
+| D-170 | A disk space report names the folders it couldn't read, and can be redone through sudo | Accepted |
 | D-163 | The engine-core allocation gate counts only ticks with no process churn | Accepted |
 
 ---
@@ -5267,3 +5268,49 @@ someone at a Mac with two displays. Leaving full screen before the dashboard clo
 
 Which of the two popover faults caused the missing popover on a second display is not known. Every
 click and its outcome is logged at info so a remaining failure can be read from the log.
+
+## D-170: A disk space report names the folders it couldn't read, and can be redone through sudo
+
+Date: 2026-12-25. Extends D-114 (disk space reports) and D-117 (remote queries). D-132 stands:
+nothing here deletes anything.
+
+### What was found
+
+An agent installed for an ordinary login can't read other accounts' folders, and the report put
+all of that space in "Other" with only a count. On one host "Other" was 96 GB of a 118 GB disk,
+and 60 GB of it was Rust build output in another account's home. The report did keep the first 50
+unreadable paths, but in walk order, without owners, and behind a closed disclosure.
+
+The agent's systemd user unit sets `NoNewPrivileges=yes`, so the agent can never use sudo. A new
+SSH session for the same login can.
+
+### Decision
+
+1. `SpaceReport` gains `visibility`: the account the scan ran as, how many folders it had no
+   permission to read, up to 50 of them with their owners, and whether sudo would help. Folders
+   that are an account's home come first, then root's home, then those nearest the root, because
+   that is how likely they are to be large; `/root` is closed on nearly every host. No size is claimed for a folder that wasn't read. Only a Linux host sends
+   it; a Mac's unreadable folders are mostly ones the system protects.
+2. `SpaceNode` gains `cache`: the folder holds a `CACHEDIR.TAG` file, which Cargo, uv, pytest and
+   others write into folders that can be rebuilt. It is matched by name, since the walk opens no
+   file (D-114).
+3. "Scan with sudo" opens a second SSH session that runs the installed agent through `sudo -n` for
+   that one report. It answers disk space queries and refuses the rest, and it exits when the
+   session closes or goes silent. Nothing is installed and no sudo rule changes. StatGlass never
+   asks for a sudo password: a host that wants one gets a message saying so.
+4. Report ids from a sudo scan start at 2^31, so a call that names a report finds the right session
+   without a new field.
+
+Both fields are `Option`, as every field added to these types is, so an older host decodes as
+`None` and reads as it did before.
+
+### Not done
+
+The sudo process keeps full root while it runs. Dropping to the login user with
+`CAP_DAC_READ_SEARCH` would guard only against a bug in code that lists folders, since that login
+already has passwordless sudo.
+
+### Consequences
+
+A sudo scan runs outside the agent's unit, so systemd doesn't cap its memory. The size tree's own
+node limit still does, and the process runs at the unit's CPU and I/O priority through `nice`.

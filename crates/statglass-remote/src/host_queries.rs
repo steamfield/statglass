@@ -36,7 +36,8 @@ impl SpaceAccess {
         }
     }
 
-    fn answer(&self, session: u64, query: Query) -> Answer {
+    /// Answers a disk space query for `session`; any other query is [`unsupported`].
+    pub(crate) fn answer(&self, session: u64, query: Query) -> Answer {
         let service = &self.service;
         let result = match query {
             Query::SpaceVolumes => Ok(Answer::SpaceVolumes(
@@ -69,7 +70,7 @@ impl SpaceAccess {
                 self.release(session);
                 Ok(Answer::Done)
             }
-            Query::SpaceReport => Ok(Answer::SpaceReport(service.report())),
+            Query::SpaceReport => Ok(Answer::SpaceReport(service.report().map(Box::new))),
             Query::SpaceSubtree { report, node } => {
                 service.subtree(report, node).map(Answer::SpaceSubtree)
             }
@@ -89,7 +90,7 @@ impl SpaceAccess {
 
     /// A session ended: a scan it started stops, and its report goes, so a controller
     /// that went away leaves no walk running and no tree held on the host.
-    fn release(&self, session: u64) {
+    pub(crate) fn release(&self, session: u64) {
         let mut owner = self.owner.lock_ok();
         if *owner == Some(session) {
             *owner = None;

@@ -456,6 +456,15 @@ export interface Transport {
     volume: string,
     include: string[]
   ): Promise<CommandResult<SpaceScanStatus>>;
+  /**
+   * Scans a Linux host's volume as root through the login's passwordless sudo
+   * (D-170). Resolves once the host has connected and started, so it can take
+   * a few seconds; a refusal says what sudo answered.
+   */
+  diskSpaceStartSudo(
+    host: HostId,
+    volume: string
+  ): Promise<CommandResult<SpaceScanStatus>>;
   /** Progress of the host's running scan, or how the last one ended. */
   diskSpaceStatus(host: HostId): Promise<CommandResult<SpaceScanStatus>>;
   diskSpaceCancel(host: HostId): Promise<CommandResult<null>>;

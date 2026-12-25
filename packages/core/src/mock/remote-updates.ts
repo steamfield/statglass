@@ -294,7 +294,9 @@ export function seedRemoteScenarios(
         enabled: true,
         mirror_budget_mb: 100,
       },
-      ["linux"]
+      scenarios.includes("disk-space-hidden")
+        ? ["linux", "disk-space-hidden"]
+        : ["linux"]
     );
     if (scenarios.includes("linux-agent-update")) {
       const peer = remotes.remotes.get(linux.config.id);

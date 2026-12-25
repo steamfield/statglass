@@ -38,6 +38,7 @@ export const SCENARIOS = [
   "disk-space-eject",
   "disk-space-boot-only",
   "disk-space-unscanned",
+  "disk-space-hidden",
   "disk-low-space",
 
   "ssh-auth",

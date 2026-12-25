@@ -24,6 +24,7 @@ const node = (
   done,
   openable: true,
   children,
+  cache: false,
 });
 const tileAt = <T extends { key: string }>(tiles: T[], key: string) =>
   tiles.find((t) => t.key === key);

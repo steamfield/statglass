@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex};
 
 use statglass_collect::disk_space::{Scan, ScanError, ScanPlan};
 use statglass_schema::disk_space::{
-    SpaceFile, SpaceHighlights, SpacePhase, SpaceReport, SpaceScanStatus, SpaceSubtree,
-    SpaceTarget, SpaceVolume,
+    SUDO_REPORT_IDS, SpaceFile, SpaceHighlights, SpacePhase, SpaceReport, SpaceScanStatus,
+    SpaceSubtree, SpaceSudo, SpaceTarget, SpaceVolume,
 };
 use statglass_schema::lock::LockExt;
 
@@ -55,6 +55,8 @@ pub struct SpaceService {
     /// Where the highlights summary is kept, and the user's home folder; none for a
     /// service that keeps no summary (a host answering remote scans).
     summary: Option<(PathBuf, Option<PathBuf>)>,
+    /// Set by [`SpaceService::with_sudo`]: this process runs as root through sudo.
+    sudo: bool,
 }
 
 /// Folders a summary keeps; the Overview shows the first five.
@@ -92,9 +94,38 @@ impl SpaceService {
                 highlights,
                 ..Inner::default()
             }),
-            folder: None,
             summary: Some((path, home)),
+            ..Self::default()
         }
+    }
+
+    /// The service of a process sudo started (D-170): its report ids are at or above
+    /// [`SUDO_REPORT_IDS`], and its reports say sudo was used.
+    pub fn with_sudo() -> Self {
+        Self::with_sudo_started_at((now_ms() / 1e3) as u32)
+    }
+
+    /// Ids count up from the start time, so a report id a controller kept from one sudo
+    /// process doesn't name a report of the next.
+    fn with_sudo_started_at(epoch_seconds: u32) -> Self {
+        Self {
+            inner: Mutex::new(Inner {
+                next_id: epoch_seconds,
+                ..Inner::default()
+            }),
+            sudo: true,
+            ..Self::default()
+        }
+    }
+
+    /// The id for a new scan. Setting the bit on every id, not only the first, keeps a sudo
+    /// service's ids in their range when the counter wraps.
+    fn take_id(&self, inner: &mut Inner) -> u32 {
+        inner.next_id = inner.next_id.wrapping_add(1);
+        if self.sudo {
+            inner.next_id |= SUDO_REPORT_IDS;
+        }
+        inner.next_id
     }
 
     /// The last finished boot-volume scan's largest actionable folders.
@@ -195,9 +226,9 @@ impl SpaceService {
         {
             inner.forget();
         }
-        inner.next_id = inner.next_id.wrapping_add(1);
+        let id = self.take_id(&mut inner);
         inner.running = Some(Entry {
-            id: inner.next_id,
+            id,
             previous: None,
             eligible: true,
             scan,
@@ -236,7 +267,14 @@ impl SpaceService {
         let mut inner = self.inner.lock_ok();
         self.settle(&mut inner);
         let entry = inner.report.as_ref()?;
-        entry.scan.report(entry.id, entry.finished_ms)
+        let mut report = entry.scan.report(entry.id, entry.finished_ms)?;
+        // The scan only sees that it ran as root, not how it came to.
+        if self.sudo
+            && let Some(visibility) = &mut report.visibility
+        {
+            visibility.sudo = SpaceSudo::Used;
+        }
+        Some(report)
     }
 
     fn with_scan<T>(&self, id: u32, f: impl FnOnce(&Scan) -> Option<T>) -> Result<T, SpaceError> {
@@ -369,6 +407,7 @@ fn folder_plan(root: &std::path::Path) -> ScanPlan {
         devices: Vec::new(),
         skipped: Vec::new(),
         siblings: Vec::new(),
+        accounts: None,
         used_bytes: 0,
         firmlinked: Vec::new(),
         threads: 1,
@@ -436,7 +475,7 @@ mod tests {
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
-    use statglass_collect::disk_space::{ListError, Lister, Listing, StdLister};
+    use statglass_collect::disk_space::{Accounts, ListError, Lister, Listing, StdLister};
 
     struct Blocked(mpsc::Sender<()>, mpsc::Receiver<()>);
 
@@ -463,6 +502,7 @@ mod tests {
             devices: Vec::new(),
             skipped: Vec::new(),
             siblings: Vec::new(),
+            accounts: None,
             used_bytes: 1 << 30,
             firmlinked: Vec::new(),
             threads: 2,
@@ -564,6 +604,84 @@ mod tests {
         service.clear();
         assert!(service.report().is_none());
         assert_eq!(service.status().phase, SpacePhase::Idle);
+    }
+
+    #[test]
+    fn clearing_stops_a_walk_that_is_still_running() {
+        let dir = tree(20);
+        let service = SpaceService::new();
+        let mut blocked = plan(dir.path());
+        blocked.threads = 1;
+        let (release, gate) = mpsc::channel();
+        let (entered, entry) = mpsc::channel();
+        let gate = Mutex::new(Some(Blocked(entered, gate)));
+        let (finished, done) = mpsc::channel();
+        let mut walk = None;
+        service
+            .start_plan_with(blocked, |plan, _| {
+                let scan = Scan::start(
+                    plan,
+                    move || gate.lock_ok().take().unwrap(),
+                    move || {
+                        let _ = finished.send(());
+                    },
+                )?;
+                walk = Some(Arc::clone(&scan));
+                Ok(scan)
+            })
+            .unwrap();
+        entry.recv_timeout(Duration::from_secs(30)).unwrap();
+        service.clear();
+        assert_eq!(service.status().phase, SpacePhase::Idle);
+        release.send(()).unwrap();
+        done.recv_timeout(Duration::from_secs(30)).unwrap();
+        assert_eq!(walk.unwrap().phase(), SpacePhase::Cancelled);
+    }
+
+    /// Scans `dir` as root to the end and gives the report's id.
+    fn finished_report(service: &SpaceService, dir: &Path) -> u32 {
+        let mut as_root = plan(dir);
+        as_root.accounts = Some(Accounts::parse("root:x:0:0:root:/root:/bin/sh\n", 0));
+        let id = service.start_plan(as_root).unwrap().report_id.unwrap();
+        let done = wait(service, SpacePhase::Done);
+        assert_eq!((done.phase, done.report_id), (SpacePhase::Done, Some(id)));
+        id
+    }
+
+    #[test]
+    fn a_sudo_report_has_an_id_of_its_own_range_and_says_sudo_was_used() {
+        let dir = tree(3);
+        for (service, sudo) in [
+            (SpaceService::with_sudo(), SpaceSudo::Used),
+            (SpaceService::new(), SpaceSudo::Unneeded),
+        ] {
+            let id = finished_report(&service, dir.path());
+            let report = service.report().unwrap();
+            assert_eq!(report.id, id);
+            assert_eq!(id >= SUDO_REPORT_IDS, sudo == SpaceSudo::Used);
+            assert_eq!(report.visibility.unwrap().sudo, sudo);
+            assert!(service.subtree(id, None).is_ok());
+        }
+    }
+
+    #[test]
+    fn sudo_services_started_a_second_apart_share_no_id() {
+        let dir = tree(1);
+        let id_from = |epoch_seconds| {
+            finished_report(
+                &SpaceService::with_sudo_started_at(epoch_seconds),
+                dir.path(),
+            )
+        };
+        assert_ne!(id_from(1_798_000_000), id_from(1_798_000_001));
+    }
+
+    #[test]
+    fn sudo_ids_stay_in_their_range_when_the_counter_wraps() {
+        let dir = tree(1);
+        let service = SpaceService::with_sudo_started_at(u32::MAX);
+        assert_eq!(finished_report(&service, dir.path()), SUDO_REPORT_IDS);
+        assert_eq!(finished_report(&service, dir.path()), SUDO_REPORT_IDS + 1);
     }
 
     #[test]

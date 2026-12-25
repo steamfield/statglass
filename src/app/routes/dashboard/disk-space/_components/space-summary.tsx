@@ -1,12 +1,19 @@
 import { bytesParts, formatBytes, formatSpan, MISSING } from "@core/format";
 import type { SpaceReport, SpaceScanStatus } from "@core/generated/types";
 import { ChevronRight } from "lucide-react";
+import type { ComponentProps } from "react";
 import { Button } from "~/components/ui/button";
 import { useHostNoun } from "~/hooks/use-host-record";
 import { useNow } from "~/hooks/use-now";
 import { agoLabel } from "~/lib/time-ago";
 import { MeterTrack } from "~/widgets/meter-track";
 import { StatList } from "~/widgets/stat-list";
+import {
+  hiddenNote,
+  scannedWithSudo,
+  sudoWouldHelp,
+  unreadableFolders,
+} from "../_lib/hidden";
 import { elapsedLabel, itemsLabel, middleTruncate } from "../_lib/space";
 
 /**
@@ -58,13 +65,8 @@ export function SpaceProgress({
  */
 export function SpaceSummary({
   report,
-  onRescan,
-  busy,
-}: {
-  report: SpaceReport;
-  onRescan: () => void;
-  busy: boolean;
-}) {
+  ...buttons
+}: { report: SpaceReport } & ComponentProps<typeof ScanButtons>) {
   const now = useNow(30_000);
   const used = bytesParts(report.used_bytes ?? 0);
   const items = [
@@ -91,7 +93,7 @@ export function SpaceSummary({
     {
       label: "Scanned",
       value: agoLabel(now, report.finished_ms),
-      secondary: `${formatSpan(report.duration_ms)} · ${itemsLabel(report.items)}`,
+      secondary: scanLabel(report),
     },
   ];
   return (
@@ -106,11 +108,56 @@ export function SpaceSummary({
           }}
           items={items}
         />
-        <Button size="sm" variant="outline" disabled={busy} onClick={onRescan}>
-          Scan again
-        </Button>
+        <ScanButtons report={report} {...buttons} />
       </div>
       <SpaceNotes report={report} />
+    </div>
+  );
+}
+
+/** How the scan went: "8.0 s · 1.2 M items · with sudo". */
+function scanLabel(report: SpaceReport): string {
+  const parts = [formatSpan(report.duration_ms), itemsLabel(report.items)];
+  if (scannedWithSudo(report)) parts.push("with sudo");
+  return parts.join(" · ");
+}
+
+/**
+ * Starts the next scan of this volume. The button that starts a sudo scan
+ * says so while the host connects: "Scan with sudo" on an ordinary report,
+ * "Scan again" on a sudo one.
+ */
+function ScanButtons({
+  report,
+  onRescan,
+  onSudo,
+  busy,
+  connecting = false,
+}: {
+  report: SpaceReport;
+  onRescan: () => void;
+  onSudo?: () => void;
+  /** A scan is starting, connecting or running, so none can start. */
+  busy: boolean;
+  /** A sudo scan is waiting for its host. */
+  connecting?: boolean;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {onSudo && sudoWouldHelp(report) && (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          title="Runs StatGlass's agent once as root over SSH. It reads file sizes and changes nothing on the host."
+          onClick={onSudo}
+        >
+          {connecting ? "Connecting…" : "Scan with sudo"}
+        </Button>
+      )}
+      <Button size="sm" variant="outline" disabled={busy} onClick={onRescan}>
+        {connecting && scannedWithSudo(report) ? "Connecting…" : "Scan again"}
+      </Button>
     </div>
   );
 }
@@ -125,16 +172,21 @@ function SpaceNotes({ report }: { report: SpaceReport }) {
         ? "1 location protected by macOS"
         : `${report.skipped.length} locations protected by macOS`
     );
-  if (report.unreadable > 0)
+  const hidden = hiddenNote(report);
+  if (hidden) parts.push(hidden);
+  // Folders that vanished during the scan or failed for another reason.
+  const failed = report.unreadable - (report.visibility?.denied ?? 0);
+  if (failed > 0)
     parts.push(
-      report.unreadable === 1
+      failed === 1
         ? "1 folder that could not be read"
-        : `${report.unreadable} folders that could not be read`
+        : `${failed} folders that could not be read`
     );
   const last = parts.pop();
+  const unreadable = unreadableFolders(report);
   return (
     <div className="flex flex-col gap-1 text-label text-muted-foreground">
-      <p>
+      <p className="break-words">
         Other is used space no file accounts for: {parts.join(", ")} and {last}.
         {report.truncated &&
           " Very deep folders are summarized; every total is still complete."}
@@ -152,16 +204,13 @@ function SpaceNotes({ report }: { report: SpaceReport }) {
             {report.skipped.length > 0 && (
               <li>Protected by macOS: {report.skipped.join(", ")}</li>
             )}
-            {report.unreadable_paths.map((p) => (
-              <li key={p} className="truncate">
-                Could not read /{p}
+            {unreadable.listed.map((folder) => (
+              <li key={folder} className="truncate" title={folder}>
+                {folder}
               </li>
             ))}
-            {report.unreadable > report.unreadable_paths.length && (
-              <li>
-                and {report.unreadable - report.unreadable_paths.length} more
-                that could not be read
-              </li>
+            {unreadable.more > 0 && (
+              <li>and {unreadable.more} more that could not be read</li>
             )}
           </ul>
         </details>

@@ -7,6 +7,7 @@ export type SpaceMethods = Pick<
   Transport,
   | "diskSpaceVolumes"
   | "diskSpaceStart"
+  | "diskSpaceStartSudo"
   | "diskSpaceStatus"
   | "diskSpaceCancel"
   | "diskSpaceReport"
@@ -54,6 +55,8 @@ export function routeDiskSpace(
     diskSpaceVolumes: (host) => answer(host, (t) => t.diskSpaceVolumes(me)),
     diskSpaceStart: (host, volume, include) =>
       answer(host, (t) => t.diskSpaceStart(me, volume, include)),
+    diskSpaceStartSudo: (host, volume) =>
+      answer(host, (t) => t.diskSpaceStartSudo(me, volume)),
     diskSpaceStatus: (host) => answer(host, (t) => t.diskSpaceStatus(me)),
     diskSpaceCancel: (host) => answer(host, (t) => t.diskSpaceCancel(me)),
     diskSpaceReport: (host) => answer(host, (t) => t.diskSpaceReport(me)),

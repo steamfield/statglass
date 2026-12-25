@@ -362,6 +362,7 @@ pub fn plan(mount: &str, include: &[String]) -> Result<ScanPlan, ScanError> {
         threads: if volume.is_boot { 4 } else { 2 },
         used_bytes: target.used,
         siblings,
+        accounts: None,
         skip,
         devices: Vec::new(),
         skipped,
@@ -513,6 +514,7 @@ mod tests {
             devices: Vec::new(),
             skipped: Vec::new(),
             siblings: Vec::new(),
+            accounts: None,
             // As the boot volume would: STATGLASS_SPACE_USED in bytes sets the merge floor.
             used_bytes: std::env::var("STATGLASS_SPACE_USED")
                 .ok()

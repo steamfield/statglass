@@ -47,11 +47,17 @@ export function middleTruncate(text: string, max: number): string {
   return `${text.slice(0, head)}…${text.slice(text.length - (keep - head))}`;
 }
 
+/** Whether a node is a finished folder its app marked as a cache. */
+export function isCacheFolder(node: SpaceNode | null): boolean {
+  return node?.kind === "folder" && node.done && node.cache === true;
+}
+
 /** What a tile or row is, for its tooltip and the table's kind column. */
 export function kindLabel(kind: SpaceTileKind, node: SpaceNode | null): string {
   switch (kind) {
     case "folder":
-      return node?.done === false ? "Folder · still scanning" : "Folder";
+      if (node?.done === false) return "Folder · still scanning";
+      return isCacheFolder(node) ? "Cache folder" : "Folder";
     case "file":
       return "File";
     case "smaller":

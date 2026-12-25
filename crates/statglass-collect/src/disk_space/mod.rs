@@ -2,9 +2,11 @@
 //! no series. A scan walks one volume on its own threads and keeps a size tree that the
 //! UI reads while it runs and after it finishes.
 mod developer;
+mod hidden;
 mod projection;
 pub use developer::Output;
 mod identity;
+pub use hidden::Accounts;
 pub use identity::Identity;
 pub use projection::{Resolved, Snapshot};
 mod highlights;
@@ -27,6 +29,8 @@ use statglass_schema::lock::LockExt;
 pub use portable::StdLister;
 pub use walk::{ListError, ListedFile, Lister, Listing};
 
+#[cfg(test)]
+mod hidden_tests;
 #[cfg(test)]
 mod tests;
 
@@ -62,6 +66,9 @@ pub struct ScanPlan {
     /// Labels of the skipped locations, for the report.
     pub skipped: Vec<String>,
     pub siblings: Vec<Sibling>,
+    /// The host's accounts, for a report that says who scanned and what they couldn't read.
+    /// `None` leaves that out of the report, as on macOS.
+    pub accounts: Option<Accounts>,
     /// The total the root is drawn against: the volume's (container's) used bytes.
     pub used_bytes: u64,
     /// Root-relative paths macOS firmlinks into "/" (boot Data volume, `/usr/share/firmlinks`),
@@ -120,14 +127,19 @@ impl Scan {
         let meta = std::fs::symlink_metadata(&plan.root).map_err(ScanError::Start)?;
         let dev = meta.dev();
         let local = dashboard.then(|| Identity::from(&meta));
-        let walk = Arc::new(walk::Walk::new(
+        let mut walk = walk::Walk::new(
             plan.root.clone(),
             dev,
             plan.skip.clone(),
             &plan.volume.name,
             plan.used_bytes / MIN_KEEP_DIVISOR,
             local,
-        ));
+        );
+        walk.denied = plan
+            .accounts
+            .clone()
+            .map(|accounts| hidden::Denied::new(plan.root.clone(), accounts).into());
+        let walk = Arc::new(walk);
         let scan = Arc::new(Self {
             walk: Arc::clone(&walk),
             started: Instant::now(),
@@ -359,6 +371,11 @@ impl Scan {
             unreadable_paths: paths.iter().map(|p| display(p)).collect(),
             skipped: self.plan.skipped.clone(),
             truncated,
+            visibility: self
+                .walk
+                .denied
+                .as_ref()
+                .map(|denied| denied.lock_ok().visibility()),
         })
     }
 }
@@ -373,6 +390,7 @@ fn synthetic(name: &str, kind: SpaceKind, bytes: f64) -> SpaceNode {
         done: true,
         openable: false,
         children: Vec::new(),
+        cache: None,
     }
 }
 

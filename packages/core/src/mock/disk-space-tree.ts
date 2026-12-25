@@ -7,6 +7,8 @@ export interface Node {
   kind: "folder" | "file" | "smaller";
   bytes: number;
   count: number;
+  /** Whether a folder is a cache; null for anything else. */
+  cache: boolean | null;
   rel: string;
   parent: Node | null;
   kids: Node[];
@@ -39,6 +41,7 @@ function leafNode(s: SpaceSpec, parent: Node, id: number): Node | null {
     kind: s.t,
     bytes: s.bytes,
     count: s.t === "smaller" ? s.count : 1,
+    cache: null,
     rel: join(parent, s.t === "file" ? s.name : ""),
     parent,
     kids: [],
@@ -61,6 +64,7 @@ export function build(spec: SpaceSpec, skip: ReadonlySet<string>): Node {
       kind: "folder",
       bytes: 0,
       count: 1,
+      cache: s.cache ?? false,
       rel,
       parent,
       kids: [],
