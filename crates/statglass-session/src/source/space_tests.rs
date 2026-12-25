@@ -1,27 +1,35 @@
 //! Disk space calls on a source with an agent and a sudo session (D-170): which of the two
 //! answers, and what ends the sudo one.
 use super::RemoteSource;
+use super::control::{Control, Runner};
+use super::sudo_slot::SudoSlot;
+use crate::calls::Line;
 use crate::test_support::{WAIT, bare_host, endpoint, eventually, fixture_hello};
 use crate::{
     BoxFuture, Close, DialFailure, DialedStream, Dialer, Endpoint, RemoteCommand, RemoteError,
-    Result, Route, StderrTail, Target, codec,
+    Result, Route, StderrTail, SudoSpace, Target, codec,
 };
+use statglass_engine::SourceControl;
 use statglass_proto::{Answer, ErrorCode, Message, Query};
 use statglass_schema::disk_space::{
     SUDO_REPORT_IDS, SpacePhase, SpaceReport, SpaceScanStatus, SpaceTarget, SpaceVolume,
 };
 use statglass_schema::lock::LockExt;
 use statglass_schema::{HostId, OsKind};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::io::DuplexStream;
 use tokio::sync::watch;
+use tokio::time::Instant;
 use uuid::Uuid;
 
 const LOCAL: HostId = HostId(Uuid::from_u128(9));
+const HOST: HostId = HostId(Uuid::from_u128(1));
 const LOST: &str = "The sudo scan's connection to prod ended, so its report is gone.";
 const CANCELLED: &str = "The scan was cancelled";
 const BUSY: &str = "a scan is already running";
+const GONE: &str = "this report is no longer available; scan again";
+const NO_VOLUME: &str = "/gone is not a volume StatGlass can scan";
 
 fn root() -> SpaceVolume {
     SpaceVolume {
@@ -58,6 +66,8 @@ struct Scanner {
     name: &'static str,
     state: Mutex<(SpacePhase, u32, Option<u32>)>,
     asked: Mutex<Vec<Query>>,
+    /// Takes requests without answering them.
+    muted: AtomicBool,
 }
 
 impl Scanner {
@@ -67,6 +77,7 @@ impl Scanner {
             name,
             state: Mutex::new((SpacePhase::Idle, before, None)),
             asked: Mutex::default(),
+            muted: AtomicBool::new(false),
         })
     }
 
@@ -101,6 +112,7 @@ impl Scanner {
             message: message.into(),
         };
         match query {
+            Query::SpaceStart { volume, .. } if volume == "/gone" => refuse(NO_VOLUME),
             Query::SpaceStart { .. } => {
                 let mut state = self.state.lock_ok();
                 if state.0 == SpacePhase::Scanning {
@@ -133,7 +145,7 @@ impl Scanner {
                 *state = (SpacePhase::Idle, state.1, None);
                 Answer::Done
             }
-            _ => refuse("this report is no longer available; scan again"),
+            _ => refuse(GONE),
         }
     }
 
@@ -141,6 +153,10 @@ impl Scanner {
     async fn serve(self: Arc<Self>, mut stream: DuplexStream) {
         while let Ok(message) = codec::read(&mut stream).await {
             let reply = match message {
+                Message::Request { query, .. } if self.muted.load(Ordering::SeqCst) => {
+                    self.asked.lock_ok().push(query);
+                    continue;
+                }
                 Message::Request { id, query } => Message::Reply {
                     id,
                     answer: self.answer(query),
@@ -172,6 +188,8 @@ struct SudoDialer {
     dials: AtomicUsize,
     /// A dial waits until this is true.
     reachable: watch::Sender<bool>,
+    /// The id the root process greets with.
+    identity: Mutex<HostId>,
     serving: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
@@ -206,9 +224,11 @@ impl Dialer for SudoDialer {
             let _ = reachable.wait_for(|on| *on).await;
             let (client, mut host) = tokio::io::duplex(64 * 1024);
             let scanner = self.scanner.clone();
+            let identity = *self.identity.lock_ok();
             *self.serving.lock_ok() = Some(tokio::spawn(async move {
                 let mut hello = fixture_hello();
                 hello.host = bare_host(1, "prod", OsKind::Linux).identity();
+                hello.host.id = identity;
                 let hello = Message::Hello(Box::new(hello));
                 if codec::write(&mut host, &hello).await.is_ok() {
                     scanner.serve(host).await;
@@ -244,6 +264,7 @@ async fn connected<F: Future<Output = ()>>(test: impl FnOnce(Arc<Setup>) -> F) {
         scanner: sudo.clone(),
         dials: AtomicUsize::new(0),
         reachable: watch::Sender::new(true),
+        identity: Mutex::new(HOST),
         serving: Mutex::default(),
     });
     let mut host = endpoint(&[(Route::Lan, "prod")]);
@@ -289,6 +310,18 @@ impl Setup {
         let root = self.source.space_start_sudo("/".into()).await.unwrap();
         self.sudo.finish();
         (ordinary.report_id.unwrap(), root.report_id.unwrap())
+    }
+
+    async fn root_process_ended(&self) {
+        eventually("the root process to lose its input", WAIT, || {
+            self.dialer.hung_up()
+        })
+        .await;
+    }
+
+    /// Takes the agent's session away, as a dropped connection does.
+    fn lose_agent(&self) {
+        *self.source.line.lock_ok() = Line::Down;
     }
 
     async fn path(&self, report: u32) -> Result<String> {
@@ -406,15 +439,21 @@ enum Interruption {
     Clear,
     Start,
     Sleep,
+    Stop,
     Cancel,
 }
 
 impl Interruption {
-    async fn happen(self, source: &RemoteSource) {
+    async fn happen(self, source: &Arc<RemoteSource>) {
         match self {
             Self::Clear => source.space_clear().await.unwrap(),
             Self::Start => drop(source.space_start("/".into()).await.unwrap()),
             Self::Sleep => source.sleep(),
+            Self::Stop => Control {
+                source: source.clone(),
+                runner: Runner::Thread(None),
+            }
+            .stop(),
             Self::Cancel => source.space_cancel().await.unwrap(),
         }
     }
@@ -426,14 +465,12 @@ async fn a_live_sudo_session_ends_with_what_it_was_for() {
         Interruption::Clear,
         Interruption::Start,
         Interruption::Sleep,
+        Interruption::Stop,
     ] {
         connected(|s| async move {
             let (_, root) = s.both_reports().await;
             end.happen(&s.source).await;
-            eventually("the root process to lose its input", WAIT, || {
-                s.dialer.hung_up()
-            })
-            .await;
+            s.root_process_ended().await;
             assert!(s.path(root).await.is_err(), "{end:?}");
         })
         .await;
@@ -456,6 +493,7 @@ async fn a_session_still_connecting_is_abandoned() {
         Interruption::Clear,
         Interruption::Start,
         Interruption::Sleep,
+        Interruption::Stop,
         Interruption::Cancel,
     ] {
         connected(|s| async move {
@@ -478,4 +516,241 @@ async fn a_session_still_connecting_is_abandoned() {
         })
         .await;
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn sleep_leaves_an_open_sudo_report_lost() {
+    connected(|s| async move {
+        let (ordinary, root) = s.both_reports().await;
+        // A Mac can announce sleep more than once.
+        for _ in 0..2 {
+            s.source.sleep();
+            assert_eq!(refused(s.path(root).await), LOST);
+            let status = s.source.space_status().await.unwrap();
+            assert_eq!(status.phase, SpacePhase::Failed);
+            assert_eq!(status.error.as_deref(), Some(LOST));
+        }
+        assert_eq!(s.shown_report().await, Some(ordinary), "the agent's own");
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_sudo_start_after_the_session_ended_connects_again() {
+    connected(|s| async move {
+        s.both_reports().await;
+        s.source.space_start_sudo("/data".into()).await.unwrap();
+        s.dialer.cut();
+        let status = s.source.space_status().await.unwrap();
+        assert_eq!(status.volume.as_deref(), Some("/data"), "the last scan's");
+        // A new root process has no scan running; the fake is the same one throughout.
+        s.sudo.finish();
+        s.source.space_start_sudo("/".into()).await.unwrap();
+        assert_eq!(s.dialer.dials(), 2);
+
+        // This time nothing has asked the session since it ended.
+        s.dialer.cut();
+        let session = s.source.sudo.lock_ok().session().unwrap();
+        eventually("the session to end", WAIT, || !session.is_open()).await;
+        s.sudo.finish();
+        s.source.space_start_sudo("/".into()).await.unwrap();
+        assert_eq!(s.dialer.dials(), 3);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_scan_interrupted_after_connecting_does_not_stay_running() {
+    for end in [
+        Interruption::Clear,
+        Interruption::Start,
+        Interruption::Sleep,
+        Interruption::Stop,
+        Interruption::Cancel,
+    ] {
+        connected(|s| async move {
+            s.sudo.muted.store(true, Ordering::SeqCst);
+            let interrupt = async {
+                eventually("the root scan to be asked for", WAIT, || {
+                    !s.sudo.asked.lock_ok().is_empty()
+                })
+                .await;
+                end.happen(&s.source).await;
+            };
+            let (started, ()) = tokio::join!(s.source.space_start_sudo("/".into()), interrupt);
+            assert_eq!(refused(started), CANCELLED, "{end:?}");
+            s.root_process_ended().await;
+        })
+        .await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dial_that_never_answers_ends_with_its_start() {
+    connected(|s| async move {
+        s.dialer.reachable.send_replace(false);
+        let cancel = async {
+            eventually("the dial", WAIT, || s.dialer.dials() == 1).await;
+            s.source.space_cancel().await.unwrap();
+            Instant::now()
+        };
+        let (started, cancelled_at) = tokio::join!(s.source.space_start_sudo("/".into()), cancel);
+        assert_eq!(refused(started), CANCELLED);
+        assert_eq!(Instant::now(), cancelled_at, "no wait for the dial");
+
+        s.dialer.reachable.send_replace(true);
+        let next = s.source.space_start_sudo("/".into()).await.unwrap();
+        assert_eq!(next.phase, SpacePhase::Scanning);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_start_its_caller_gave_up_on_does_not_refuse_the_next() {
+    connected(|s| async move {
+        s.dialer.reachable.send_replace(false);
+        tokio::select! {
+            started = s.source.space_start_sudo("/".into()) => panic!("answered: {started:?}"),
+            () = eventually("the dial", WAIT, || s.dialer.dials() == 1) => {}
+        }
+        s.dialer.reachable.send_replace(true);
+        s.source.space_start_sudo("/".into()).await.unwrap();
+        assert_eq!(s.dialer.dials(), 2);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_first_scan_the_root_process_refuses_ends_its_session() {
+    connected(|s| async move {
+        let refusal = s.source.space_start_sudo("/gone".into()).await;
+        assert!(
+            matches!(&refusal, Err(RemoteError::Internal(text)) if text == NO_VOLUME),
+            "{refusal:?}"
+        );
+        s.root_process_ended().await;
+        let status = s.source.space_status().await.unwrap();
+        assert_eq!(status.phase, SpacePhase::Idle);
+
+        s.source.space_start_sudo("/".into()).await.unwrap();
+        assert_eq!(s.dialer.dials(), 2);
+        // An open session outlives a refusal: it may still hold a report.
+        s.sudo.finish();
+        assert!(s.source.space_start_sudo("/gone".into()).await.is_err());
+        assert!(
+            s.shown_report()
+                .await
+                .is_some_and(|id| id >= SUDO_REPORT_IDS)
+        );
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn another_host_at_the_address_gets_no_scan() {
+    connected(|s| async move {
+        let stranger = HostId(Uuid::from_u128(77));
+        *s.dialer.identity.lock_ok() = stranger;
+        let started = s.source.space_start_sudo("/".into()).await;
+        assert!(
+            matches!(
+                &started,
+                Err(RemoteError::IdentityMismatch { expected, actual, .. })
+                    if (*expected, *actual) == (HOST, stranger)
+            ),
+            "{started:?}"
+        );
+        assert!(s.sudo.asked.lock_ok().is_empty());
+
+        *s.dialer.identity.lock_ok() = HOST;
+        s.source.space_start_sudo("/".into()).await.unwrap();
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_sudo_report_nothing_holds_is_refused_without_asking_the_agent() {
+    connected(|s| async move {
+        assert_eq!(refused(s.path(SUDO_REPORT_IDS).await), GONE);
+        let largest = s.source.space_largest_files(SUDO_REPORT_IDS).await;
+        assert_eq!(refused(largest), GONE);
+        let folder = s.source.space_subtree(SUDO_REPORT_IDS, None).await;
+        assert_eq!(refused(folder), GONE);
+        assert!(s.agent.asked.lock_ok().is_empty());
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_sudo_scan_ends_even_when_the_agent_cannot_be_reached() {
+    for end in [Interruption::Clear, Interruption::Start] {
+        connected(|s| async move {
+            let (_, root) = s.both_reports().await;
+            s.lose_agent();
+            let unreachable = match end {
+                Interruption::Clear => s.source.space_clear().await.err(),
+                _ => s.source.space_start("/".into()).await.err(),
+            };
+            assert!(
+                matches!(unreachable, Some(RemoteError::Transport(_))),
+                "{unreachable:?}"
+            );
+            s.root_process_ended().await;
+            assert_eq!(refused(s.path(root).await), GONE, "{end:?}");
+        })
+        .await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn clear_does_not_wait_for_a_read_in_flight() {
+    connected(|s| async move {
+        let (_, root) = s.both_reports().await;
+        s.sudo.muted.store(true, Ordering::SeqCst);
+        let before = Instant::now();
+        let clear = async {
+            let target = SpaceTarget::Node { id: 0 };
+            let read = Query::SpacePath {
+                report: root,
+                target,
+            };
+            eventually("the read", WAIT, || s.sudo.was_asked(&read)).await;
+            s.source.space_clear().await.unwrap();
+            s.root_process_ended().await;
+        };
+        let (read, ()) = tokio::join!(s.path(root), clear);
+        assert_eq!(refused(read), GONE);
+        assert!(before.elapsed() < crate::calls::ANSWER_WITHIN);
+    })
+    .await;
+}
+
+/// On several threads a slot can change between a session's last answer and the call that
+/// reports it. These steps are taken by hand, since one test thread never interleaves them.
+#[tokio::test(start_paused = true)]
+async fn news_of_an_earlier_session_does_not_touch_the_slot() {
+    connected(|s| async move {
+        let open = || SudoSpace::open(&*s.dialer, &s.source.endpoint, LOCAL, HOST);
+        let mut slot = SudoSlot::default();
+
+        let abandoned = slot.begin_start().unwrap();
+        slot.end();
+        let late = slot.opened(abandoned.generation, open().await.unwrap(), "/".into());
+        assert_eq!(refused(late), CANCELLED);
+        assert!(slot.session().is_none());
+        s.root_process_ended().await;
+
+        let first = slot.begin_start().unwrap();
+        slot.opened(first.generation, open().await.unwrap(), "/".into())
+            .unwrap();
+        let earlier = slot.session().unwrap();
+        slot.end();
+        let second = slot.begin_start().unwrap();
+        slot.opened(second.generation, open().await.unwrap(), "/".into())
+            .unwrap();
+        slot.lose(&earlier);
+        assert!(slot.session().is_some_and(|session| session.is_open()));
+        assert_eq!(slot.lost_status("prod"), None);
+    })
+    .await;
 }

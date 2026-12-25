@@ -39,6 +39,7 @@ mod space;
 #[cfg(test)]
 mod space_tests;
 mod status;
+mod sudo_slot;
 mod sync;
 mod transition_log;
 use backoff::Backoff;
@@ -83,6 +84,7 @@ pub struct RemoteSource {
     next_layout: AtomicU32,
     next_timeline: AtomicU32,
     line: Mutex<crate::calls::Line>,
+    sudo: Mutex<sudo_slot::SudoSlot>,
 }
 impl RemoteSource {
     pub fn new(
@@ -135,6 +137,7 @@ impl RemoteSource {
             next_layout: AtomicU32::new(1),
             next_timeline: AtomicU32::new(1),
             line: Mutex::default(),
+            sudo: Mutex::default(),
         })
     }
     /// Asks the host (D-117). `Answer::Error` is the host's refusal; an `Err` is that the
@@ -158,6 +161,7 @@ impl RemoteSource {
         });
     }
     pub fn sleep(&self) {
+        self.sudo.lock_ok().sleep();
         self.control.send_modify(|s| s.asleep = true);
     }
     pub fn wake(&self) {
