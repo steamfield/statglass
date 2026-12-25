@@ -172,6 +172,7 @@ Test cases:
 
 Demo: a built agent in a temp folder on prod, driven by an ignored test in `crates/statglass-remote/tests/` over real SSH. It scans `/` through `sudo -n` and prints the size of `/home/rr`.
 Depends on: phase 1
+Scaffold: a68ec026
 Test cases:
 
 - agent CLI: `space --stdio --sudo` and `space --stdio --host-id ID` parse. Both flags, neither, a bad id or a missing `--stdio` is a usage error.
