@@ -32,6 +32,9 @@
  * samples, a zero-cadence status, and an SSH command failure on retry.
  * `remote-syncing`, `remote-reconnecting` and `remote-gaps` each add a Linux
  * host on a slow link (mock/remote-sync-scenarios.ts).
+ * `remote-first-visit` adds a Linux host no window has watched: its ring holds a
+ * summary row every 5 s that measured no series, until a refill from its history
+ * lands 4 s after the first subscribe, on a new timeline.
  *
  * `query_network_by_app` splits the ring's own `net.rx` / `net.tx` rows into
  * apps (mock/net-apps.ts), so a spike on the Network chart is attributable:

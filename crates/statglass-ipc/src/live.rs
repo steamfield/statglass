@@ -42,7 +42,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use statglass_engine::{
-    BackfillSegment, EngineStatus, FrameLayout, LiveFrame, LiveHub, ProcessView,
+    BackfillSegment, EngineStatus, FrameLayout, LiveFrame, LiveHub, ProcessView, Refill,
 };
 use statglass_schema::lock::LockExt;
 use statglass_schema::{
@@ -110,10 +110,14 @@ pub const RECENT_MS: i64 = 120_000;
 /// 1 s).
 pub const EARLIER_CHUNK_ROWS: usize = 600;
 
-/// How long a window waits for a pending refill (D-159) before it shows what the ring
-/// holds. A refill normally lands within a few seconds; one that never comes (live
-/// detail withheld, or the screen left before it asked) must not hold a chart empty.
+/// How long a window waits for a refill that is only promised (D-159) before it shows
+/// what the ring holds, counted from the first frame. Live detail withheld, or a screen
+/// left before it asked, must not hold a chart empty. A refill the source is fetching
+/// ([`Refill::Coming`]) has no such bound: the source says when it fails (D-171).
 pub const REFILL_WAIT_MS: i64 = 10_000;
+
+/// A wait that began before any frame: [`REFILL_WAIT_MS`] starts at the first one.
+const FROM_FIRST_FRAME: i64 = i64::MAX;
 
 /// Older history starts after the first frame, or this long after the stream started if
 /// no frame comes (paused, or a slow interval).
@@ -274,8 +278,8 @@ struct Stream {
     earlier_go: bool,
     earlier_at: Instant,
     /// The plan told the window to wait for a refill the source had not made yet
-    /// ([`LiveHub::refill_pending`]), until this frame time at the latest; if the
-    /// refill adds nothing or never comes, a plan says so.
+    /// ([`LiveHub::pending_refill`]), until this frame time at the latest while the refill
+    /// is only promised; if it adds nothing or never comes, a plan says so.
     awaiting_refill: Option<i64>,
 }
 
@@ -412,29 +416,13 @@ impl Stream {
             self.last_frame_ts = None;
         } else {
             if let Some(deadline) = self.awaiting_refill
-                && (!self.feed.hub().refill_pending() || f.ts_ms >= deadline)
+                && self.refill_wait_over(f.ts_ms, deadline)
+                && self.end_refill_wait()?
+                && self.timeline != Some(f.timeline)
             {
-                if self
-                    .feed
-                    .hub()
-                    .backfill_anchor()
-                    .is_some_and(|(_, ring)| Some(ring) != self.timeline)
-                {
-                    // The refill landed while this frame, from before it, sat on the
-                    // bus: restart on the ring's new timeline, whose plan ends the
-                    // wait. The frame belongs to the old one and is dropped.
-                    self.catch_up()?;
-                    self.sent_until = i64::MIN;
-                    self.last_frame_ts = None;
-                    return Ok(());
-                }
-                // The refill the window waits for added nothing, or has not come in
-                // REFILL_WAIT_MS, so no new timeline follows to end the wait.
-                self.awaiting_refill = None;
-                self.send(LiveMsg::BackfillPlan {
-                    recent_rows: 0,
-                    earlier_start_ms: None,
-                })?;
+                // The refill landed while this frame, from before it, sat on the bus.
+                // The window is on the ring's new timeline now; the frame is not.
+                return Ok(());
             }
             if f.ts_ms <= self.sent_until {
                 // Already sent as a backfill row (published between the subscribe and
@@ -468,6 +456,18 @@ impl Stream {
         self.last_frame_ts = Some(f.ts_ms);
         self.earlier_go = true;
         Ok(())
+    }
+
+    /// Whether a frame at `ts_ms` ends the wait for a refill.
+    fn refill_wait_over(&mut self, ts_ms: i64, deadline: i64) -> bool {
+        if deadline == FROM_FIRST_FRAME {
+            self.awaiting_refill = Some(ts_ms + REFILL_WAIT_MS);
+        }
+        match self.feed.hub().pending_refill() {
+            Refill::None => true,
+            Refill::Promised => ts_ms >= deadline,
+            Refill::Coming => false,
+        }
     }
 
     /// Sends `Holds` before `f` when its holds differ from the last ones sent. A thinned

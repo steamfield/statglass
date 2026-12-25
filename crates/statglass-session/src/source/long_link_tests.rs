@@ -39,6 +39,8 @@ struct FarMirror {
     truncations: AtomicU32,
     refuses_head: bool,
     ring_reads: AtomicU32,
+    /// The stored rows the live ring needs can't be read.
+    unreadable_ring: bool,
     /// Reports that the next stored page reached the disk, then holds it until released.
     slow_disk: Mutex<Option<(oneshot::Sender<()>, std::sync::mpsc::Receiver<()>)>>,
 }
@@ -96,7 +98,7 @@ impl MirrorSink for FarMirror {
 
     fn ring_history(&self, _: i64) -> Option<statglass_store::HistoryResult> {
         self.ring_reads.fetch_add(1, Ordering::SeqCst);
-        Some(statglass_store::HistoryResult {
+        (!self.unreadable_ring).then(|| statglass_store::HistoryResult {
             tier: Tier::S10,
             bucket_ms: 10_000,
             series: vec![],
@@ -202,6 +204,103 @@ impl Host {
             matches!(asked, Message::RecentRequest { .. }),
             "expected recent rows, received {asked:?}"
         );
+    }
+}
+
+/// The Hosts page has just asked for recent rows when a host is opened from it. The
+/// window it opens waits for its refill, so the next request doesn't sit out the page's
+/// period.
+#[tokio::test(start_paused = true)]
+async fn opening_a_host_asks_for_its_refill_within_seconds_of_the_hosts_page_asking() {
+    let mirror = Arc::new(FarMirror::synced(0));
+    let mut desktop = Phone::new(Route::Lan, Some(mirror.clone()));
+    let handle = desktop.start();
+    desktop.source.set_recent_interest(true);
+    let mut host = Host::connect(&mut desktop).await;
+    host.recent_asked().await;
+    host.reply(no_recent_rows()).await;
+    for tier in [Tier::M15, Tier::M1, Tier::S10] {
+        host.sync_asked(tier).await;
+        host.reply(page(tier, 6, false, vec![])).await;
+    }
+    silence(&mut host.0).await;
+    assert_eq!(desktop.live.pending_refill(), Refill::Promised);
+
+    let opened = Instant::now();
+    handle.control().set_detail_interest(true);
+    loop {
+        match host.asked().await {
+            Message::RecentRequest { .. } => break,
+            Message::SyncRequest(request) => {
+                host.reply(page(request.tier, 7, false, vec![])).await;
+            }
+            other => panic!("expected a history request, received {other:?}"),
+        }
+    }
+    assert!(
+        opened.elapsed() <= Duration::from_secs(5),
+        "asked after {:?}",
+        opened.elapsed()
+    );
+    assert_eq!(desktop.live.pending_refill(), Refill::Coming);
+    assert_eq!(mirror.ring_reads.load(Ordering::SeqCst), 0);
+    host.reply(no_recent_rows()).await;
+    silence(&mut host.0).await;
+    assert_eq!(mirror.ring_reads.load(Ordering::SeqCst), 1);
+    assert_eq!(desktop.live.pending_refill(), Refill::None);
+}
+
+/// A refill that fails says so, or the windows waiting for it would load forever. A later
+/// one, for a hole in the live frames, is announced again.
+#[tokio::test(start_paused = true)]
+async fn a_refill_that_fails_is_withdrawn() {
+    let refused = Message::Error {
+        code: statglass_proto::ErrorCode::Internal,
+        message: "disk read failed".into(),
+    };
+    for (case, unreadable_ring, reply) in [
+        ("the host refuses", false, Some(refused)),
+        ("the reply never comes", false, None),
+        ("the mirror can't be read", true, Some(no_recent_rows())),
+    ] {
+        let mirror = FarMirror {
+            unreadable_ring,
+            ..FarMirror::synced(0)
+        };
+        let mut desktop = Phone::new(Route::Lan, Some(Arc::new(mirror)));
+        let handle = desktop.start();
+        handle.control().set_detail_interest(true);
+        let mut host = Host::connect(&mut desktop).await;
+        host.recent_asked().await;
+        assert_eq!(desktop.live.pending_refill(), Refill::Coming, "{case}");
+        let mut published = desktop.live.subscribe();
+        // An answered request fails at once. Later history requests go unanswered here and
+        // would time out, which withdraws the refill for a reason of their own.
+        let limit = if let Some(reply) = reply {
+            host.reply(reply).await;
+            Duration::from_secs(5)
+        } else {
+            policy::REPLY_LIMIT + Duration::from_secs(30)
+        };
+        // The withdrawal goes out with a status, which is what wakes a waiting window.
+        // Heartbeats are answered meanwhile, so the session itself stays up.
+        let withdrawn = async {
+            while desktop.live.pending_refill() != Refill::None {
+                published.recv_event().await;
+            }
+        };
+        tokio::select! {
+            () = withdrawn => {}
+            () = async { loop { host.asked().await; } } => {}
+            () = sleep(limit) => panic!("{case}: still coming"),
+        }
+        assert!(desktop.status.borrow().connected, "{case}");
+
+        host.reply(cpu_layout()).await;
+        live_frame(&mut host, 0).await;
+        live_frame(&mut host, 40).await;
+        sleep(Duration::from_secs(1)).await;
+        assert_eq!(desktop.live.pending_refill(), Refill::Coming, "{case}");
     }
 }
 

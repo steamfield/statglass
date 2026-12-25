@@ -1,4 +1,5 @@
-import type { HistoryRequest } from "@core/generated/types";
+import type { HistoryRequest, LiveMsg } from "@core/generated/types";
+import { MOCK_HOST_ID } from "@core/mock/fixtures";
 import { createMockTransport } from "@core/mock-transport";
 import { HOUR_MS } from "@core/time-grid";
 import type { ScenarioName } from "./fixtures";
@@ -134,4 +135,46 @@ it("remote-first-sync holds a new host's last minutes, then fills its last hour 
   expect(await missingMinutes()).toEqual([[12, 5]]);
   now += 6_000;
   expect(await missingMinutes()).toEqual([]);
+});
+
+it("remote-first-visit plans to wait for its history, then sends it on a new timeline", async () => {
+  vi.useFakeTimers({ now: NOW });
+  const transport = createMockTransport({
+    scenarios: ["linux", "remote-first-visit"],
+    autoTick: true,
+    historyRows: 3600,
+  });
+  onTestFinished(() => {
+    transport.dispose();
+    vi.useRealTimers();
+  });
+  const got: LiveMsg[] = [];
+  const plans = () => got.filter((msg) => msg.kind === "backfill_plan");
+  const measured = (msg: LiveMsg) =>
+    msg.kind === "backfill" &&
+    msg.rows.some((row) => row.some((value) => value !== null));
+  await transport.subscribeLive(MOCK_HOST_ID, (msg) => got.push(msg), {
+    backfillMs: HOUR_MS,
+  });
+  // Rust's stream: two minutes of 5 s summary rows, which measured nothing.
+  expect(plans()).toEqual([
+    {
+      kind: "backfill_plan",
+      recent_rows: 25,
+      earlier_start_ms: NOW - HOUR_MS,
+    },
+  ]);
+  await vi.advanceTimersByTimeAsync(3_900);
+  expect(plans()).toHaveLength(1);
+  expect(got.some(measured)).toBe(false);
+  expect(got.some((msg) => msg.kind === "backfill_earlier")).toBe(false);
+
+  await vi.advanceTimersByTimeAsync(200);
+  expect(plans()).toHaveLength(2);
+  expect(plans()[1]).toMatchObject({ earlier_start_ms: null });
+  expect(
+    new Set(
+      got.filter(measured).map((msg) => "timeline" in msg && msg.timeline)
+    )
+  ).toEqual(new Set([1]));
 });

@@ -67,3 +67,19 @@ export function useCopyingHistory(hostId: string): boolean {
   }, [sync, copying]);
   return copying || (sync === "current" && !settled);
 }
+
+/**
+ * Whether a saved host is known to be out of reach, so no live sample is on its way. A
+ * host still being dialed for the first time is not: it has no failure yet.
+ */
+export function useHostOutOfReach(hostId: string): boolean {
+  const { data } = useRemoteHosts((hosts) => {
+    const status = hosts.find(({ config }) => config.id === hostId)?.status;
+    return (
+      status !== undefined &&
+      status.state !== "connected" &&
+      (status.state !== "connecting" || status.failure_kind !== null)
+    );
+  });
+  return data === true;
+}

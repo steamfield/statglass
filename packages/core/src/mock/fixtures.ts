@@ -69,6 +69,7 @@ export const SCENARIOS = [
   "host-backoff",
   "remote-syncing",
   "remote-first-sync",
+  "remote-first-visit",
   "remote-reconnecting",
   "remote-gaps",
   "host-offline-history",

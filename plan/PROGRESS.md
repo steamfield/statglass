@@ -4,6 +4,15 @@ This file tracks where StatGlass is against the plan. Task-level checkboxes live
 
 Agents update this file whenever a phase starts or finishes. Each update adds a log entry: what changed, how it was verified, and anything left open. They also tick the matching checkboxes in the version doc.
 
+## Charts show loading on the first visit to a host (2026-12-25)
+
+Decision D-171. The first time a remote host was opened, its charts stopped loading after about a second and sat
+empty until its history arrived; only later visits looked right. The live stream now says that history is still on
+its way, and says so when it isn't coming. Disk charts of a host that can't be reached no longer load forever.
+Checked with Rust and app tests whose fixes were each reverted in turn, and in a browser on the mock
+(`?scenario=remote-first-visit`), light and dark. Open: not tried in the packaged app against a real host. A module
+page for hardware the host lacks still draws empty charts, which now load until the history arrives.
+
 ## Disk space on Linux hosts names what it couldn't read (2026-12-25)
 
 [Plan, reviews and log](../plans/deliver-disk-space-hidden.md), decision D-170. A Linux host's report says which

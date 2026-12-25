@@ -3,8 +3,8 @@ use crate::{
     connect, wire,
 };
 use statglass_engine::{
-    BusMsg, EngineStatus, FrameLayout, LiveFrame, ProcessBatch, Source, SourceError, SourceHandle,
-    SourceSink,
+    BusMsg, EngineStatus, FrameLayout, LiveFrame, ProcessBatch, Refill, Source, SourceError,
+    SourceHandle, SourceSink,
 };
 use statglass_proto::{Message, RemoteInterest};
 use statglass_schema::{Capabilities, HostId, HostRecord, SyncKinds, Tier, lock::LockExt};
@@ -232,15 +232,16 @@ async fn run(source: Arc<RemoteSource>, sink: SourceSink, active: Arc<ActiveRun>
     let mut quiesced = 0;
     loop {
         let mut status = RunStatus::new(last, &source.on_status);
-        let Err(payload) = catch_task_panic(run_loop(
+        let ended = catch_task_panic(run_loop(
             &source,
             &sink,
             &active,
             &mut status.status,
             &mut quiesced,
         ))
-        .await
-        else {
+        .await;
+        sink.live.set_pending_refill(Refill::None);
+        let Err(payload) = ended else {
             return;
         };
         let retry = control.borrow().retry;
@@ -316,6 +317,7 @@ async fn run_loop(
             backoff.reset();
         }
         if before.asleep || before.backgrounded {
+            sink.live.set_pending_refill(Refill::None);
             replacement = None;
             // Sleep ended the session. Backgrounding has already said so above. An attempt
             // cut short keeps its last status, so no old failure shows up as a new one.
@@ -326,8 +328,7 @@ async fn run_loop(
             let _ = control.changed().await;
             continue;
         }
-        status.begin_dial();
-        (source.on_status)(status.clone());
+        begin_dial(source, sink, status);
         let result = tokio::select! {
             biased;
             _ = control.wait_for(|s| s.interrupts(&before)) => continue,
@@ -338,6 +339,7 @@ async fn run_loop(
             Ok(session) => {
                 status.record_connected(session.route, session.hello.app_version.clone());
                 backoff.connected();
+                sink.live.set_pending_refill(Refill::Promised);
                 *source.peer.lock_ok() = status::PeerFacts::from_hello(&session.hello);
                 sink.live
                     .publish(BusMsg::Caps(Arc::new(session.hello.capabilities.clone())));
@@ -369,10 +371,7 @@ async fn run_loop(
                 continue;
             }
             Err(e) => {
-                status.record_failure(&e, source.endpoint.single_route());
-                if let Some(net) = source.probe_network() {
-                    status.apply_network(net);
-                }
+                record_failure(source, sink, status, &e);
                 if !e.retryable() {
                     status.schedule_retry(backoff.attempt(), None);
                     (source.on_status)(status.clone());
@@ -394,6 +393,31 @@ async fn run_loop(
             _ = tokio::time::sleep(wait.map_or(OFFLINE_FALLBACK, |(wait, _)| wait)) => {}
             _ = control.wait_for(|now| ends_backoff(&current, now)) => {}
         }
+    }
+}
+
+/// Announces an attempt. A window opened before the first answer waits for the ring's
+/// refill; after a failure it shows what there is until the host answers.
+fn begin_dial(source: &RemoteSource, sink: &SourceSink, status: &mut ConnectionStatus) {
+    if status.error.is_none() {
+        sink.live.set_pending_refill(Refill::Promised);
+    }
+    status.begin_dial();
+    (source.on_status)(status.clone());
+}
+
+/// Notes why an attempt or a session failed. Nothing says when the host will answer next,
+/// so open windows stop waiting for its refill.
+fn record_failure(
+    source: &RemoteSource,
+    sink: &SourceSink,
+    status: &mut ConnectionStatus,
+    error: &RemoteError,
+) {
+    sink.live.set_pending_refill(Refill::None);
+    status.record_failure(error, source.endpoint.single_route());
+    if let Some(net) = source.probe_network() {
+        status.apply_network(net);
     }
 }
 
@@ -475,6 +499,7 @@ async fn session_loop(
         pending: crate::calls::Pending::default(),
         pending_interest: None,
         ring_filled: false,
+        refill_failed: false,
         detail,
         clock_ready: false,
         mirror_write: MirrorWrite::new(active.cloned()),
@@ -567,6 +592,8 @@ struct Session<'a> {
     /// something to add. While no window watches, the ring holds summary frames, which
     /// measure nothing.
     ring_filled: bool,
+    /// The refill's request or read failed since then, so no window waits for it.
+    refill_failed: bool,
     /// Live detail as last sent, to tell when it starts.
     detail: bool,
     clock_ready: bool,
@@ -597,11 +624,14 @@ impl Session<'_> {
         self.detail = next.interest.detail;
         if !next.interest.detail {
             self.ring_filled = false;
+            self.refill_failed = false;
             self.last_live_ms = None;
         } else if detail_starts {
             self.sync.start_round();
         }
-        self.sync_refill_pending();
+        if self.history_available {
+            self.sync_refill_pending();
+        }
         self.pending_interest = Some(next.interest);
         Ok(SessionAction::Continue)
     }
@@ -928,6 +958,7 @@ mod tests {
             pending: crate::calls::Pending::default(),
             pending_interest: None,
             ring_filled: false,
+            refill_failed: false,
             detail: false,
             clock_ready: true,
             mirror_write: MirrorWrite::default(),

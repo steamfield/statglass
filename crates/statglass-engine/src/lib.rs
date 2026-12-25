@@ -94,7 +94,7 @@ pub use housekeeping::{
     HistoryHealth, Housekeeping, HousekeepingHandle, Schedule, next_health, retention_for,
 };
 pub use inbox::{Inbox, SleepAck};
-pub use live::{LiveHub, RecentNet, WARM_LAYOUT_NO, ring_history_query};
+pub use live::{LiveHub, RecentNet, Refill, WARM_LAYOUT_NO, ring_history_query};
 pub use netacc::{NET_BUCKET_MS, NET_RING_BUCKETS};
 pub use netview::{
     AppBytes, CLAMP_SLACK_BYTES, DirectionSplit, HEADER_BYTES_PER_PACKET, NetAttribution,

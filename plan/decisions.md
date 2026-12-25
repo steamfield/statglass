@@ -132,6 +132,7 @@ See [README](README.md) for the roadmap and [architecture.md](architecture.md) f
 | D-168 | NetworkStatistics runs on the kernel's update messages; per-app bytes no longer lose the start of a flow | Accepted |
 | D-169 | Windows bring a Dock icon, and the popover follows the click | Accepted |
 | D-170 | A disk space report names the folders it couldn't read, and can be redone through sudo | Accepted |
+| D-171 | A window waits for a host's first refill, whatever its ring holds | Accepted |
 | D-163 | The engine-core allocation gate counts only ticks with no process churn | Accepted |
 
 ---
@@ -5314,3 +5315,38 @@ already has passwordless sudo.
 
 A sudo scan runs outside the agent's unit, so systemd doesn't cap its memory. The size tree's own
 node limit still does, and the process runs at the unit's CPU and I/O priority through `nice`.
+
+## D-171: A window waits for a host's first refill, whatever its ring holds
+
+Date: 2026-12-25. Amends D-159 (which sessions announce a refill, and how long a window waits).
+D-133 and D-167 are unchanged: this decides when a chart counts as loading. No wire change.
+
+### What was found
+
+The first time a remote host was opened, its charts showed the loading motion for about a second,
+then an empty frame, then data. Opening it again looked right. While no window watches a host, its
+ring holds summary rows that measure nothing, and the real rows come seconds after a window opens.
+The stream told the window that its history was complete, for three reasons: a session with a
+mirror, which is every host on the desktop, never announced its refill; summary rows older than two
+minutes counted as history; and a window opened before the first frame got no plan at all.
+
+### Decision
+
+1. Every session announces its refill, with or without a mirror. It is either promised (the host
+   is being dialed for the first time, or live detail is off) or coming (live detail is on and the
+   rows are being fetched).
+2. A window waits for an announced refill unless its ring holds older rows that measured something.
+   A window opened before the first frame waits too.
+3. A promised refill is waited for at most 10 s, counted from the first frame. One that is coming
+   is waited for until it lands or the session says it failed: refused, timed out, unreadable,
+   disconnected or asleep. A host that stays connected but never replies is given up on after the
+   two-minute reply limit.
+4. After a failed connection nothing is promised until the host answers, so a host that can't be
+   reached shows its saved history and not a loading chart.
+5. A host opened within seconds of the Hosts page asking for its recent rows is asked again after
+   5 s instead of 30 s.
+
+### Consequences
+
+Disk charts still show loading for the first answer only (D-167). They no longer load forever for a
+host that can't be reached: with no live sample to count from, they use the host's clock.
