@@ -1,5 +1,5 @@
 //! The engine's handle on a remote source: interest changes go to the session loop
-//! through the source's control channel. Stopping releases its runner.
+//! through the source's control channel. Stopping releases its runner and ends its sudo scan.
 use super::RemoteSource;
 use statglass_engine::{EngineStatus, SourceControl};
 use statglass_schema::{Settings, lock::LockExt};
@@ -48,6 +48,7 @@ impl SourceControl for Control {
     /// A joined thread can report a panic in dev/test builds that unwind. The desktop
     /// release profile aborts the process on panic.
     fn stop(&mut self) {
+        self.source.sudo.lock_ok().end();
         self.source.control.send_modify(|s| s.stop = true);
         match &mut self.runner {
             Runner::Thread(thread) => {
