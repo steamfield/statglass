@@ -53,8 +53,8 @@ pub use statglass_session::{
     ConnectionStatus, DIAL_TIMEOUT_MS, Dialer, Endpoint, HELPER_COMMAND_NOT_ALLOWED,
     HOST_ID_UNREADABLE, HostClock, Mirror, MirrorAlertBatch, MirrorError, MirrorSink,
     PinnedHostKey, RemoteCommand, RemoteError, RemoteSource, Result, Route, RouteError,
-    RouteFailure, SUDO_MISSING, SshSession, StatusCallback, SudoSpace, SyncWatermark, Target,
-    UnreachableKind, network, page_from_wire, page_to_wire,
+    RouteFailure, SUDO_MISSING, SUDO_NOT_STARTED, SshSession, StatusCallback, SudoSpace,
+    SyncWatermark, Target, UnreachableKind, network, page_from_wire, page_to_wire,
 };
 pub use statglass_session::{MAX_TARGETS, command};
 pub use stdio::stdio_bridge;

@@ -44,6 +44,7 @@ Error model:
 | sudo refuses for another reason | same | "sudo on prod refused: <sudo's text>" |
 | sudo isn't installed | the agent's own marker line, same check; `Refused` | "sudo isn't installed on prod." |
 | The agent's host id is missing, unreadable or malformed | `identity::saved` returns an error for each; the agent prints a marker line with the reason and exits before sudo; `Refused` | "The agent on prod couldn't read its host id: <reason>" |
+| sudo is installed but this account can't start it | the agent prints `SUDO_NOT_STARTED` and the reason; `Refused` | "The agent on prod couldn't start sudo: Permission denied (os error 13)" |
 | The host can't be reached, or answers as another host | the existing handshake | the existing connection errors |
 | One route is refused by sudo and the other times out | `connect()`, which picks the cause the user has to act on, not `connect_routes()` | the refusal |
 | The sudo session drops while scanning, or while its report is open | the session's own loop: the stream ends, or the heartbeat rule every other session uses (`policy::heartbeat_lost`) says the host stopped answering | Status reads as failed until the next start or clear: "The sudo scan's connection to prod ended, so its report is gone." A folder or file read of that report is `Refused` with the same text, which makes the view read status again. The agent's own report shows if there is one. |
@@ -173,6 +174,7 @@ Test cases:
 Demo: a built agent in a temp folder on prod, driven by an ignored test in `crates/statglass-remote/tests/` over real SSH. It scans `/` through `sudo -n` and prints the size of `/home/rr`.
 Depends on: phase 1
 Scaffold: a68ec026
+Tag: deliver-disk-space-hidden-phase-2
 Test cases:
 
 - agent CLI: `space --stdio --sudo` and `space --stdio --host-id ID` parse. Both flags, neither, a bad id or a missing `--stdio` is a usage error.
@@ -239,7 +241,7 @@ Scaffold for this phase: `source/space.rs` with the `space_*` methods moved out 
 - Behavior: the phase 3 source cases. Status and report ask the open session first. A report id at or above `SUDO_REPORT_IDS` goes only to the session; lower ids and volumes go only to the agent. Report falls back to the agent's when the session has none or is lost. While connecting, status and report are the agent's.
   A lost session (it closed, or a call to it fails with `Transport`) is dropped at once and remembered with its volume: status is `Failed` for that volume with "The sudo scan's connection to <host's display name> ended, so its report is gone.", and a read of a sudo report is `Refused` with the same text, until the next start or clear.
   `space_start_sudo` refuses with "a scan is already running" when the agent is scanning (asked before any connection) or another sudo start is connecting. It reuses an open session. A session whose first start fails is dropped.
-- Entry points: `space_start`, `space_clear`, `space_cancel`, `RemoteSource::sleep`, `Control::stop`. Clear, a normal start, sleep and stop raise the generation and end the session; cancel raises it only while connecting. The start that finds its generation passed drops its new session and returns `Refused("The scan was cancelled")`. Sleep with a sudo report open leaves it lost, not forgotten.
+- Entry points: `space_start`, `space_clear`, `space_cancel`, `RemoteSource::sleep`, `Control::stop`. Clear, a normal start, sleep and stop raise the generation and end the session with `SudoSpace::close`, since a query in flight holds its own `Arc`; cancel raises it only while connecting. A start waits for its connection or for its generation to pass, whichever comes first, so an abandoned dial ends at once and doesn't refuse the next start; it then returns `Refused("The scan was cancelled")`. Sleep with a sudo report open leaves it lost, not forgotten.
 - Invalid inputs: a volume the root scan refuses; a host id that doesn't match (the existing handshake error); a sudo report id with no session.
 - Mutations: route a sudo report id to the agent; keep the session on clear; start the scan after a cancel that came while connecting; forget the lost state after one status read; dial while the agent scans.
 - Decisions already made: no lock is held across an await that dials or asks; the desktop command maps errors with `remote_error`; a local host refuses with "Only a Linux host can be scanned with sudo".
@@ -271,6 +273,8 @@ After phase 3, inline: `docs-site/src/content/docs/linux-hosts.md`, `plan/PROGRE
 - Phase 1 gate on 447ba2ed: `make check`, `make bindings-check`, `make mobile-rust-check` and `make mobile-check` on the Mac, 2071 Rust tests on prod. One Vitest failure in the first run is the flake under Follow-ups; the whole frontend suite passed on the rerun.
 - Lane 2/a merged after its lane review (opus: sound, one follow-up, applied: the process test now starts a scan, checks its report id is in the sudo range, and closes stdin with the walk running). Accepted: the Hello offers only `rows.stable-ids` and `query.v1`; a hang-up exits 0, silence or a protocol error exits 1; any other failure to start sudo prints `statglass-agent: starting sudo: <error>`; two sudo processes could share an id only if one started several scans within seconds of the next one's start.
 - Lane 2/b merged. Accepted: a host's Ping gets no Pong, as in source sessions; `ANSWER_WITHIN` moved to `calls.rs`; a wanted password wins over sudo's other lines, otherwise its first line that isn't the resolve warning is shown. `SudoSpace::open` starts its task on the caller's Tokio runtime, so phase 3 opens it on the app's.
+- Phase 2 gate on 96b28dc9: all Mac checks (3394 frontend tests, mobile, bindings), 2098 Rust tests on prod. Demo on prod with a stripped test build in a temporary folder, since removed: root read 999,012 items on `/` in 30.8 s with nothing denied, `/home/rr` 52.2 GB, Other 7.2 GB. Killing the client mid-scan ended both root processes within about 0.2 s.
+- Phase 2 review (opus: sound, 2 follow-ups, both applied before phase 3's scaffold). A sudo this account can't start would have read as an SSH login failure, so it has its own marker. `SudoSpace::close` ends a session while a query on it waits; phase 3 holds the session in an `Arc`, so dropping the slot alone would not.
 
 ## Follow-ups
 

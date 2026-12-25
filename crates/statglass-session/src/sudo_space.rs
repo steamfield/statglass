@@ -9,11 +9,12 @@ use statglass_schema::lock::LockExt;
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
 
-/// An open sudo session. Dropping it closes the stream, which ends the root process.
+/// An open sudo session. Closing or dropping it closes the stream, which ends the root
+/// process.
 pub struct SudoSpace {
     line: Arc<Mutex<Line>>,
     /// Owns the session, so aborting it releases the transport.
-    _task: AbortOnDrop,
+    task: AbortOnDrop,
 }
 
 impl SudoSpace {
@@ -40,7 +41,7 @@ impl SudoSpace {
         let task = tokio::spawn(run(session, guard, calls));
         Ok(Self {
             line,
-            _task: AbortOnDrop(task),
+            task: AbortOnDrop(task),
         })
     }
 
@@ -52,6 +53,12 @@ impl SudoSpace {
     /// answer `pick` doesn't take, or `Transport` once the session has ended.
     pub async fn ask<T>(&self, query: Query, pick: impl FnOnce(Answer) -> Option<T>) -> Result<T> {
         calls::accept(calls::call(&self.line, query, ANSWER_WITHIN).await?, pick)
+    }
+
+    /// Ends the session now, even while a query on it waits; that query fails as
+    /// `Transport`.
+    pub fn close(&self) {
+        self.task.0.abort();
     }
 
     /// Whether the session still has its host.

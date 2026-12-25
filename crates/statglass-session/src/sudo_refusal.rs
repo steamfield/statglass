@@ -8,6 +8,9 @@ pub const SUDO_MISSING: &str = "statglass-agent: sudo is not installed";
 /// How the line begins that `statglass-agent space --sudo` prints when it has no usable
 /// host id; `": "` and the reason follow.
 pub const HOST_ID_UNREADABLE: &str = "statglass-agent: cannot read the host id";
+/// How the line begins that `statglass-agent space --sudo` prints when it can't run a sudo
+/// that is there; `": "` and the reason follow.
+pub const SUDO_NOT_STARTED: &str = "statglass-agent: cannot start sudo";
 
 /// How `sudo -n` says that it would have to ask for a password.
 const PASSWORD_WANTED: [&str; 2] = [
@@ -33,10 +36,14 @@ fn agent_refusal(host: &str, stderr: &str) -> Option<String> {
         if line == SUDO_MISSING {
             return Some(format!("sudo isn't installed on {host}."));
         }
-        let reason = line.strip_prefix(HOST_ID_UNREADABLE)?.strip_prefix(": ")?;
-        Some(format!(
-            "The agent on {host} couldn't read its host id: {reason}"
-        ))
+        let after = |marker| line.strip_prefix(marker)?.strip_prefix(": ");
+        if let Some(reason) = after(HOST_ID_UNREADABLE) {
+            return Some(format!(
+                "The agent on {host} couldn't read its host id: {reason}"
+            ));
+        }
+        let reason = after(SUDO_NOT_STARTED)?;
+        Some(format!("The agent on {host} couldn't start sudo: {reason}"))
     })
 }
 

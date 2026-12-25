@@ -8,7 +8,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use statglass_proto::{Answer, ErrorCode, Hello, Message, Offer, Query};
-use statglass_remote::{HOST_ID_UNREADABLE, SUDO_MISSING};
+use statglass_remote::{HOST_ID_UNREADABLE, SUDO_MISSING, SUDO_NOT_STARTED};
 use statglass_schema::disk_space::SUDO_REPORT_IDS;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
@@ -199,6 +199,20 @@ async fn why_sudo_never_started_is_one_line_on_stderr() {
         );
         assert_eq!(home.files(), before, "it reads the id and never writes one");
     }
+}
+
+#[tokio::test]
+async fn a_sudo_this_account_may_not_run_is_said_on_stderr() {
+    let home = Home::new(Some(HOST)).with_sudo();
+    let sudo = home.0.path().join("bin/sudo");
+    std::fs::set_permissions(&sudo, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let output = home.command(&["--sudo"]).output().await.unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(!output.status.success());
+    assert!(
+        stderr.starts_with(&format!("{SUDO_NOT_STARTED}: ")),
+        "{stderr}"
+    );
 }
 
 #[tokio::test]

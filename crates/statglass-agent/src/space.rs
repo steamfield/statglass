@@ -10,7 +10,9 @@ use std::time::Duration;
 use anyhow::Context;
 use statglass_engine::disk_space::SpaceService;
 use statglass_engine::identity;
-use statglass_remote::{AgentEnv, AgentLayout, HOST_ID_UNREADABLE, RemoteError, SUDO_MISSING};
+use statglass_remote::{
+    AgentEnv, AgentLayout, HOST_ID_UNREADABLE, RemoteError, SUDO_MISSING, SUDO_NOT_STARTED,
+};
 use statglass_schema::HostId;
 
 /// How long the controller may send nothing before it counts as gone. It pings every 15 s;
@@ -19,8 +21,8 @@ const SILENCE: Duration = Duration::from_secs(90);
 
 /// Replaces this process with `sudo -n -- <this program> space --stdio --host-id <id>`,
 /// where the id is this account's saved one. Returns only when it can't, after one line on
-/// stderr that says why. The line begins with `SUDO_MISSING` or `HOST_ID_UNREADABLE` in the
-/// two cases the controller has words for.
+/// stderr that says why, beginning with one of the markers the controller reads:
+/// `SUDO_MISSING`, `HOST_ID_UNREADABLE` or `SUDO_NOT_STARTED`.
 pub fn through_sudo() -> ExitCode {
     let why = match saved_host_id() {
         Ok(host) => exec_sudo(host),
@@ -41,7 +43,7 @@ fn saved_host_id() -> anyhow::Result<HostId> {
 fn exec_sudo(host: HostId) -> String {
     let program = match std::env::current_exe() {
         Ok(program) => program,
-        Err(error) => return format!("statglass-agent: finding its own program: {error}"),
+        Err(error) => return format!("{SUDO_NOT_STARTED}: finding its own program: {error}"),
     };
     let error = Command::new("sudo")
         // Without a prompt: nobody is there to type a password.
@@ -54,7 +56,7 @@ fn exec_sudo(host: HostId) -> String {
     if error.kind() == ErrorKind::NotFound {
         SUDO_MISSING.to_owned()
     } else {
-        format!("statglass-agent: starting sudo: {error}")
+        format!("{SUDO_NOT_STARTED}: {error}")
     }
 }
 

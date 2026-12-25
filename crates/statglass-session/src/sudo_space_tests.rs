@@ -208,6 +208,22 @@ async fn dropping_the_session_closes_the_stream() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn closing_the_session_fails_the_query_waiting_on_it() {
+    let (space, mut host) = opened().await;
+    let (answered, ()) = tokio::join!(space.ask(Query::SpaceStatus, path), async {
+        request(&mut host).await;
+        space.close();
+        let mut rest = Vec::new();
+        tokio::time::timeout(Duration::from_secs(5), host.read_to_end(&mut rest))
+            .await
+            .expect("the host sees its input close")
+            .unwrap();
+    });
+    assert!(matches!(answered, Err(RemoteError::Transport(_))));
+    assert!(!space.is_open());
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_stream_that_ends_fails_the_query_waiting_on_it() {
     let (space, mut host) = opened().await;
     let (answered, ()) = tokio::join!(space.ask(Query::SpaceStatus, path), async {
@@ -276,6 +292,11 @@ fn each_refusal_says_what_to_do_about_it() {
             password,
         ),
         (SUDO_MISSING, "sudo isn't installed on prod."),
+        // Not an SSH login failure, whose text also says "Permission denied".
+        (
+            "statglass-agent: cannot start sudo: Permission denied (os error 13)",
+            "The agent on prod couldn't start sudo: Permission denied (os error 13)",
+        ),
     ];
     for (stderr, expected) in cases {
         match recognize("prod", stderr) {
