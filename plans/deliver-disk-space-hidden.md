@@ -221,6 +221,7 @@ Scaffold for this phase: module registrations in the agent's, session's and remo
 
 Demo: the phase 1 mock page, press "Scan with sudo", and `/home/ci` appears with its size.
 Depends on: phase 2
+Scaffold: 5d05772f
 Test cases:
 
 - source: calls route by report id. Status and report prefer the sudo session. A dropped session reads as failed until the next start or clear, and the agent's report comes back. A second sudo scan reuses a live session. Cancel reaches the session that is scanning.
@@ -229,8 +230,8 @@ Test cases:
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | crates/statglass-session/src/source/space.rs, crates/statglass-session/src/source/queries.rs, crates/statglass-session/src/source.rs, crates/statglass-session/src/source/control.rs, src-tauri/src/disk_space.rs | contracts, crates/statglass-session/src/sudo_space.rs | crates/statglass-session/src/source/space_tests.rs | opus | pending | | source::space tests pass |
-| b | S | packages/core/src/mock/disk-space.ts, packages/core/src/mock/disk-space-hosts.ts, packages/core/src/mock/disk-space-volumes.ts, src/app/hooks/use-disk-space.ts, src/app/routes/dashboard/disk-space/_components/space-view.tsx, src/app/routes/dashboard/disk-space/_components/space-report.tsx, src/app/routes/dashboard/disk-space/_components/space-summary.tsx | contracts, plan/design-system.md | src/app/routes/dashboard/disk-space/sudo-scan.test.tsx | opus | pending | | sudo-scan tests pass |
+| a | M | crates/statglass-session/src/source/space.rs, crates/statglass-session/src/source/queries.rs, crates/statglass-session/src/source.rs, crates/statglass-session/src/source/control.rs, src-tauri/src/disk_space.rs | contracts, crates/statglass-session/src/sudo_space.rs | crates/statglass-session/src/source/space_tests.rs | opus | running | deliver/disk-space-hidden-3a | source::space tests pass |
+| b | S | packages/core/src/mock/disk-space.ts, packages/core/src/mock/disk-space-hosts.ts, packages/core/src/mock/disk-space-volumes.ts, src/app/hooks/use-disk-space.ts, src/app/routes/dashboard/disk-space/_components/space-view.tsx, src/app/routes/dashboard/disk-space/_components/space-report.tsx, src/app/routes/dashboard/disk-space/_components/space-summary.tsx | contracts, plan/design-system.md | src/app/routes/dashboard/disk-space/sudo-scan.test.tsx | opus | running | deliver/disk-space-hidden-3b | sudo-scan tests pass |
 
 Scaffold for this phase: `source/space.rs` with the `space_*` methods moved out of `queries.rs` unchanged and `space_start_sudo(volume)` stubbed; the command `disk_space_start_sudo(host, volume)` with its registration and bindings; `diskSpaceStartSudo` in the contracts, the native transport, the mock's host routing and a mock stub that refuses; both test files.
 
