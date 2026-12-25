@@ -23,6 +23,7 @@ import {
   useSpaceSubtree,
 } from "../_hooks/use-space-report";
 import { useTableDestination } from "../_hooks/use-table-destination";
+import { otherHint } from "../_lib/hidden";
 import { canOpen } from "../_lib/space";
 import { ActiveFolderChange } from "./folder-change";
 import { SpaceMap } from "./space-map";
@@ -90,6 +91,7 @@ export function SpaceReportView({
     [clear, go]
   );
   const path = data?.path ?? [];
+  const hint = report && otherHint(report);
   function rescan() {
     nav.cancel();
     onRescan(
@@ -118,6 +120,7 @@ export function SpaceReportView({
         <ReportOverview
           status={status}
           report={report}
+          otherHint={hint}
           onCancel={onCancel}
           rescan={rescan}
           busy={busy}
@@ -159,6 +162,7 @@ export function SpaceReportView({
               sort={nav.sort}
               rows={data.children}
               total={data.total_bytes ?? 0}
+              otherHint={hint}
               hovered={hovered}
               onHover={setHovered}
               onOpen={open}
@@ -228,6 +232,7 @@ function Breadcrumb({
 function ReportOverview({
   status,
   report,
+  otherHint,
   onCancel,
   rescan,
   busy,
@@ -240,6 +245,7 @@ function ReportOverview({
 }: {
   status: SpaceScanStatus | null;
   report: SpaceReport | null;
+  otherHint: string | null;
   onCancel: () => void;
   rescan: () => void;
   busy: boolean;
@@ -294,6 +300,7 @@ function ReportOverview({
         >
           <SpaceMap
             subtree={subtree.data}
+            otherHint={otherHint}
             hovered={hovered}
             onHover={setHovered}
             onOpen={open}

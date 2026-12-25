@@ -5,16 +5,22 @@
  * the mount point is the name, nothing is protected, and "/" is the boot
  * volume. Sizes match the `disk.*` series in `mock/linux.ts`.
  */
-import type { SpaceVisibility, SpaceVolume } from "@core/generated/types";
+import type {
+  SpaceHiddenFolder,
+  SpaceVisibility,
+  SpaceVolume,
+} from "@core/generated/types";
 import {
   BOOT_PROTECTED,
   BOOT_SIBLINGS,
   BOOT_TOTAL,
   BOOT_TREE,
   BOOT_UNATTRIBUTED,
+  cacheFolder,
   EXTERNAL_TOTAL,
   EXTERNAL_TREE,
   EXTERNAL_UNATTRIBUTED,
+  type FolderSpec,
   type SpaceSpec,
   UNREADABLE,
 } from "./disk-space-fixture";
@@ -24,7 +30,10 @@ import type { ScenarioName } from "./fixtures";
 /** A scannable volume and what its scan finds. */
 export interface MockVolume {
   volume: SpaceVolume;
+  /** Everything on the volume, whoever may read it. */
   tree: SpaceSpec;
+  /** Folders of `tree` the scan's account can't read, relative to the root. */
+  denied: readonly string[];
   /** Other volumes in the same container (APFS only). */
   siblings: readonly { label: string; bytes: number }[];
   /** Folders the walk could not read: how many, and the first few. */
@@ -37,12 +46,16 @@ const HOME = "Users/riley";
 const GB = 1e9;
 const NONE = { count: 0, paths: [] } as const;
 
-const d = (name: string, kids: SpaceSpec[]): SpaceSpec => ({
+const d = (name: string, kids: SpaceSpec[]): FolderSpec => ({
   t: "dir",
   name,
   kids,
 });
-const l = (name: string, gb: number, files?: readonly string[]): SpaceSpec => ({
+const l = (
+  name: string,
+  gb: number,
+  files?: readonly string[]
+): FolderSpec => ({
   t: "leaf",
   name,
   bytes: gb * GB,
@@ -59,34 +72,116 @@ const s = (gb: number, count: number): SpaceSpec => ({
   count,
 });
 
-/** linux-tailscale's root btrfs: containers, Postgres and a media library. */
-const LINUX_ROOT_TREE = d("/", [
-  d("var", [
-    d("lib", [
-      d("docker", [
-        l("overlay2", 31.4, ["opendata-worker.layer", "postgres.layer"]),
-        l("volumes", 12.6, ["opendata-pg.data", "jellyfin-config.data"]),
+/** linux-tailscale's root btrfs with these home folders: containers and Postgres. */
+const linuxRootTree = (homes: SpaceSpec[]) =>
+  d("/", [
+    d("var", [
+      d("lib", [
+        d("docker", [
+          l("overlay2", 31.4, ["opendata-worker.layer", "postgres.layer"]),
+          l("volumes", 12.6, ["opendata-pg.data", "jellyfin-config.data"]),
+        ]),
+        l("pgsql", 21.8, ["16384.1", "16384", "000000010000002A00000041"]),
+        l("jellyfin", 4.2, ["library.db", "transcodes.bin"]),
+        s(1.3, 64),
       ]),
-      l("pgsql", 21.8, ["16384.1", "16384", "000000010000002A00000041"]),
-      l("jellyfin", 4.2, ["library.db", "transcodes.bin"]),
-      s(1.3, 64),
+      l("log", 2.4, ["journal.archive", "messages", "dnf.log"]),
+      l("cache", 3.1, ["dnf-metadata.solv", "libdnf5.cache"]),
     ]),
-    l("log", 2.4, ["journal.archive", "messages", "dnf.log"]),
-    l("cache", 3.1, ["dnf-metadata.solv", "libdnf5.cache"]),
+    d("home", homes),
+    d("usr", [l("lib", 4.8), l("lib64", 1.9), l("share", 2.3), l("bin", 0.6)]),
+    d("opt", [l("jellyfin", 0.9)]),
+    l("root", 0.3),
+    s(0.2, 18),
+  ]);
+
+/** What riley's home holds on every version of the volume. */
+const RILEY_HOME = [
+  l("projects", 6.2, ["census.parquet", "node_modules.tar"]),
+  l(".cache", 2.9),
+  s(0.4, 31),
+];
+
+/** riley is the only person on the host, with a media library. */
+const LINUX_ROOT_TREE = linuxRootTree([
+  d("riley", [
+    l("media", 38.6, ["concert-2025.mkv", "lectures.mkv", "family.mp4"]),
+    ...RILEY_HOME,
   ]),
-  d("home", [
-    d("riley", [
-      l("media", 38.6, ["concert-2025.mkv", "lectures.mkv", "family.mp4"]),
-      l("projects", 6.2, ["census.parquet", "node_modules.tar"]),
-      l(".cache", 2.9),
-      s(0.4, 31),
-    ]),
-  ]),
-  d("usr", [l("lib", 4.8), l("lib64", 1.9), l("share", 2.3), l("bin", 0.6)]),
-  d("opt", [l("jellyfin", 0.9)]),
-  l("root", 0.3),
-  s(0.2, 18),
 ]);
+
+/** A CI account's Rust build output, 38.6 GB like the media library it replaces. */
+const CI_BUILD_CACHE = cacheFolder(
+  d("sg-target", [
+    d("debug", [
+      l("deps", 15.2, [
+        "libstatglass_engine-7c1e0b5290ad41f3.rlib",
+        "libtauri-2f9ad0c4e81b6d57.rlib",
+        "statglass-91be6d3a0c47f528",
+      ]),
+      l("incremental", 6.8, ["dep-graph.bin", "query-cache.bin"]),
+      l("build", 2.1, ["libsqlite3.a", "libring_core.a"]),
+    ]),
+    d("release", [
+      l("deps", 11.9, [
+        "statglass-4e02c9d7b16fa835",
+        "libstatglass_store-d85f3b7a20c9e614.rlib",
+      ]),
+      l("build", 2.6, ["libsqlite3.a", "libring_core.a"]),
+    ]),
+  ])
+);
+
+/** The same volume shared with the CI account. */
+const LINUX_SHARED_ROOT_TREE = linuxRootTree([
+  d("ci", [d(".cache", [CI_BUILD_CACHE])]),
+  d("riley", RILEY_HOME),
+]);
+
+/** A scan as riley, who has sudo and met no folder it couldn't read. */
+const READS_EVERYTHING: SpaceVisibility = {
+  account: "riley",
+  denied: 0,
+  hidden: [],
+  sudo: "available",
+};
+
+/**
+ * Folders on the shared volume riley can't read, ranked like Rust's list:
+ * accounts' homes, then the folders nearest the root. The system folders hold
+ * next to nothing, so the tree counts them in its "smaller items".
+ */
+const HIDDEN_FROM_RILEY: SpaceHiddenFolder[] = [
+  { path: "/home/ci", owner: "ci" },
+  { path: "/root", owner: "root" },
+  { path: "/etc/audit", owner: "root" },
+  { path: "/etc/sudoers.d", owner: "root" },
+  { path: "/etc/ssh/sshd_config.d", owner: "root" },
+  { path: "/var/cache/ldconfig", owner: "root" },
+  { path: "/var/lib/NetworkManager", owner: "root" },
+  { path: "/var/lib/private", owner: "root" },
+  { path: "/var/log/audit", owner: "root" },
+];
+
+/** Every folder riley can't read, the unnamed small ones included. */
+const HIDDEN_COUNT = 35;
+
+const hiddenPaths = HIDDEN_FROM_RILEY.map((folder) => folder.path.slice(1));
+
+/** What a scan of the shared volume as riley, without sudo, leaves out. */
+const SCANNED_AS_RILEY: Pick<
+  MockVolume,
+  "denied" | "unreadable" | "visibility"
+> = {
+  denied: hiddenPaths,
+  // Rust lists these in walk order, not by rank.
+  unreadable: { count: HIDDEN_COUNT, paths: [...hiddenPaths].sort() },
+  visibility: {
+    ...READS_EVERYTHING,
+    denied: HIDDEN_COUNT,
+    hidden: HIDDEN_FROM_RILEY,
+  },
+};
 
 const LINUX_BOOT_TREE = d("/boot", [
   f("initramfs-6.17.12-400.asahi.fc41.aarch64+16k.img", 0.11),
@@ -119,9 +214,10 @@ function linux(
       protected: [],
     },
     tree,
+    denied: [],
     siblings: [],
     unreadable: NONE,
-    visibility: null,
+    visibility: READS_EVERYTHING,
   };
 }
 
@@ -140,6 +236,7 @@ function mac(scenarios: readonly ScenarioName[]): MockVolume[] {
       })),
     },
     tree: BOOT_TREE,
+    denied: [],
     siblings: BOOT_SIBLINGS,
     unreadable: { count: 312, paths: UNREADABLE },
     visibility: null,
@@ -154,6 +251,7 @@ function mac(scenarios: readonly ScenarioName[]): MockVolume[] {
       protected: [],
     },
     tree: EXTERNAL_TREE,
+    denied: [],
     siblings: [],
     unreadable: NONE,
     visibility: null,
@@ -161,11 +259,21 @@ function mac(scenarios: readonly ScenarioName[]): MockVolume[] {
   return scenarios.includes("disk-space-boot-only") ? [boot] : [boot, external];
 }
 
+/** The Linux root: 141 GB used of 155 GB, as the `disk.*` series say. */
+function linuxRoot(scenarios: readonly ScenarioName[]): MockVolume {
+  if (!scenarios.includes("disk-space-hidden"))
+    return linux("/", LINUX_ROOT_TREE, 155, 5.1);
+  return {
+    ...linux("/", LINUX_SHARED_ROOT_TREE, 155, 5.1),
+    ...SCANNED_AS_RILEY,
+  };
+}
+
+/** The volumes this host can scan, the boot volume first. */
 export function mockVolumes(scenarios: readonly ScenarioName[]): MockVolume[] {
   if (!scenarios.includes("linux")) return mac(scenarios);
   return [
-    // 141 GB used of 155 GB, as the `disk.*` series say.
-    linux("/", LINUX_ROOT_TREE, 155, 5.1),
+    linuxRoot(scenarios),
     linux("/boot", LINUX_BOOT_TREE, 1.0, 0.097),
     linux("/boot/efi", LINUX_EFI_TREE, 0.5, 0.008),
   ];

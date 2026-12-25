@@ -6,11 +6,23 @@
  */
 import type { SpaceHighlights } from "@core/generated/types";
 
+/** A folder of the mock tree. `cache` marks one that holds a `CACHEDIR.TAG` file. */
+export type FolderSpec = { name: string; cache?: boolean } & (
+  | { t: "dir"; kids: SpaceSpec[] }
+  | { t: "leaf"; bytes: number; files?: readonly string[] }
+);
+
+/** An entry of the mock tree, as written in the fixtures. */
 export type SpaceSpec =
-  | { t: "dir"; name: string; kids: SpaceSpec[] }
-  | { t: "leaf"; name: string; bytes: number; files?: readonly string[] }
+  | FolderSpec
   | { t: "file"; name: string; bytes: number }
   | { t: "smaller"; bytes: number; count: number };
+
+/** The same folder, marked as a cache. */
+export const cacheFolder = (folder: FolderSpec): FolderSpec => ({
+  ...folder,
+  cache: true,
+});
 
 const GB = 1e9;
 const d = (name: string, kids: SpaceSpec[]): SpaceSpec => ({
@@ -18,7 +30,11 @@ const d = (name: string, kids: SpaceSpec[]): SpaceSpec => ({
   name,
   kids,
 });
-const l = (name: string, gb: number, files?: readonly string[]): SpaceSpec => ({
+const l = (
+  name: string,
+  gb: number,
+  files?: readonly string[]
+): FolderSpec => ({
   t: "leaf",
   name,
   bytes: gb * GB,
@@ -68,7 +84,7 @@ export const BOOT_TREE: SpaceSpec = d("Macintosh HD", [
           s(0.3, 214),
         ]),
         d("statglass", [
-          l("target", 17.2, ["debug", "release", "deps"]),
+          cacheFolder(l("target", 17.2, ["debug", "release", "deps"])),
           l("node_modules", 1.4),
           s(0.1, 380),
         ]),

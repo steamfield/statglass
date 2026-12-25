@@ -3,6 +3,7 @@ import type {
   SpaceKind,
   SpaceNode,
   SpacePhase,
+  SpaceProtected,
   SpaceReport,
   SpaceScanStatus,
   SpaceSubtree,
@@ -35,10 +36,23 @@ const refuse = (message: string) => fail({ kind: "disk_space", message });
 
 interface Plan extends MockVolume {
   skipped: string[];
+  /** Folders left out of the tree, by root-relative path. */
   skip: Set<string>;
   /** Fraction of the scan at which the volume disappears, if it does. */
   ejectAt: number | null;
 }
+
+/** A scan of `spec` that leaves out `skipped` and what the account can't read. */
+const planScan = (
+  spec: MockVolume,
+  skipped: readonly SpaceProtected[],
+  ejectAt: number | null
+): Plan => ({
+  ...spec,
+  skipped: skipped.map((p) => p.label),
+  skip: new Set([...skipped.map((p) => p.key), ...spec.denied]),
+  ejectAt,
+});
 
 export class Scan {
   readonly root: Node;
@@ -126,7 +140,7 @@ export class Scan {
       done: t >= n.last,
       openable: n.kind === "folder" && m.bytes > 0,
       children: [],
-      cache: null,
+      cache: n.cache,
     };
   }
 
@@ -431,15 +445,13 @@ export function createMockDiskSpace(
           );
           running = new Scan(
             ++nextId,
-            {
-              ...spec,
-              skipped: skipped.map((p) => p.label),
-              skip: new Set(skipped.map((p) => p.key)),
-              ejectAt:
-                !spec.volume.is_boot && scenarios.includes("disk-space-eject")
-                  ? 0.4
-                  : null,
-            },
+            planScan(
+              spec,
+              skipped,
+              !spec.volume.is_boot && scenarios.includes("disk-space-eject")
+                ? 0.4
+                : null
+            ),
             now()
           );
           ended = null;
@@ -535,12 +547,7 @@ function seededScan(
   if (!spec) return null;
   return new Scan(
     1,
-    {
-      ...spec,
-      skipped: spec.volume.protected.map((p) => p.label),
-      skip: new Set(spec.volume.protected.map((p) => p.key)),
-      ejectAt: null,
-    },
+    planScan(spec, spec.volume.protected, null),
     finishedAt - MOCK_SCAN_MS
   );
 }
