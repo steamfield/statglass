@@ -171,6 +171,35 @@ describe("Scan with sudo (D-170)", () => {
     expect(screen.queryByText(/ · with sudo$/)).toBeNull();
   });
 
+  it("drops a sudo report whose connection ends soon after its scan", async () => {
+    const r = await scanned(undefined, makeQueryClient());
+    const own = await r.transport.diskSpaceReport("remote-linux");
+    await r.user.click(press("Scan with sudo"));
+    await r.finish();
+    expect(await screen.findByText(/ · with sudo$/)).toBeVisible();
+
+    const status = await r.transport.diskSpaceStatus("remote-linux");
+    if (status.status !== "ok") throw new Error("the mock has a status");
+    vi.spyOn(r.transport, "diskSpaceReport").mockResolvedValue(own);
+    vi.spyOn(r.transport, "diskSpaceStatus").mockResolvedValue({
+      status: "ok",
+      data: { ...status.data, phase: "failed", report_id: null, error: LOST },
+    });
+    vi.spyOn(r.transport, "diskSpacePath").mockResolvedValue({
+      status: "error",
+      error: { kind: "disk_space", message: LOST },
+    });
+    await r.user.click(
+      within(row(/^usr, /)).getByRole("button", {
+        name: "Copy the path of usr",
+      })
+    );
+    expect(
+      await screen.findByText(/35 folders riley can't read/)
+    ).toBeVisible();
+    expect(screen.queryByText(/ · with sudo$/)).toBeNull();
+  });
+
   it.each([
     ["the account read every folder", { denied: 0, hidden: [] }],
     ["the scan already ran as root", { sudo: "unneeded" as const }],

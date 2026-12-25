@@ -29,6 +29,9 @@ export function useSpaceReport(enabled: boolean, settledScan: number | null) {
     queryKey: diskSpaceKeys.report(host, settledScan),
     queryFn: () => unwrap(transport.diskSpaceReport(host)),
     enabled,
+    // Every state without a finished scan shares one key, so an answer from an
+    // earlier one is always read again.
+    ...(settledScan === null && { staleTime: 0 }),
     refetchOnWindowFocus: false,
   });
 }
