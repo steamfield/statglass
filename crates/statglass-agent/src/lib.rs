@@ -20,12 +20,13 @@ mod maintenance;
 mod pair;
 mod restricted;
 mod settings;
+mod space;
 #[cfg(test)]
 #[path = "../tests/support/lock_test.rs"]
 mod test_support;
 mod update;
 
-use cli::{Command, DeviceCommand};
+use cli::{Command, DeviceCommand, SpaceCommand};
 
 /// The update-transaction steps the reconnect integration test drives directly.
 pub mod transaction {
@@ -71,6 +72,10 @@ fn init_logging() {
 fn run(command: Command) -> anyhow::Result<ExitCode> {
     if let Command::Device(device) = &command {
         return run_device_command(device);
+    }
+    // It replaces this process, so nothing else may be running in it.
+    if command == Command::Space(SpaceCommand::Sudo) {
+        return Ok(space::through_sudo());
     }
     // Two workers: `set_interest` can block one for up to 200 ms while the engine
     // switches to its visible tick, which must not stall every other session.
@@ -244,7 +249,8 @@ async fn dispatch(command: Command) -> anyhow::Result<ExitCode> {
             println!("{}", reset?);
         }
         Command::Sample { seconds } => println!("{}", commands::sample(seconds).await?),
-        Command::Device(_) => anyhow::bail!("device commands run before the async runtime"),
+        Command::Space(SpaceCommand::Serve { host }) => return space::serve(host).await,
+        Command::Device(_) | Command::Space(_) => anyhow::bail!("runs before the async runtime"),
     }
     Ok(ExitCode::SUCCESS)
 }

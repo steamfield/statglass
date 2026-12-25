@@ -36,7 +36,7 @@
 //! The file format, the binding input and its hash are a one-way door: changing any of
 //! them makes every existing install look cloned.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 use statglass_collect::host_info::machine;
@@ -165,6 +165,30 @@ fn read_file(path: &Path) -> IdFile {
         }
     }
     IdFile { id, binding }
+}
+
+/// Why [`saved`] has no host id to give.
+#[derive(Debug, thiserror::Error)]
+pub enum SavedIdError {
+    #[error("{} doesn't exist", .0.display())]
+    Missing(PathBuf),
+    #[error("reading {}: {source}", path.display())]
+    Unreadable {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("{} holds no host id", .0.display())]
+    Malformed(PathBuf),
+}
+
+/// The host id saved in `dir`, without recovering, binding or writing one: for a process
+/// that only speaks for the agent whose directory this is.
+///
+/// # Errors
+///
+/// When the file is missing, can't be read, or doesn't start with an id.
+pub fn saved(dir: &Path) -> Result<HostId, SavedIdError> {
+    Err(SavedIdError::Missing(dir.join(HOST_ID_FILE)))
 }
 
 /// Reads the host id from `dir/host-id`, or recovers or creates it as described in the

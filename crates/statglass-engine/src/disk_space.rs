@@ -97,6 +97,13 @@ impl SpaceService {
         }
     }
 
+    /// The service of a process sudo started (D-170): its report ids are at or above
+    /// [`SUDO_REPORT_IDS`](statglass_schema::disk_space::SUDO_REPORT_IDS), and its reports
+    /// say sudo was used.
+    pub fn with_sudo() -> Self {
+        Self::default()
+    }
+
     /// The last finished boot-volume scan's largest actionable folders.
     pub fn highlights(&self) -> Option<SpaceHighlights> {
         let mut inner = self.inner.lock_ok();

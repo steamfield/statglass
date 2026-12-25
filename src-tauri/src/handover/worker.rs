@@ -256,7 +256,7 @@ pub(super) fn device_command(
             }
             sh_c(&script).map_err(|error| error.to_string())
         }
-        RemoteCommand::Restricted { .. } => {
+        RemoteCommand::Restricted { .. } | RemoteCommand::SudoSpace { .. } => {
             Err("A full SSH key is required to edit device access.".into())
         }
     }

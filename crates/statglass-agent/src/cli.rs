@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use anyhow::{Context, bail};
 use statglass_proto::pairing::{BundleRoute, BundleTarget};
 use statglass_remote::{AgentEnv, AgentLayout, AgentPaths, MAX_TARGETS};
+use statglass_schema::HostId;
 
 pub const USAGE: &str = "\
 usage: statglass-agent <command> [options]
@@ -11,6 +12,8 @@ usage: statglass-agent <command> [options]
 commands:
   run [--system] [--data-dir P] [--socket P]   sample this host and serve it on the socket
   serve --stdio [--system] [--socket P]        bridge stdin/stdout to the running daemon
+  space --stdio (--sudo | --host-id ID)        answer disk space queries on stdin/stdout; --sudo
+                                               does it as root through passwordless sudo
   status [--json] [--system] [--data-dir P] [--socket P]
   update --request [--system]                 request a host-owned update
   update-status --json [--system]              update policy and last result
@@ -100,9 +103,20 @@ pub enum Command {
     Sample {
         seconds: Option<u64>,
     },
+    /// Disk space queries on this process's own stdin and stdout (D-170).
+    Space(SpaceCommand),
     /// Pairing and paired-device commands, run before the async runtime starts.
     Device(DeviceCommand),
     Help,
+}
+
+/// The two halves of a sudo scan.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpaceCommand {
+    /// Start `Serve` through sudo, before the async runtime starts.
+    Sudo,
+    /// Answer as `host`.
+    Serve { host: HostId },
 }
 
 /// The commands that pair phones or serve them.
@@ -168,6 +182,8 @@ struct Parsed {
     scheduled: bool,
     request: bool,
     restart: bool,
+    sudo: bool,
+    host_id: Option<String>,
     device: Option<String>,
     key: Option<String>,
     name: Option<String>,
@@ -192,7 +208,7 @@ pub fn parse(args: &[String]) -> anyhow::Result<Command> {
         "install-unit" | "unit-templates" => accepts(true, true, true, false),
         "sample" => accepts(false, false, false, true),
         "restricted" | "authorize-key" => accepts(true, false, true, false),
-        "pair" | "devices" | "revoke-key" => accepts(false, false, false, false),
+        "space" | "pair" | "devices" | "revoke-key" => accepts(false, false, false, false),
         "help" | "--help" | "-h" => return Ok(Command::Help),
         other => bail!("unknown command {other:?}\n\n{USAGE}"),
     };
@@ -241,6 +257,7 @@ pub fn parse(args: &[String]) -> anyhow::Result<Command> {
             }
             Command::Serve(p.at)
         }
+        "space" => Command::Space(parse_space(&p)?),
         "status" => {
             positional(0)?;
             Command::Status(p.at)
@@ -278,6 +295,25 @@ pub fn parse(args: &[String]) -> anyhow::Result<Command> {
             Command::Version
         }
     })
+}
+
+fn parse_space(p: &Parsed) -> anyhow::Result<SpaceCommand> {
+    if !p.positional.is_empty() {
+        bail!("space: unexpected arguments {:?}", p.positional);
+    }
+    if !p.stdio {
+        bail!("space: only --stdio is supported");
+    }
+    match (p.sudo, p.host_id.as_deref()) {
+        (true, None) => Ok(SpaceCommand::Sudo),
+        (false, Some(id)) => Ok(SpaceCommand::Serve {
+            host: HostId(
+                id.parse()
+                    .with_context(|| format!("space: --host-id {id:?} is not a host id"))?,
+            ),
+        }),
+        _ => bail!("space: choose --sudo or --host-id ID"),
+    }
 }
 
 fn parse_sample(positional: &[String]) -> anyhow::Result<Command> {
@@ -391,7 +427,9 @@ fn parse_flags(name: &str, rest: &[String], flags: Accepts) -> anyhow::Result<Pa
             "--data-dir" if flags.data_dir => p.at.data_dir = Some(value("--data-dir")?),
             "--socket" if flags.socket => p.at.socket = Some(value("--socket")?),
             "--json" if flags.json => {}
-            "--stdio" if name == "serve" => p.stdio = true,
+            "--stdio" if matches!(name, "serve" | "space") => p.stdio = true,
+            "--sudo" if name == "space" => p.sudo = true,
+            "--host-id" if name == "space" => p.host_id = Some(text(&mut args, "--host-id")?),
             "--purge" if name == "uninstall" => p.purge = true,
             "--scheduled" if name == "update" => p.scheduled = true,
             "--request" if name == "update" => p.request = true,
@@ -465,6 +503,34 @@ mod tests {
         );
         assert!(parse_str("serve").is_err());
         assert!(parse_str("serve --stdio --data-dir /d").is_err());
+    }
+
+    #[test]
+    fn space_takes_sudo_or_a_host_id() {
+        let id = "5ea6e7f4-2f3c-4a06-9f0e-0d0c1fb0a7c1";
+        assert_eq!(
+            parse_str("space --stdio --sudo").unwrap(),
+            Command::Space(SpaceCommand::Sudo)
+        );
+        assert_eq!(
+            parse_str(&format!("space --stdio --host-id {id}")).unwrap(),
+            Command::Space(SpaceCommand::Serve {
+                host: HostId(id.parse().unwrap())
+            })
+        );
+        for bad in [
+            "space",
+            "space --stdio",
+            "space --sudo",
+            "space --stdio --host-id",
+            "space --stdio --host-id prod",
+            "space --stdio --sudo /",
+            "space --stdio --sudo --system",
+        ] {
+            assert!(parse_str(bad).is_err(), "{bad}");
+        }
+        assert!(parse_str(&format!("space --stdio --sudo --host-id {id}")).is_err());
+        assert!(parse_str(&format!("space --host-id {id}")).is_err());
     }
 
     #[test]

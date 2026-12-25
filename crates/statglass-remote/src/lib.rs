@@ -19,6 +19,7 @@ pub mod rr;
 pub mod scope;
 mod server;
 mod socket;
+mod space_server;
 pub mod ssh_config;
 mod stdio;
 #[cfg(test)]
@@ -43,15 +44,17 @@ pub use socket::{
     ControlRequest, ControlResponse, SocketPaths, bind_private, control_request, same_uid,
     serve_control,
 };
+pub use space_server::serve_space;
 pub use statglass_proto::RemoteInterest;
 pub(crate) use statglass_session::codec;
 pub use statglass_session::wire::status_to_wire;
 pub use statglass_session::{
     AGENT_COMMAND_NOT_ALLOWED, AGENT_NOT_RUNNING, AlertListener, ConnectionFailureKind,
-    ConnectionStatus, DIAL_TIMEOUT_MS, Dialer, Endpoint, HELPER_COMMAND_NOT_ALLOWED, HostClock,
-    Mirror, MirrorAlertBatch, MirrorError, MirrorSink, PinnedHostKey, RemoteCommand, RemoteError,
-    RemoteSource, Result, Route, RouteError, RouteFailure, SshSession, StatusCallback,
-    SyncWatermark, Target, UnreachableKind, network, page_from_wire, page_to_wire,
+    ConnectionStatus, DIAL_TIMEOUT_MS, Dialer, Endpoint, HELPER_COMMAND_NOT_ALLOWED,
+    HOST_ID_UNREADABLE, HostClock, Mirror, MirrorAlertBatch, MirrorError, MirrorSink,
+    PinnedHostKey, RemoteCommand, RemoteError, RemoteSource, Result, Route, RouteError,
+    RouteFailure, SUDO_MISSING, SshSession, StatusCallback, SudoSpace, SyncWatermark, Target,
+    UnreachableKind, network, page_from_wire, page_to_wire,
 };
 pub use statglass_session::{MAX_TARGETS, command};
 pub use stdio::stdio_bridge;

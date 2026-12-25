@@ -29,7 +29,7 @@ mod long_link_tests;
 mod page_size;
 #[cfg(test)]
 mod phone_tests;
-mod policy;
+pub(crate) mod policy;
 mod process_pace;
 mod queries;
 mod quiesce;
