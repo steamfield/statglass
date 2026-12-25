@@ -42,6 +42,7 @@ impl Stream {
                 if was_idle && !self.display_idle {
                     self.catch_up()?;
                 }
+                self.refill_changed()?;
             }
             BusMsg::Processes(p) => self.on_processes(p.ts_ms, &p.rows)?,
             // Each app delivers events through its own event path. The desktop sends
@@ -71,7 +72,7 @@ impl Stream {
                     return;
                 }
                 let s = self.feed.hub().subscribe();
-                if self.catch_up().is_err() {
+                if self.catch_up().is_err() || self.refill_changed().is_err() {
                     return;
                 }
                 sub = Some(s);
@@ -100,7 +101,7 @@ impl Stream {
                     Recv::Lagged(n) => {
                         // The hub's ring has what the bus dropped.
                         tracing::debug!(host = %self.feed.host(), lost = n, "live channel lagged");
-                        if self.catch_up().is_err() {
+                        if self.catch_up().is_err() || self.refill_changed().is_err() {
                             return;
                         }
                     }

@@ -1619,7 +1619,7 @@ mod pending;
 async fn a_window_waits_for_a_pending_refill_and_the_refill_ends_the_wait() {
     let feed = FakeFeed::new();
     let l = layout(1, 1);
-    feed.hub.set_refill_pending(true);
+    feed.hub.set_pending_refill(Refill::Promised);
     for ts in [19_000, 20_000] {
         feed.tick(&l, ts, 1.0);
     }
@@ -1652,7 +1652,7 @@ async fn a_window_waits_for_a_pending_refill_and_the_refill_ends_the_wait() {
     };
     feed.step();
     assert!(feed.hub.refill(&history, 1) > 0);
-    feed.hub.set_refill_pending(false);
+    feed.hub.set_pending_refill(Refill::None);
     feed.tick(&l, 21_000, 7.0);
     let after = drain(&rx).await;
     assert_eq!(
@@ -1668,7 +1668,7 @@ async fn a_window_waits_for_a_pending_refill_and_the_refill_ends_the_wait() {
 async fn a_refill_that_adds_nothing_still_ends_the_wait() {
     let feed = FakeFeed::new();
     let l = layout(1, 1);
-    feed.hub.set_refill_pending(true);
+    feed.hub.set_pending_refill(Refill::Promised);
     feed.tick(&l, 20_000, 1.0);
     let (s, rx, _) = sink();
     let reg = registry(&["phone"]);
@@ -1683,7 +1683,7 @@ async fn a_refill_that_adds_nothing_still_ends_the_wait() {
         "{waiting:?}"
     );
 
-    feed.hub.set_refill_pending(false);
+    feed.hub.set_pending_refill(Refill::None);
     feed.tick(&l, 22_000, 3.0);
     assert_eq!(drain(&rx).await, ["plan 0 None", "frame 1 @22000"]);
     feed.tick(&l, 23_000, 4.0);
@@ -1696,7 +1696,7 @@ async fn a_refill_that_adds_nothing_still_ends_the_wait() {
 async fn a_refill_that_never_comes_ends_the_wait_after_the_bound() {
     let feed = FakeFeed::new();
     let l = layout(1, 1);
-    feed.hub.set_refill_pending(true);
+    feed.hub.set_pending_refill(Refill::Promised);
     feed.tick(&l, 20_000, 1.0);
     let (s, rx, _) = sink();
     let reg = registry(&["phone"]);
@@ -1727,7 +1727,7 @@ async fn a_refill_that_never_comes_ends_the_wait_after_the_bound() {
 async fn a_frame_from_before_the_refill_restarts_on_the_new_timeline() {
     let feed = FakeFeed::new();
     let l = layout(1, 1);
-    feed.hub.set_refill_pending(true);
+    feed.hub.set_pending_refill(Refill::Promised);
     feed.tick(&l, 20_000, 1.0);
     let (s, rx, _) = sink();
     let reg = registry(&["phone"]);
@@ -1756,7 +1756,7 @@ async fn a_frame_from_before_the_refill_restarts_on_the_new_timeline() {
         gaps: Vec::new(),
     };
     assert!(feed.hub.refill(&history, 1) > 0);
-    feed.hub.set_refill_pending(false);
+    feed.hub.set_pending_refill(Refill::None);
     let after = drain(&rx).await;
     assert!(
         after.iter().all(|m| !m.starts_with("plan 0")),

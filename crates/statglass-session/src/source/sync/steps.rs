@@ -77,7 +77,6 @@ impl Session<'_> {
             Asked::Head(_) | Asked::Tier { .. } => "history request timed out",
         };
         self.request_failed(asked, error.into());
-        self.sync_refill_pending();
         Ok(())
     }
 
@@ -105,8 +104,12 @@ impl Session<'_> {
         self.history_trouble(error);
     }
 
+    /// Reports `error`. Open windows stop waiting for a refill: it may still land, but
+    /// nothing says when.
     fn history_trouble(&mut self, error: String) {
         self.watermark_failed = false;
+        self.refill_failed = true;
+        self.sync_refill_pending();
         self.status.history_error = Some(error);
         self.publish_status();
     }

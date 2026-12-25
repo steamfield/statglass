@@ -140,7 +140,7 @@ export class MockChannels {
       sub.onMsg({
         kind: "backfill_plan",
         recent_rows: h.recentRows,
-        earlier_start_ms: h.earlierStart,
+        earlier_start_ms: h.earlierStart ?? h.waitFrom,
       });
     if (h.recentRows > 0) this.sendLayout(sub);
     for (const msg of h.recent) sub.onMsg(msg);
@@ -159,7 +159,14 @@ export class MockChannels {
     const inWindow = this.ring.rows.filter((r) => r.ts >= newest - backfillMs);
     const recentFrom = newest - RECENT_MS;
     const recent = segments(inWindow.filter((r) => r.ts >= recentFrom));
-    const older = segments(inWindow.filter((r) => r.ts < recentFrom));
+    const before = inWindow.filter((r) => r.ts < recentFrom);
+    // Rust's `catch_up` waits for a refill that is still to come unless the older rows
+    // measured something: they aren't sent, and the plan names the window's whole range.
+    const waits =
+      backfillMs > 0 &&
+      this.ring.refillPending &&
+      !before.some((r) => r.values.some((v) => v !== null));
+    const older = segments(waits ? [] : before);
     const chunks: HistoryRow[][] = [];
     for (const seg of older) chunks.push(...chunked(seg));
     // Newest first: Rust chunks each segment from its start, then reverses delivery.
@@ -169,9 +176,8 @@ export class MockChannels {
       recent: recent.map((seg) => this.rowsMsg("backfill", seg, sub)),
       earlier: chunks.map((seg) => this.rowsMsg("backfill_earlier", seg, sub)),
       earlierRows: chunks.reduce((n, c) => n + c.length, 0),
-      earlierStart: chunks.length
-        ? (chunks[chunks.length - 1]?.[0]?.ts ?? null)
-        : null,
+      earlierStart: chunks[chunks.length - 1]?.[0]?.ts ?? null,
+      waitFrom: waits ? newest - backfillMs : null,
     };
   };
   readonly sendEarlier = (sub: LiveSub) => {

@@ -286,7 +286,7 @@ impl MirrorSink for FakeMirror {
 pub(super) struct Phone {
     pub(super) source: Arc<RemoteSource>,
     pub(super) dial: mpsc::UnboundedReceiver<Dial>,
-    live: statglass_engine::LiveHub,
+    pub(super) live: statglass_engine::LiveHub,
     pub(super) status: watch::Receiver<ConnectionStatus>,
     pub(super) published: Arc<Mutex<Vec<ConnectionStatus>>>,
 }
@@ -450,7 +450,76 @@ async fn a_refill_is_promised_before_live_detail_reaches_the_session() {
     for _ in 0..10 {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert!(phone.live.refill_pending());
+    assert_eq!(phone.live.pending_refill(), Refill::Promised);
+}
+
+/// The desktop's ring holds only summary frames until live detail refills it from the
+/// mirror, so its windows wait for that refill as the phone's do.
+#[tokio::test(start_paused = true)]
+async fn a_host_with_a_mirror_promises_its_refill_too() {
+    let mut desktop = Phone::new(Route::Lan, Some(FakeMirror::new(MINUTE_TIERS)));
+    let _handle = desktop.start();
+    let mut dial = desktop.connect().await;
+    history_available(&mut dial.peer).await;
+    sync_request(&mut dial.peer, Tier::M15).await;
+    assert_eq!(desktop.live.pending_refill(), Refill::Promised);
+}
+
+/// A window opened while the first connection is being made waits for its history. Once
+/// that fails nothing says when the host will answer, so the window stops waiting until
+/// it does.
+#[tokio::test(start_paused = true)]
+async fn the_first_dial_promises_a_refill_until_it_fails_and_the_next_connection_does_again() {
+    let mut desktop = Phone::new(Route::Lan, Some(FakeMirror::new(MINUTE_TIERS)));
+    let _handle = desktop.start();
+    let first = desktop.next_dial().await;
+    assert_eq!(desktop.live.pending_refill(), Refill::Promised);
+
+    drop(first);
+    desktop
+        .status
+        .wait_for(|status| status.error.is_some())
+        .await
+        .unwrap();
+    assert_eq!(desktop.live.pending_refill(), Refill::None);
+    let mut second = desktop.next_dial().await;
+    assert_eq!(desktop.live.pending_refill(), Refill::None);
+
+    greet(&mut second.peer).await;
+    desktop
+        .status
+        .wait_for(|status| status.connected)
+        .await
+        .unwrap();
+    assert_eq!(desktop.live.pending_refill(), Refill::Promised);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_host_without_history_or_a_sleeping_mac_promises_no_refill() {
+    let mut desktop = Phone::new(Route::Lan, Some(FakeMirror::new(MINUTE_TIERS)));
+    let handle = desktop.start();
+    let mut dial = desktop.connect().await;
+    // A window can open and close before the host says whether it keeps history.
+    for detail in [true, false] {
+        handle.control().set_detail_interest(detail);
+        assert!(matches!(read(&mut dial.peer).await, Message::Interest(i) if i.detail == detail));
+        assert_eq!(desktop.live.pending_refill(), Refill::Promised);
+    }
+    send(
+        &mut dial.peer,
+        Message::SourceStatus(SourceStatus::default()),
+    )
+    .await;
+    silence(&mut dial.peer).await;
+    assert_eq!(desktop.live.pending_refill(), Refill::None);
+
+    history_available(&mut dial.peer).await;
+    sync_request(&mut dial.peer, Tier::M15).await;
+    assert_eq!(desktop.live.pending_refill(), Refill::Promised);
+    desktop.source.sleep();
+    eof(&mut dial.peer).await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert_eq!(desktop.live.pending_refill(), Refill::None);
 }
 
 /// The phone keeps no mirror (D-154), so live detail asks the host for its recent rows
@@ -469,8 +538,9 @@ async fn phone_detail_refills_the_ring_from_recent_rows_once() {
         panic!("expected a recent-rows request, not a sync");
     };
     assert_eq!(to_ms - from_ms, 300_000, "five minutes of recent rows");
-    assert!(
-        phone.live.refill_pending(),
+    assert_eq!(
+        phone.live.pending_refill(),
+        Refill::Coming,
         "open windows wait for the refill"
     );
     let complete_to_ms = to_ms - to_ms.rem_euclid(10_000);
@@ -515,7 +585,11 @@ async fn phone_detail_refills_the_ring_from_recent_rows_once() {
         [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
         "one ring row per bucket"
     );
-    assert!(!phone.live.refill_pending(), "the refill ends the wait");
+    assert_eq!(
+        phone.live.pending_refill(),
+        Refill::None,
+        "the refill ends the wait"
+    );
 
     // Detail stays on: the ring is filled, so the phone answers pings and asks for nothing.
     for _ in 0..4 {
@@ -620,6 +694,7 @@ async fn a_panicking_mirror_write_publishes_one_internal_failure() {
     assert_eq!(status.failure_kind, Some(ConnectionFailureKind::Internal));
     assert!(!status.retrying && !status.dialing);
     assert_eq!(status.next_attempt_ms, None);
+    assert_eq!(phone.live.pending_refill(), Refill::None);
     eof(&mut dial.peer).await;
     assert!(timeout(WAIT, phone.dial.recv()).await.is_err());
     assert_eq!(

@@ -8,6 +8,12 @@ import { MockGenerator } from "./generator";
 import { mockGaps } from "./history";
 import { burstsAt } from "./net-apps";
 import { holdsOf } from "./protocol";
+
+/** How often a host sends its summary while no window watches it. */
+const SUMMARY_MS = 5_000;
+/** How long after the first subscribe the refill lands. */
+const REFILL_MS = 4_000;
+
 export class MockRing {
   readonly gen: MockGenerator;
   readonly caps: ReturnType<typeof capabilities>;
@@ -19,6 +25,11 @@ export class MockRing {
   clockOffset = 0;
   layoutNo = 1;
   timeline = 0;
+  /**
+   * The measured rows of a host no window has watched (`remote-first-visit`), and
+   * when they replace the ring's summary rows; null once they have.
+   */
+  private refill: { rows: HistoryRow[]; dueMs: number | null } | null = null;
   private en0Rx: number;
   private en0Tx: number;
   private rxTotal: number;
@@ -75,11 +86,40 @@ export class MockRing {
       (r) =>
         !closedGaps.some((g) => r.ts >= g.start_ms && r.ts < (g.end_ms ?? 0))
     );
+    if (flags.linux && options.scenarios?.includes("remote-first-visit")) {
+      this.refill = { rows: this.rows, dueMs: null };
+      this.rows = this.rows
+        .filter((r) => (startMs - r.ts) % SUMMARY_MS === 0)
+        .map((r) => ({
+          ...r,
+          interval: SUMMARY_MS,
+          values: r.values.map(() => null),
+        }));
+    }
 
     this.caps = capabilities(flags, gen.seriesPerModule());
     this.rxIdx = gen.keys.flatMap((k, i) => (k.metric === "net.rx" ? [i] : []));
     this.txIdx = gen.keys.flatMap((k, i) => (k.metric === "net.tx" ? [i] : []));
   }
+  /** Whether stored history is still to replace the ring's rows (`LiveHub::pending_refill`). */
+  get refillPending(): boolean {
+    return this.refill !== null;
+  }
+  /** A window watches the host: it is asked for the history its ring lacks. */
+  readonly watch = () => {
+    if (this.refill) this.refill.dueMs ??= this.now() + REFILL_MS;
+  };
+  /** Once the asked-for history is due it replaces the ring's rows, on a new timeline. */
+  readonly landRefill = () => {
+    const refill = this.refill;
+    if (!refill || refill.dueMs === null || this.now() < refill.dueMs) return;
+    this.refill = null;
+    this.timeline++;
+    const newest = refill.rows[refill.rows.length - 1]?.ts ?? this.startMs;
+    this.rows = [...refill.rows, ...this.rows.filter((r) => r.ts > newest)].map(
+      (r) => ({ ...r, timeline: this.timeline })
+    );
+  };
   /**
    * `ms` on the ring's grid: its start plus whole steps of the backfill's
    * interval, or of `intervalMs` when that is shorter, so a row taken

@@ -230,12 +230,6 @@ impl<'a> HistorySync<'a> {
             abandoned: None,
         });
     }
-
-    /// A recent request was given up on, and its reply may still come.
-    pub(super) fn recent_abandoned(&self) -> bool {
-        self.outstanding
-            .is_some_and(|o| o.asked == Asked::Recent && o.abandoned.is_some())
-    }
 }
 
 impl Session<'_> {

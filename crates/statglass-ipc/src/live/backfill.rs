@@ -1,5 +1,6 @@
 //! Initial and resumed ring backfill, plus delivery of older chunks.
 use super::*;
+use statglass_engine::Refill;
 
 /// Splits `seg` at `at_ms`: rows before it, rows at or after it.
 fn split_segment(
@@ -42,7 +43,48 @@ fn chunks(seg: BackfillSegment) -> Vec<BackfillSegment> {
     out
 }
 
+/// Whether any row of `seg` measured any series.
+fn measured(seg: &BackfillSegment) -> bool {
+    seg.rows
+        .iter()
+        .any(|row| row.iter().any(|value| value.is_finite()))
+}
+
 impl Stream {
+    /// Ends the wait for a refill that landed, added nothing or did not come in time.
+    /// Returns whether the ring restarted on a new timeline, whose own plan and rows then
+    /// went out.
+    pub(super) fn end_refill_wait(&mut self) -> Result<bool, Closed> {
+        self.awaiting_refill = None;
+        let anchor = self.feed.hub().backfill_anchor();
+        if anchor.is_some_and(|(_, ring)| Some(ring) != self.timeline) {
+            self.catch_up()?;
+            self.sent_until = i64::MIN;
+            self.last_frame_ts = None;
+            return Ok(true);
+        }
+        self.send_plan(&[], None)?;
+        Ok(false)
+    }
+
+    /// Follows the source's word on its refill: a stream that waits stops once none is
+    /// coming, and one that has nothing to show starts to wait once one is.
+    pub(super) fn refill_changed(&mut self) -> Result<(), Closed> {
+        let hub = self.feed.hub();
+        let refill = hub.pending_refill();
+        if self.awaiting_refill.is_some() {
+            if refill == Refill::None {
+                self.end_refill_wait()?;
+            }
+        } else if refill != Refill::None
+            && self.last_ts.is_none()
+            && hub.backfill_anchor().is_none()
+        {
+            self.catch_up()?;
+        }
+        Ok(())
+    }
+
     fn send_plan(&self, segs: &[BackfillSegment], earlier: Option<i64>) -> Result<(), Closed> {
         let recent_rows = segs
             .iter()
@@ -98,9 +140,16 @@ impl Stream {
         let mut out = CatchUp::default();
         let feed = Arc::clone(&self.feed);
         let hub = feed.hub();
+        let refilling = self.backfill_ms > 0 && hub.pending_refill() != Refill::None;
         // "Now" on the source's clock: the latest frame, or warm history
         // before the first frame (D-066, D-097).
         let Some((anchor, timeline)) = hub.backfill_anchor() else {
+            // Still connecting. The window only learns that it waits, so this device's
+            // clock can stand in for the source's.
+            if refilling {
+                self.awaiting_refill = Some(FROM_FIRST_FRAME);
+                self.send_plan(&[], Some(statglass_engine::wall_ms() - self.backfill_ms))?;
+            }
             return Ok(out);
         };
         let mut since = anchor - self.backfill_ms;
@@ -142,15 +191,20 @@ impl Stream {
             earlier.extend(old);
             recent.extend(new);
         }
+        // A source still to refill its ring has more history than the ring holds: the
+        // window waits for the whole range, which arrives on a new timeline. Rows that
+        // measured nothing (summary frames, sent while no window watched) are not that
+        // history, and sending them as the older chunks would end the wait.
+        let waits = refilling && !earlier.iter().any(measured);
+        if waits {
+            earlier.clear();
+        }
         // Every layout the older chunks use is announced first, so the last `Layout`
         // before the frames is the current one.
         for seg in &earlier {
             self.send_layout(&seg.layout)?;
         }
         out.earlier_start = earlier.first().map(|s| s.start_ms);
-        // A source still to refill its ring has more history than the ring holds: the
-        // window waits for the whole range, which arrives on a new timeline.
-        let waits = out.earlier_start.is_none() && self.backfill_ms > 0 && hub.refill_pending();
         self.awaiting_refill = waits.then(|| anchor + REFILL_WAIT_MS);
         let wait_from = waits.then(|| anchor - self.backfill_ms);
         self.send_plan(&recent, out.earlier_start.or(wait_from))?;

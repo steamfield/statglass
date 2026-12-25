@@ -2,9 +2,10 @@
 //! and the live ring they refill.
 use super::sync::Asked;
 use super::*;
+use statglass_engine::Refill;
 use statglass_proto::{WireBucket, WireLayout};
 
-/// How soon a session without a mirror asks again for the rows its ring is missing.
+/// How soon a session asks again for the rows its ring is missing.
 const RING_RETRY: Duration = Duration::from_secs(5);
 /// How much longer than its interval a frame may take before the ring has a hole worth
 /// refilling.
@@ -18,9 +19,15 @@ impl Session<'_> {
             let control = self.control.borrow();
             (control.interest.detail, control.recent_interest)
         };
-        let period = if recent && !detail { 15 } else { 30 };
         let due = if self.source.mirror.is_some() {
-            (detail || recent) && self.last_recent.elapsed() >= Duration::from_secs(period)
+            // A window that just opened waits for its refill, so the request does not sit
+            // out the rest of the period since the Hosts page last asked.
+            let period = if detail && !self.ring_filled && !self.refill_failed {
+                RING_RETRY
+            } else {
+                Duration::from_secs(if detail { 30 } else { 15 })
+            };
+            (detail || recent) && self.last_recent.elapsed() >= period
         } else {
             // Without a mirror the snapshot only refills the live ring, once per stretch
             // of live detail; a failed request is tried again after a short pause.
@@ -123,6 +130,8 @@ impl Session<'_> {
             .await
             .map_err(|e| RemoteError::Transport(e.to_string()))?;
         let Some(history) = history else {
+            self.refill_failed = true;
+            self.sync_refill_pending();
             return Ok(());
         };
         self.ring_filled = true;
@@ -132,12 +141,14 @@ impl Session<'_> {
             self.timeline = timeline;
             tracing::info!(host = %self.source.record.id, added, "live ring refilled from the mirror");
         }
+        self.sync_refill_pending();
         Ok(())
     }
 
     /// Has the next recent snapshot refill the live ring once more.
     pub(super) fn want_ring_refill(&mut self) {
         self.ring_filled = false;
+        self.refill_failed = false;
         self.sync_refill_pending();
     }
 
@@ -207,16 +218,19 @@ impl Session<'_> {
     }
 
     /// Tells open windows whether the ring still waits on a refill from the host's
-    /// recent rows (D-159): a session without a mirror whose host keeps history, before
-    /// its refill for this stretch of detail has run or its request has timed out. It
-    /// does not wait for live detail to be on: a screen subscribes before its demand
-    /// reaches the session, and a window that never sees the refill (detail withheld on
-    /// cellular) stops waiting after [`statglass_ipc`]'s bound.
+    /// history (D-159, D-171): until the one for this stretch of detail has run, unless
+    /// the host keeps no history or the attempt failed. It does not wait for live detail
+    /// to be on: a screen subscribes before its demand reaches the session, and a window
+    /// that never sees the refill (detail withheld on cellular) stops waiting after
+    /// [`statglass_ipc`]'s bound.
     pub(super) fn sync_refill_pending(&self) {
-        let pending = self.source.mirror.is_none()
-            && self.history_available
-            && !self.ring_filled
-            && !self.sync.recent_abandoned();
-        self.sink.live.set_refill_pending(pending);
+        let refill = if !self.history_available || self.ring_filled || self.refill_failed {
+            Refill::None
+        } else if self.control.borrow().interest.detail {
+            Refill::Coming
+        } else {
+            Refill::Promised
+        };
+        self.sink.live.set_pending_refill(refill);
     }
 }

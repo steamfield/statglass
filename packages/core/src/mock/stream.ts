@@ -50,6 +50,7 @@ export class MockStream {
     this.docker.tick();
     if (this.power.status.paused || this.ring.flags.stale) return;
     this.ticks++;
+    this.ring.landRefill();
     if (this.ring.flags.clockStep && this.ticks === 11)
       this.stepClock(-300_000);
     if (this.ring.flags.hiddenResume && this.ticks === 11) {
@@ -307,6 +308,7 @@ export class MockStream {
     onMsg({ kind: "caps", capabilities: this.ring.caps });
     // Rust's registry only catches up visible windows (live/registry.rs).
     const h = this.power.windowVisible ? this.channels.fresh(sub) : null;
+    this.ring.watch();
     this.ensureTimer();
     const first = h?.recent[0];
     return {

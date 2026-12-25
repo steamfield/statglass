@@ -24,7 +24,6 @@
 //! every process batch to the last hour of per-process usage (D-093, D-099):
 //! [`LiveHub::usage_by_app`].
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use std::collections::BTreeMap;
@@ -81,10 +80,22 @@ pub struct LiveHub {
     /// Its own lock: a process batch adds to it, and a range query sums it.
     usage: Arc<Mutex<UsageRing>>,
     durable_usage: Arc<Mutex<crate::durable_usage::UsageRecent>>,
-    /// The source will refill the ring from history it has not received yet (a phone
-    /// session waiting on the host's recent rows). A window opened meanwhile is told to
-    /// wait for that history rather than draw the ring's first seconds (D-133, D-159).
-    refill_pending: Arc<AtomicBool>,
+    refill: Arc<Mutex<Refill>>,
+}
+
+/// Whether a source will refill its ring from history it has not received yet. A window
+/// opened meanwhile is told to wait for that history rather than draw a ring that holds
+/// nothing, or only its first seconds (D-133, D-159, D-171).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Refill {
+    /// None is on its way: what the ring holds is all there is for now.
+    #[default]
+    None,
+    /// The source refills once live detail is on, which nothing has asked for yet or the
+    /// source may withhold. A window waits for this only so long.
+    Promised,
+    /// Live detail is on and the source is fetching the rows. It says so when that fails.
+    Coming,
 }
 
 impl LiveHub {
@@ -97,7 +108,7 @@ impl LiveHub {
             rollups: Arc::default(),
             usage: Arc::default(),
             durable_usage: Arc::default(),
-            refill_pending: Arc::default(),
+            refill: Arc::default(),
         }
     }
 
@@ -194,13 +205,17 @@ impl LiveHub {
         )
     }
 
-    /// Says whether a refill from history is on its way; see `refill_pending` on the hub.
-    pub fn set_refill_pending(&self, pending: bool) {
-        self.refill_pending.store(pending, Ordering::Relaxed);
+    /// Says whether a refill from history is on its way. A change is announced with the
+    /// current status, since a window may be waiting on a source that sends no frames.
+    pub fn set_pending_refill(&self, refill: Refill) {
+        let previous = std::mem::replace(&mut *self.refill.lock_ok(), refill);
+        if previous != refill {
+            self.bus.publish(BusMsg::Status(self.status()));
+        }
     }
 
-    pub fn refill_pending(&self) -> bool {
-        self.refill_pending.load(Ordering::Relaxed)
+    pub fn pending_refill(&self) -> Refill {
+        *self.refill.lock_ok()
     }
 
     /// Raw ring rows at or after `since_ms`, as evenly spaced segments in time order.

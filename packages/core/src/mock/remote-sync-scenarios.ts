@@ -1,9 +1,9 @@
 /**
  * Mock scenarios for a long, slow link: a host whose history is still being
  * copied (`remote-syncing`), a new one whose last hour is arriving
- * (`remote-first-sync`), one whose connection just dropped
- * (`remote-reconnecting`), and one with every kind of gap a Linux host records
- * (`remote-gaps`).
+ * (`remote-first-sync`), one no window has watched yet (`remote-first-visit`), one
+ * whose connection just dropped (`remote-reconnecting`), and one with every kind of
+ * gap a Linux host records (`remote-gaps`).
  */
 import type {
   Gap,
@@ -36,8 +36,8 @@ function seedLinuxHost(
 }
 
 /**
- * Adds one saved Linux host for each long-link scenario asked for. `remote-gaps`
- * adds none with `linux`: that transport is the host's own peer.
+ * Adds one saved Linux host for each long-link scenario asked for. `remote-gaps` and
+ * `remote-first-visit` add none with `linux`: that transport is the host's own peer.
  */
 export function seedSyncHosts(
   remotes: MockRemotes,
@@ -75,7 +75,10 @@ export function seedSyncHosts(
       last_seen_ms: (record.status.last_seen_ms ?? 0) - 12_000,
     };
   }
-  // The peer runs `remote-gaps` too, as a Linux host: that is what adds the gaps.
+  // These peers run the scenario too, as a Linux host: that is what gives the first
+  // an unmeasured ring and the second its gaps.
+  if (scenarios.includes("remote-first-visit") && !scenarios.includes("linux"))
+    seedLinuxHost(remotes, "first-visit", ["remote-first-visit"]);
   if (scenarios.includes("remote-gaps") && !scenarios.includes("linux"))
     seedLinuxHost(remotes, "gaps", ["remote-gaps"]);
 }
