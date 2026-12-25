@@ -76,7 +76,7 @@ function HostSpace({
   const kept = report.data ?? null;
   const { screen, ended } = spaceScreen(current, kept, vol);
   const landingLoading = useLandingLoading(volumes, highlights, screen.mode);
-  const busy = scan.starting || scanning;
+  const busy = scan.starting || scan.connecting || scanning;
   const { restore, rescan, discard } = useRescan(
     vol,
     kept,
@@ -122,9 +122,10 @@ function HostSpace({
           status={screen.mode === "scan" ? screen.status : null}
           report={screen.mode === "report" ? screen.report : null}
           busy={busy}
+          connecting={scan.connecting}
           restore={restore}
           onNavigate={discard}
-          onRescan={(place) => void rescan(place)}
+          onRescan={(place, sudo) => void rescan(place, sudo)}
           onCancel={() => void scan.cancel()}
           onVolumes={() => onVol(null)}
         />
@@ -266,7 +267,7 @@ function useRescan(
   useEffect(() => {
     if (pending && pending.volume !== vol) discard();
   }, [vol, pending, discard]);
-  const rescan = async (place: ReturnPlace | null) => {
+  const rescan = async (place: ReturnPlace | null, sudo: boolean) => {
     if (!vol || !kept) return;
     discard();
     const token = generation.current;
@@ -275,7 +276,7 @@ function useRescan(
           .filter((item) => !kept.skipped.includes(item.label))
           .map((item) => item.key)
       : [...include];
-    const next = await scan.start(vol, options);
+    const next = await (sudo ? scan.startSudo(vol) : scan.start(vol, options));
     if (place && next !== null && token === generation.current)
       setPending({ place, previous: kept.id, next, volume: vol });
   };

@@ -18,6 +18,7 @@ import {
   type SpaceMethods,
   type SpaceRemotes,
 } from "./disk-space-hosts";
+import { HostScans, readAsRoot } from "./disk-space-sudo";
 import { build, crumbs, type Node, nodes } from "./disk-space-tree";
 import { type MockVolume, mockVolumes } from "./disk-space-volumes";
 import { MOCK_HOST_ID, type ScenarioName } from "./fixtures";
@@ -355,21 +356,13 @@ function synthetic(
   };
 }
 
-const IDLE: SpaceScanStatus = {
-  phase: "idle",
-  report_id: null,
-  volume: null,
-  elapsed_ms: 0,
-  items: 0,
-  measured_bytes: 0,
-  used_bytes: 0,
-  current: null,
-  error: null,
-};
-
 const unavailable = () =>
   refuse("Space reports are not available in this edition");
 const gone = refuse("this report is no longer available; scan again");
+const alreadyScanning = refuse("a scan is already running");
+const linuxOnly = refuse("Only a Linux host can be scanned with sudo");
+const notAVolume = (mount: string) =>
+  refuse(`${mount} is not a volume StatGlass can scan`);
 
 type HighlightMethods = Pick<
   MockTransport,
@@ -390,39 +383,15 @@ export function createMockDiskSpace(
   LocalReports &
   Pick<MockTransport, "endSpaceSession"> {
   const appstore = scenarios.includes("appstore");
-  let running = seededScan(scenarios, initialMount, now());
-  let nextId = running?.id ?? 0;
-  let report: Scan | null = null;
-  let ended: Scan | null = null;
-  const settle = () => {
-    running?.settle(now());
-    if (!running || running.phase === "scanning") return;
-    if (running.phase === "done") {
-      running.compare(report);
-      report = running;
-    } else ended = running;
-    running = null;
-  };
-  settle();
-  const find = (id: number) =>
-    [running, report].find((s) => s !== null && s.id === id) ?? null;
-  const status = (): SpaceScanStatus => {
-    settle();
-    const scan = running ?? ended ?? report;
-    if (!scan) return IDLE;
-    if (scan === ended)
-      return {
-        ...IDLE,
-        phase: scan.phase,
-        volume: scan.plan.volume.mount,
-        error: scan.error,
-      };
-    return scan.status(now());
-  };
+  const scans = new HostScans(now, seededScan(scenarios, initialMount, now()));
+  const volumeAt = (mount: string) =>
+    mockVolumes(scenarios).find((v) => v.volume.mount === mount);
+  const ejectAt = (spec: MockVolume) =>
+    !spec.volume.is_boot && scenarios.includes("disk-space-eject") ? 0.4 : null;
   return {
     // A finished boot-volume scan replaces the kept summary, as in Rust.
     ...mockHighlights(scenarios, now, () => {
-      settle();
+      const report = scans.own.report();
       return report?.plan.volume.is_boot ? report.endedAt : null;
     }),
     ...routeDiskSpace(
@@ -433,59 +402,42 @@ export function createMockDiskSpace(
             : ok(mockVolumes(scenarios).map((v) => v.volume)),
         diskSpaceStart: async (_host, mount, include) => {
           if (appstore) return unavailable();
-          settle();
-          if (running) return refuse("a scan is already running");
-          const spec = mockVolumes(scenarios).find(
-            (v) => v.volume.mount === mount
-          );
-          if (!spec)
-            return refuse(`${mount} is not a volume StatGlass can scan`);
+          if (scans.own.isScanning()) return alreadyScanning;
+          const spec = volumeAt(mount);
+          if (!spec) return notAVolume(mount);
           const skipped = spec.volume.protected.filter(
             (p) => !include.includes(p.key)
           );
-          running = new Scan(
-            ++nextId,
-            planScan(
-              spec,
-              skipped,
-              !spec.volume.is_boot && scenarios.includes("disk-space-eject")
-                ? 0.4
-                : null
-            ),
-            now()
-          );
-          ended = null;
-          return ok(running.status(now()));
+          const plan = planScan(spec, skipped, ejectAt(spec));
+          return ok(scans.start((id) => new Scan(id, plan, now())));
         },
-        diskSpaceStartSudo: async () => refuse("not built yet"),
-        diskSpaceStatus: async () => ok(status()),
+        diskSpaceStartSudo: async (_host, mount) => {
+          if (appstore) return unavailable();
+          if (!scenarios.includes("linux")) return linuxOnly;
+          if (scans.isScanning()) return alreadyScanning;
+          const spec = volumeAt(mount);
+          if (!spec) return notAVolume(mount);
+          const plan = planScan(readAsRoot(spec), [], ejectAt(spec));
+          return ok(scans.startSudo((id) => new Scan(id, plan, now())));
+        },
+        diskSpaceStatus: async () => ok(scans.status()),
         diskSpaceCancel: async () => {
-          settle();
-          running?.end("cancelled", now());
-          settle();
+          scans.cancel();
           return ok(null);
         },
-        diskSpaceReport: async () => {
-          settle();
-          return ok(report?.report() ?? null);
-        },
+        diskSpaceReport: async () => ok(scans.report()?.report() ?? null),
         diskSpaceSubtree: async (_host, id, node) => {
-          settle();
-          const tree = find(id)?.subtree(node, now());
+          const tree = scans.find(id)?.subtree(node, now());
           return tree ? ok(tree) : gone;
         },
         diskSpaceLargestFiles: async (_host, id) => {
-          settle();
-          const scan = find(id);
+          const scan = scans.find(id);
           return scan ? ok(scan.largest(now())) : gone;
         },
-        diskSpaceReveal: async (id, target) => {
-          settle();
-          return find(id)?.path(target, now()) ? ok(null) : gone;
-        },
+        diskSpaceReveal: async (id, target) =>
+          scans.find(id)?.path(target, now()) ? ok(null) : gone,
         diskSpacePath: async (_host, id, target) => {
-          settle();
-          const path = find(id)?.path(target, now());
+          const path = scans.find(id)?.path(target, now());
           return path ? ok(path) : gone;
         },
       },
@@ -494,18 +446,10 @@ export function createMockDiskSpace(
     ...localReports(
       appstore,
       now,
-      () => {
-        settle();
-        return report;
-      },
-      () => nextId
+      () => scans.own.report(),
+      () => scans.own.lastId()
     ),
-    endSpaceSession: () => {
-      running?.end("cancelled", now());
-      running = null;
-      report = null;
-      ended = null;
-    },
+    endSpaceSession: () => scans.clear(),
   };
 }
 
