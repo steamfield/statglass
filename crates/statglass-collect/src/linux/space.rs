@@ -22,7 +22,7 @@ use statglass_schema::disk_space::SpaceVolume;
 use super::SysRoot;
 use super::fs::{real_mounts, statvfs, under};
 use super::mountinfo::{self, Mount};
-use crate::disk_space::{ScanError, ScanPlan};
+use crate::disk_space::{Accounts, ScanError, ScanPlan};
 
 /// The host's scannable filesystems, `/` first. Same used and total as the Disk page.
 pub fn volumes() -> Vec<SpaceVolume> {
@@ -83,11 +83,24 @@ fn plan_in(root: &SysRoot, mount: &str) -> Result<ScanPlan, ScanError> {
         devices,
         skipped: Vec::new(),
         siblings: Vec::new(),
-        accounts: None,
+        accounts: Some(host_accounts(root)),
         firmlinked: Vec::<PathBuf>::new(),
         threads: 2,
         volume,
     })
+}
+
+/// The accounts in the host's passwd file, for the user the scan runs as.
+fn host_accounts(root: &SysRoot) -> Accounts {
+    // Without passwd every folder is just a path and every owner a number, which the
+    // report can still say, so an unreadable file is an empty one.
+    let passwd = root.read("/etc/passwd").unwrap_or_default();
+    Accounts::parse(&passwd, effective_uid())
+}
+
+fn effective_uid() -> u32 {
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    unsafe { libc::geteuid() }
 }
 
 /// The mount points below `top`, relative to it, that the walk does not enter (another
@@ -182,6 +195,30 @@ mod tests {
             plan_in(&root, "/proc"),
             Err(ScanError::UnknownVolume(m)) if m == "/proc"
         ));
+    }
+
+    /// The plan names the scan's account from the host's passwd, or by number without one.
+    #[test]
+    fn plan_reads_the_scanning_account_from_etc_passwd() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = SysRoot::at(dir.path());
+        std::fs::create_dir_all(root.path("/proc/self")).unwrap();
+        std::fs::create_dir_all(root.path("/etc")).unwrap();
+        std::fs::write(
+            root.path("/proc/self/mountinfo"),
+            "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n",
+        )
+        .unwrap();
+        let uid = effective_uid();
+
+        let account = |root: &SysRoot| plan_in(root, "/").unwrap().accounts.unwrap().name();
+        assert_eq!(account(&root), uid.to_string());
+        std::fs::write(
+            root.path("/etc/passwd"),
+            format!("fixture:x:{uid}:{uid}::/home/fixture:/bin/sh\n"),
+        )
+        .unwrap();
+        assert_eq!(account(&root), "fixture");
     }
 
     fn mount(dev: (u32, u32), root: &str, point: &str) -> Mount {

@@ -60,6 +60,17 @@ struct Job {
     path: PathBuf,
 }
 
+/// The file whose presence marks a folder as a cache its app can rebuild.
+const CACHE_TAG: &str = "CACHEDIR.TAG";
+
+/// Whether the listing has a regular file named [`CACHE_TAG`]. Matches by name; opens nothing.
+fn has_cache_tag(listing: &Listing) -> bool {
+    listing
+        .files
+        .iter()
+        .any(|file| file.regular && &*file.name == CACHE_TAG)
+}
+
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Largest {
     pub bytes: u64,
@@ -198,10 +209,15 @@ impl Walk {
                 return;
             }
         }
+        // Before `count_files` drains the listing's files.
+        let is_cache = has_cache_tag(listing);
         let children = self.children(job, listing);
         let files = self.count_files(&job.path, listing);
         let (dirs, jobs): (Vec<_>, Vec<_>) = children.into_iter().unzip();
         let mut tree = self.tree.lock_ok();
+        if is_cache {
+            tree.mark_cache(job.id);
+        }
         if self.index.is_some() {
             let verified = job
                 .context

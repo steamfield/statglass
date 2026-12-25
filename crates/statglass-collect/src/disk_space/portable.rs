@@ -5,6 +5,15 @@ use std::path::Path;
 
 use super::walk::{ListError, ListedFile, Lister, Listing};
 
+/// A permission refusal is `Denied`; anything else (gone, not a folder, I/O) is `Unreadable`.
+fn list_error(error: std::io::Error) -> ListError {
+    if error.kind() == std::io::ErrorKind::PermissionDenied {
+        ListError::Denied
+    } else {
+        ListError::Unreadable
+    }
+}
+
 #[derive(Default)]
 pub struct StdLister {
     /// Devices entered besides the root's ([`super::ScanPlan::devices`]).
@@ -13,7 +22,7 @@ pub struct StdLister {
 
 impl Lister for StdLister {
     fn list(&mut self, dir: &Path, dev: u64, out: &mut Listing) -> Result<(), ListError> {
-        let meta = std::fs::symlink_metadata(dir).map_err(|_| ListError::Unreadable)?;
+        let meta = std::fs::symlink_metadata(dir).map_err(list_error)?;
         if meta.dev() != dev && !self.devices.contains(&meta.dev()) {
             return Err(ListError::OtherDevice);
         }
@@ -21,7 +30,7 @@ impl Lister for StdLister {
             return Err(ListError::Unreadable);
         }
         out.identity = Some(super::Identity::from(&meta));
-        let entries = std::fs::read_dir(dir).map_err(|_| ListError::Unreadable)?;
+        let entries = std::fs::read_dir(dir).map_err(list_error)?;
         for entry in entries {
             let Ok(entry) = entry else {
                 out.incomplete = true;
