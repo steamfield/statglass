@@ -187,7 +187,7 @@ Test cases:
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | a | M | crates/statglass-agent/src/space.rs, crates/statglass-agent/src/cli.rs, crates/statglass-agent/src/lib.rs, crates/statglass-remote/src/space_server.rs, crates/statglass-remote/src/host_queries.rs, crates/statglass-engine/src/disk_space.rs, crates/statglass-engine/src/identity.rs | contracts, crates/statglass-remote/src/host_server.rs, crates/statglass-remote/src/server.rs | crates/statglass-agent/tests/space.rs | opus | merged | deliver/disk-space-hidden-2a | space tests pass |
-| b | M | crates/statglass-session/src/command.rs, crates/statglass-session/src/sudo_refusal.rs, crates/statglass-session/src/connect.rs, crates/statglass-session/src/calls.rs, crates/statglass-session/src/sudo_space.rs, crates/statglass-session/src/source/queries.rs | contracts, crates/statglass-session/src/source/policy.rs, crates/statglass-session/src/session.rs | crates/statglass-session/src/sudo_space_tests.rs | opus | running | deliver/disk-space-hidden-2b | sudo_space tests pass |
+| b | M | crates/statglass-session/src/command.rs, crates/statglass-session/src/sudo_refusal.rs, crates/statglass-session/src/connect.rs, crates/statglass-session/src/calls.rs, crates/statglass-session/src/sudo_space.rs, crates/statglass-session/src/source/queries.rs | contracts, crates/statglass-session/src/source/policy.rs, crates/statglass-session/src/session.rs | crates/statglass-session/src/sudo_space_tests.rs | opus | merged | deliver/disk-space-hidden-2b | sudo_space tests pass |
 
 Scaffold for this phase: module registrations in the agent's, session's and remote's `lib.rs`; the `SudoSpace` command variant and its arm in `src-tauri/src/handover/worker.rs` (refused, as `Restricted` is); the marker lines both sides share; `policy` visible to the crate; the stubs below; the tests; and `crates/statglass-remote/tests/sudo_space_host.rs`, the ignored test the demo runs.
 
@@ -270,6 +270,7 @@ After phase 3, inline: `docs-site/src/content/docs/linux-hosts.md`, `plan/PROGRE
 
 - Phase 1 gate on 447ba2ed: `make check`, `make bindings-check`, `make mobile-rust-check` and `make mobile-check` on the Mac, 2071 Rust tests on prod. One Vitest failure in the first run is the flake under Follow-ups; the whole frontend suite passed on the rerun.
 - Lane 2/a merged after its lane review (opus: sound, one follow-up, applied: the process test now starts a scan, checks its report id is in the sudo range, and closes stdin with the walk running). Accepted: the Hello offers only `rows.stable-ids` and `query.v1`; a hang-up exits 0, silence or a protocol error exits 1; any other failure to start sudo prints `statglass-agent: starting sudo: <error>`; two sudo processes could share an id only if one started several scans within seconds of the next one's start.
+- Lane 2/b merged. Accepted: a host's Ping gets no Pong, as in source sessions; `ANSWER_WITHIN` moved to `calls.rs`; a wanted password wins over sudo's other lines, otherwise its first line that isn't the resolve warning is shown. `SudoSpace::open` starts its task on the caller's Tokio runtime, so phase 3 opens it on the app's.
 
 ## Follow-ups
 
