@@ -113,6 +113,22 @@ describe("Scan with sudo (D-170)", () => {
     expect(row(/^usr, /)).toBeVisible();
   });
 
+  it("says on Scan again that a sudo report's next scan is connecting", async () => {
+    const r = await scanned();
+    expect(press("Scan with sudo")).toHaveAttribute(
+      "title",
+      expect.stringContaining("changes nothing on the host")
+    );
+    await r.user.click(press("Scan with sudo"));
+    await r.finish();
+    r.startSudo.mockImplementation(() => new Promise(() => {}));
+    await r.user.click(press("Scan again"));
+    expect(press("Connecting…")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Scan again" })).toBeNull();
+    await r.user.click(press("Connecting…"));
+    expect(r.startSudo).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
     ["the account read every folder", { denied: 0, hidden: [] }],
     ["the scan already ran as root", { sudo: "unneeded" as const }],
