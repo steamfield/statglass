@@ -77,7 +77,11 @@ impl RemoteCommand {
                 sh_c(&inner)
             }
             Self::Restricted { forced } => Ok(forced.as_str().to_owned()),
-            Self::SudoSpace { .. } => Err(RemoteError::Unsupported("not built yet".into())),
+            // The agent's unit runs at this priority; sudo starts outside that unit.
+            Self::SudoSpace { bin } => sh_c(&format!(
+                "exec nice -n 10 {} space --stdio --sudo",
+                sh_word(bin)?
+            )),
         }
     }
 }

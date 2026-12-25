@@ -1,42 +1,22 @@
 //! Typed remote queries (D-117): each asks the host one `Query` and takes the `Answer`
 //! it expects. How a refusal or a mismatched answer becomes an error is decided once, in
-//! `ask`.
+//! [`accept`].
 use super::RemoteSource;
+use crate::calls::{ANSWER_WITHIN, accept};
 use crate::{RemoteError, Result};
 use statglass_proto::{
-    Answer, ErrorCode, HistoryAnswer, HistoryQuery, HostAddresses, HostAlertRules, Query,
-    RecentSamplesAnswer, RecentSamplesQuery, RuleEntry,
+    Answer, HistoryAnswer, HistoryQuery, HostAddresses, HostAlertRules, Query, RecentSamplesAnswer,
+    RecentSamplesQuery, RuleEntry,
 };
 use statglass_schema::disk_space::{
     SpaceFile, SpaceReport, SpaceScanStatus, SpaceSubtree, SpaceTarget, SpaceVolume,
 };
 use statglass_schema::usage::{UsageByApp, UsageKey};
-use std::time::Duration;
 use uuid::Uuid;
-
-/// How long a query waits for its answer before the host counts as busy.
-const ANSWER_WITHIN: Duration = Duration::from_secs(15);
 
 impl RemoteSource {
     async fn ask<T>(&self, query: Query, pick: impl FnOnce(Answer) -> Option<T>) -> Result<T> {
-        match self.call(query, ANSWER_WITHIN).await? {
-            Answer::Error { code, message } => Err(match code {
-                ErrorCode::Unsupported => RemoteError::Unsupported(message),
-                ErrorCode::HistoryUnavailable => RemoteError::HistoryUnavailable(message),
-                ErrorCode::InvalidArgument => RemoteError::InvalidArgument(message),
-                ErrorCode::Busy => RemoteError::Busy(message),
-                ErrorCode::Internal => RemoteError::Internal(message),
-                ErrorCode::Stale => RemoteError::Stale(message),
-                _ => RemoteError::Refused(message),
-            }),
-            // A newer host's answer this build cannot read.
-            Answer::Unknown => Err(RemoteError::Unsupported(
-                "This host sent an answer this version can't read. Update StatGlass on this device."
-                    .into(),
-            )),
-            answer => pick(answer)
-                .ok_or_else(|| RemoteError::Protocol("the host sent an unexpected answer".into())),
-        }
+        accept(self.call(query, ANSWER_WITHIN).await?, pick)
     }
 
     pub async fn alert_rules(&self) -> Result<HostAlertRules> {
@@ -281,11 +261,12 @@ impl RemoteSource {
 mod tests {
     use super::*;
     use crate::{Route, codec, test_support::fixture_hello};
-    use statglass_proto::Message;
+    use statglass_proto::{ErrorCode, Message};
     use statglass_schema::{
         AlertRule, Cmp, Condition, HostId, HostRecord, Labels, MetricId, SeriesSelector,
     };
     use std::sync::Arc;
+    use std::time::Duration;
     use tokio::io::{AsyncReadExt, DuplexStream};
 
     async fn request(peer: &mut DuplexStream, expected: Query) -> u32 {
