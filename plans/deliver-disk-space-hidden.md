@@ -227,10 +227,35 @@ Test cases:
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | crates/statglass-session/src/source/space.rs, crates/statglass-session/src/source/queries.rs, crates/statglass-session/src/source.rs, crates/statglass-session/src/source/control.rs, src-tauri/src/disk_space.rs | | crates/statglass-session/src/source/space_tests.rs | opus | pending | | |
-| b | S | packages/core/src/mock/disk-space.ts, packages/core/src/mock/disk-space-hosts.ts, packages/core/src/mock/disk-space-volumes.ts, src/app/hooks/use-disk-space.ts, src/app/routes/dashboard/disk-space/_components/space-view.tsx, src/app/routes/dashboard/disk-space/_components/space-report.tsx, src/app/routes/dashboard/disk-space/_components/space-summary.tsx | | src/app/routes/dashboard/disk-space/sudo-scan.test.tsx | sonnet | pending | | |
+| a | M | crates/statglass-session/src/source/space.rs, crates/statglass-session/src/source/queries.rs, crates/statglass-session/src/source.rs, crates/statglass-session/src/source/control.rs, src-tauri/src/disk_space.rs | contracts, crates/statglass-session/src/sudo_space.rs | crates/statglass-session/src/source/space_tests.rs | opus | pending | | source::space tests pass |
+| b | S | packages/core/src/mock/disk-space.ts, packages/core/src/mock/disk-space-hosts.ts, packages/core/src/mock/disk-space-volumes.ts, src/app/hooks/use-disk-space.ts, src/app/routes/dashboard/disk-space/_components/space-view.tsx, src/app/routes/dashboard/disk-space/_components/space-report.tsx, src/app/routes/dashboard/disk-space/_components/space-summary.tsx | contracts, plan/design-system.md | src/app/routes/dashboard/disk-space/sudo-scan.test.tsx | opus | pending | | sudo-scan tests pass |
 
-(Briefs written during phase 2.)
+Scaffold for this phase: `source/space.rs` with the `space_*` methods moved out of `queries.rs` unchanged and `space_start_sudo(volume)` stubbed; the command `disk_space_start_sudo(host, volume)` with its registration and bindings; `diskSpaceStartSudo` in the contracts, the native transport, the mock's host routing and a mock stub that refuses; both test files.
+
+#### Lane a brief
+
+- Goal: a remote source runs a sudo scan beside its agent, sends each disk space call to the right one, and never leaves the root process running after it's no longer wanted.
+- Interface: `RemoteSource::space_start_sudo(volume) -> Result<SpaceScanStatus>`; the other `space_*` signatures don't change. The source holds one slot for the sudo session: none, connecting, open or lost, with a generation number.
+- Behavior: the phase 3 source cases. Status and report ask the open session first. A report id at or above `SUDO_REPORT_IDS` goes only to the session; lower ids and volumes go only to the agent. Report falls back to the agent's when the session has none or is lost. While connecting, status and report are the agent's.
+  A lost session (it closed, or a call to it fails with `Transport`) is dropped at once and remembered with its volume: status is `Failed` for that volume with "The sudo scan's connection to <host's display name> ended, so its report is gone.", and a read of a sudo report is `Refused` with the same text, until the next start or clear.
+  `space_start_sudo` refuses with "a scan is already running" when the agent is scanning (asked before any connection) or another sudo start is connecting. It reuses an open session. A session whose first start fails is dropped.
+- Entry points: `space_start`, `space_clear`, `space_cancel`, `RemoteSource::sleep`, `Control::stop`. Clear, a normal start, sleep and stop raise the generation and end the session; cancel raises it only while connecting. The start that finds its generation passed drops its new session and returns `Refused("The scan was cancelled")`. Sleep with a sudo report open leaves it lost, not forgotten.
+- Invalid inputs: a volume the root scan refuses; a host id that doesn't match (the existing handshake error); a sudo report id with no session.
+- Mutations: route a sudo report id to the agent; keep the session on clear; start the scan after a cancel that came while connecting; forget the lost state after one status read; dial while the agent scans.
+- Decisions already made: no lock is held across an await that dials or asks; the desktop command maps errors with `remote_error`; a local host refuses with "Only a Linux host can be scanned with sudo".
+- Out of scope: retrying or reopening a lost session; the phone; quiesce and backgrounding.
+
+#### Lane b brief
+
+- Goal: a Linux host's report offers "Scan with sudo" when folders were denied, and the mock reproduces the whole flow.
+- Interface: `useSpaceScan()` gains `startSudo(volume)` and `connecting` (true while a sudo start is waiting). `SpaceSummary` takes `onSudo` and `connecting`. The mock's `diskSpaceStartSudo` answers as Rust does.
+- Behavior: the phase 3 UI cases. The button sits left of "Scan again", same size and variant, only when `visibility.sudo` is `available` and `denied` is above 0. Its `title` says "Runs StatGlass's agent once as root over SSH. It reads file sizes and changes nothing on the host." While it connects its label is "Connecting…" and both buttons are disabled. "Scan again" on a report whose `sudo` is `used` scans with sudo; the volume list never does. The "Scanned" figure of such a report ends in " · with sudo". Both buttons keep the reader's folder, as "Scan again" does.
+  The mock: a sudo scan leaves out nothing, its report ids start at `SUDO_REPORT_IDS`, and its visibility is `{ account: "root", denied: 0, hidden: [], sudo: "used" }`. It is kept beside the ordinary report and shown first; an ordinary start or `endSpaceSession` drops it. This Mac refuses with Rust's text.
+- Entry points: `useSpaceScan`, `useRescan`, `HostSpace`, `SpaceReportView`, `SpaceSummary`; in the mock `status`, `find`, `settle`, `endSpaceSession`.
+- Invalid inputs: `visibility: null`; a refusal; a second press while connecting.
+- Mutations: offer the button with `denied: 0`; use the ordinary start from a sudo report; keep the sudo report after an ordinary scan.
+- Decisions already made: no confirmation dialog, no password field, no new color or badge.
+- Out of scope: the phone; a sudo choice in the volume list.
 
 After phase 3, inline: `docs-site/src/content/docs/linux-hosts.md`, `plan/PROGRESS.md`, `plans/README.md`.
 
