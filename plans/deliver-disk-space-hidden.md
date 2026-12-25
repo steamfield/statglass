@@ -222,6 +222,7 @@ Scaffold for this phase: module registrations in the agent's, session's and remo
 Demo: the phase 1 mock page, press "Scan with sudo", and `/home/ci` appears with its size.
 Depends on: phase 2
 Scaffold: 5d05772f
+Tag: deliver-disk-space-hidden-phase-3
 Test cases:
 
 - source: calls route by report id. Status and report prefer the sudo session. A dropped session reads as failed until the next start or clear, and the agent's report comes back. A second sudo scan reuses a live session. Cancel reaches the session that is scanning.
