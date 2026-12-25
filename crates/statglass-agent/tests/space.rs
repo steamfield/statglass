@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use statglass_proto::{Answer, ErrorCode, Hello, Message, Offer, Query};
 use statglass_remote::{HOST_ID_UNREADABLE, SUDO_MISSING};
+use statglass_schema::disk_space::SUDO_REPORT_IDS;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
@@ -240,6 +241,15 @@ async fn a_space_session_refuses_every_other_query_and_ends_with_its_input() {
             break;
         }
     }
+    let start = Query::SpaceStart {
+        volume: "/".into(),
+        include: Vec::new(),
+    };
+    let Answer::SpaceStatus(status) = session.ask(start).await else {
+        panic!("expected a status")
+    };
+    // The controller sends a report's calls here only when its id is in this range.
+    assert!(status.report_id >= Some(SUDO_REPORT_IDS), "{status:?}");
     drop(session.input);
     tokio::time::timeout(WITHIN, session.child.wait())
         .await
