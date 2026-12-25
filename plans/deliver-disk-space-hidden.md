@@ -46,7 +46,7 @@ Error model:
 | The agent's host id is missing, unreadable or malformed | `identity::saved` returns an error for each; the agent prints a marker line with the reason and exits before sudo; `Refused` | "The agent on prod couldn't read its host id: <reason>" |
 | The host can't be reached, or answers as another host | the existing handshake | the existing connection errors |
 | One route is refused by sudo and the other times out | `connect()`, which picks the cause the user has to act on, not `connect_routes()` | the refusal |
-| The sudo session drops while scanning, or while its report is open | the session's own loop: the stream ends, or nothing arrives for 45 s while a ping is unanswered | Status reads as failed until the next start or clear: "The sudo scan's connection to prod ended, so its report is gone." A folder or file read of that report is `Refused` with the same text, which makes the view read status again. The agent's own report shows if there is one. |
+| The sudo session drops while scanning, or while its report is open | the session's own loop: the stream ends, or the heartbeat rule every other session uses (`policy::heartbeat_lost`) says the host stopped answering | Status reads as failed until the next start or clear: "The sudo scan's connection to prod ended, so its report is gone." A folder or file read of that report is `Refused` with the same text, which makes the view read status again. The agent's own report shows if there is one. |
 | The agent or the sudo session is already scanning | the source asks the agent's status before it connects; the service itself on a live session | "a scan is already running" |
 | The dashboard closes, the Mac sleeps, the host is removed, or a normal scan or cancel arrives while sudo is still connecting | a generation number in the source, raised by each of those | the start returns `Refused("The scan was cancelled")`; the new session is dropped and no scan starts |
 | The connection dies without a close, so the root process hears nothing | the agent, when no bytes arrive on stdin for 90 s (the client pings every 15 s) | nothing; the process exits |
@@ -121,6 +121,7 @@ How a sudo report's calls find it: `source/space.rs` sends a call that names a r
 ### Phase 1: hidden folders are named and caches are marked (MVP)
 
 Demo: `bun run dev:fast`, open `/?scenario=linux-host,disk-space-hidden`, pick linux-tailscale, Disk space, scan `/`. Other names `/home/ci`.
+Scaffold: 627e6b0d
 Test cases:
 
 - hidden.rs ranking: a folder that is an account's home comes first (`/home/ci`, `/var/lib/postgresql`), then fewer path components, then path order. Accounts whose home is `/` or `/nonexistent` don't count.
@@ -138,8 +139,8 @@ Test cases:
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | crates/statglass-collect/src/disk_space/hidden.rs, crates/statglass-collect/src/disk_space/walk.rs, crates/statglass-collect/src/disk_space/tree.rs, crates/statglass-collect/src/disk_space/portable.rs, crates/statglass-collect/src/disk_space/mod.rs, crates/statglass-collect/src/disk_space/tests.rs, crates/statglass-collect/src/linux/space.rs | contracts, crates/statglass-collect/src/linux/procfs.rs | crates/statglass-collect/src/disk_space/hidden_tests.rs | sonnet | pending | | hidden and disk_space tests pass |
-| b | M | packages/core/src/mock/disk-space.ts, packages/core/src/mock/disk-space-tree.ts, packages/core/src/mock/disk-space-regressions.test.ts, packages/core/src/mock/disk-space-fixture.ts, packages/core/src/mock/disk-space-volumes.ts, src/app/routes/dashboard/disk-space/_lib/, src/app/routes/dashboard/disk-space/_components/space-summary.tsx, src/app/routes/dashboard/disk-space/_components/space-map.tsx, src/app/routes/dashboard/disk-space/_components/space-table.tsx, src/app/routes/dashboard/disk-space/_components/space-report.tsx, src/app/routes/dashboard/disk-space/hidden-regressions.test.tsx | contracts, plan/design-system.md | src/app/routes/dashboard/disk-space/hidden-folders.test.tsx, packages/core/src/mock/disk-space.test.ts | opus | pending | | hidden-folders tests pass |
+| a | M | crates/statglass-collect/src/disk_space/hidden.rs, crates/statglass-collect/src/disk_space/walk.rs, crates/statglass-collect/src/disk_space/tree.rs, crates/statglass-collect/src/disk_space/portable.rs, crates/statglass-collect/src/disk_space/mod.rs, crates/statglass-collect/src/disk_space/tests.rs, crates/statglass-collect/src/linux/space.rs | contracts, crates/statglass-collect/src/linux/procfs.rs | crates/statglass-collect/src/disk_space/hidden_tests.rs | sonnet | merged | deliver/disk-space-hidden-1a | hidden and disk_space tests pass |
+| b | M | packages/core/src/mock/disk-space.ts, packages/core/src/mock/disk-space-tree.ts, packages/core/src/mock/disk-space-regressions.test.ts, packages/core/src/mock/disk-space-fixture.ts, packages/core/src/mock/disk-space-volumes.ts, src/app/routes/dashboard/disk-space/_lib/, src/app/routes/dashboard/disk-space/_components/space-summary.tsx, src/app/routes/dashboard/disk-space/_components/space-map.tsx, src/app/routes/dashboard/disk-space/_components/space-table.tsx, src/app/routes/dashboard/disk-space/_components/space-report.tsx, src/app/routes/dashboard/disk-space/hidden-regressions.test.tsx | contracts, plan/design-system.md | src/app/routes/dashboard/disk-space/hidden-folders.test.tsx, packages/core/src/mock/disk-space.test.ts | opus | running | deliver/disk-space-hidden-1b | hidden-folders tests pass |
 
 #### Lane a brief
 
@@ -179,14 +180,36 @@ Test cases:
 - service: ids from `with_sudo` are at or above `SUDO_REPORT_IDS`, two services started a second apart don't share one, and reports say `used`.
 - command: `SudoSpace` runs under `nice -n 10`, quotes its path like `Agent`, and can't be serialized into a saved host.
 - refusals: classic sudo and sudo-rs password texts, "not allowed to execute", a sudo line after a login banner. An `Agent` session whose stderr holds the same text keeps its ordinary retryable error.
-- session: replies reach their callers, a peer that goes silent ends the session after 45 s, and dropping it closes the stream.
+- session: replies reach their callers, a peer that stops answering pings ends the session by the shared heartbeat rule, and dropping it closes the stream.
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | crates/statglass-agent/src/space.rs, crates/statglass-agent/src/cli.rs, crates/statglass-agent/src/lib.rs, crates/statglass-remote/src/space_server.rs, crates/statglass-remote/src/host_queries.rs, crates/statglass-engine/src/disk_space.rs, crates/statglass-engine/src/identity.rs | | crates/statglass-agent/tests/space.rs | opus | pending | | |
-| b | M | crates/statglass-session/src/command.rs, crates/statglass-session/src/sudo_refusal.rs, crates/statglass-session/src/connect.rs, crates/statglass-session/src/calls.rs, crates/statglass-session/src/sudo_space.rs, crates/statglass-session/src/source/queries.rs | | crates/statglass-session/src/sudo_space_tests.rs | opus | pending | | |
+| a | M | crates/statglass-agent/src/space.rs, crates/statglass-agent/src/cli.rs, crates/statglass-agent/src/lib.rs, crates/statglass-remote/src/space_server.rs, crates/statglass-remote/src/host_queries.rs, crates/statglass-engine/src/disk_space.rs, crates/statglass-engine/src/identity.rs | contracts, crates/statglass-remote/src/host_server.rs, crates/statglass-remote/src/server.rs | crates/statglass-agent/tests/space.rs | opus | pending | | space tests pass |
+| b | M | crates/statglass-session/src/command.rs, crates/statglass-session/src/sudo_refusal.rs, crates/statglass-session/src/connect.rs, crates/statglass-session/src/calls.rs, crates/statglass-session/src/sudo_space.rs, crates/statglass-session/src/source/queries.rs | contracts, crates/statglass-session/src/source/policy.rs, crates/statglass-session/src/session.rs | crates/statglass-session/src/sudo_space_tests.rs | opus | pending | | sudo_space tests pass |
 
-(Briefs written during phase 1. Lane a gets `review: lane`: it is the code that runs as root.)
+Scaffold for this phase: module registrations in the agent's, session's and remote's `lib.rs`; the `SudoSpace` command variant and its arm in `src-tauri/src/handover/worker.rs` (refused, as `Restricted` is); the marker lines both sides share; `policy` visible to the crate; the stubs below; the tests; and `crates/statglass-remote/tests/sudo_space_host.rs`, the ignored test the demo runs.
+
+#### Lane a brief (review: lane)
+
+- Goal: the installed agent can serve disk space queries, and nothing else, on its own stdin and stdout, and can start itself that way through sudo.
+- Interface: `cli::Command::Space(SpaceCommand)` with `SpaceCommand::Sudo { system: bool }` and `SpaceCommand::Serve { host: HostId }`. `space::through_sudo()` replaces the process with `sudo -n -- <current_exe> space --stdio --host-id <id>` and only returns when it can't. `space::serve(host)` runs the session. `statglass_remote::serve_space(stream, host, service, silence)` serves one session on any stream. `SpaceService::with_sudo()`. `identity::saved(dir) -> Result<HostId, SavedIdError>`.
+- Behavior: the phase 2 agent, identity and service cases. `--sudo` runs before the async runtime starts, like the device commands. Its failures print one marker line on stderr (`SUDO_MISSING`, or `HOST_ID_UNREADABLE` followed by the reason) and exit 1. The Hello carries the given id and this machine's host info.
+- Entry points: `cli::parse` and `USAGE`, `lib.rs` `main`, `run` and `dispatch`, `SpaceAccess` (made usable by the new module), every place `SpaceService` hands out a report or an id.
+- Invalid inputs: both flags, neither, an id that isn't a UUID, no `--stdio`, stray arguments; a `host-id` file that is missing, empty, unreadable or not a UUID; a client that sends live interest, history sync, or alert rule edits.
+- Mutations: answer `History`; leave the walk running after stdin closes; drop the silence limit; give a sudo report an ordinary id.
+- Decisions already made: full root for the process's life; no files written, no locks taken, no socket, no engine.
+- Out of scope: the controller; memory limits; changing the daemon's own `serve`.
+
+#### Lane b brief
+
+- Goal: the controller can open one sudo session to a host, ask it space queries, learn why sudo refused, and notice when it ends.
+- Interface: `SudoSpace::open(dialer, endpoint, local, host) -> Result<SudoSpace>`, `ask(query, pick) -> Result<T>`, `is_open()`; dropping it closes the stream. `calls::accept(answer, pick)` holds what `RemoteSource::ask` does with an `Answer` today, and both use it. `sudo_refusal::recognize(host, stderr) -> Option<RemoteError>`.
+- Behavior: the phase 2 command, refusal and session cases. `open` takes the source's own endpoint, whose command is an `Agent`, and swaps in `SudoSpace { bin }`; any other command, or a system agent (already root), is `Unsupported`. The command line is `exec nice -n 10 "<bin>" space --stdio --sudo` inside `sh_c`. A ping goes out every 15 s.
+- Entry points: `RemoteCommand::serve_command`, `classify_greeting_failure` (asks `recognize` first, only for `SudoSpace`), `RemoteSource::ask`.
+- Invalid inputs: a banner before sudo's line; sudo's harmless "unable to resolve host" warning before the real reason; a path that can't be quoted; a stream that ends mid-query; messages the loop doesn't use (live frames, status) are ignored.
+- Mutations: read sudo's text on an `Agent` session; treat the resolve warning as the refusal; keep the task alive after drop; never ping.
+- Decisions already made: `Refused` for every sudo refusal, so nothing retries it; the text shown for an unknown reason is sudo's own line.
+- Out of scope: when to open or drop a session, and routing by report id (phase 3).
 
 ### Phase 3: Scan with sudo in the app
 
@@ -211,5 +234,6 @@ After phase 3, inline: `docs-site/src/content/docs/linux-hosts.md`, `plan/PROGRE
 
 - 2026-12-25: the user chose the sudo scan over naming alone, and asked whether rr should clean these folders up. Answered: rr manages only the folder it syncs into, and these were written outside it by a `CARGO_TARGET_DIR` in a worktree's `.rr.yaml`, so no rr change is planned.
 - 2026-12-25, plan critique (opus, 8 findings). Applied: sudo text is read only for a `SudoSpace` command; sleep, stop and a silent connection end the root process; a dropped session stays failed until the next start; refusals are `Refused` through `connect()`; `identity::saved` returns typed errors; `nice` and the one-scan rule; denied folders are ranked as they are found and kept apart from vanished ones; the scaffold owns the handover match, command list and native transport; the controller work is split across phases 2 and 3; the root lane gets its own review. Not applied: `review: lane` on the controller lane, because the new `RemoteCommand` variant is `#[serde(skip)]` and a test proves it never reaches a saved host.
+- Lane 1/a merged. Accepted: `/nonexistent` never counts as a home; the first passwd line for a uid names it; an unreadable passwd is an empty one; `Accounts::name()` is public. `make rust-linux-check` can't run on this Mac without a Linux C compiler (it fails before reaching this code), so the Linux checks run in Docker.
 
 ## Follow-ups
