@@ -19,6 +19,7 @@ import type { TableSort } from "../_hooks/use-space-navigation";
 import {
   canOpen,
   countLabel,
+  isCacheFolder,
   kindLabel,
   middleTruncate,
   shareLabel,
@@ -52,6 +53,7 @@ const isRemainder = (node: SpaceNode) =>
 export const SpaceTable = memo(function SpaceTable({
   rows,
   total,
+  otherHint = null,
   hovered,
   onHover,
   onOpen,
@@ -62,6 +64,8 @@ export const SpaceTable = memo(function SpaceTable({
   sort?: TableSort;
   rows: readonly SpaceNode[];
   total: number;
+  /** The folders behind Other, in place of its row's note. */
+  otherHint?: string | null;
   hovered: string | null;
   onHover: (key: string | null) => void;
   onOpen: (node: SpaceNode) => void;
@@ -94,6 +98,7 @@ export const SpaceTable = memo(function SpaceTable({
       onOpen={onOpen}
       actions={actions}
       mac={mac}
+      otherHint={otherHint}
     />
   );
   return (
@@ -139,6 +144,7 @@ const NodeRow = memo(function NodeRow({
   onOpen,
   actions,
   mac,
+  otherHint,
 }: {
   node: SpaceNode;
   total: number;
@@ -147,6 +153,7 @@ const NodeRow = memo(function NodeRow({
   onOpen: (node: SpaceNode) => void;
   actions: SpaceItemActions;
   mac: boolean;
+  otherHint: string | null;
 }) {
   const key = spaceKey(node);
   const pending = node.kind === "folder" && !node.done;
@@ -172,7 +179,7 @@ const NodeRow = memo(function NodeRow({
         if (opens) onOpen(node);
       }}
     >
-      <NameCell node={node} mac={mac} />
+      <NameCell node={node} note={rowNote(node, mac, otherHint)} />
       <TableCell
         className={cn(
           "figures whitespace-nowrap text-right",
@@ -211,14 +218,26 @@ const NodeRow = memo(function NodeRow({
 
 const COUNTED = new Set(["folder", "smaller"]);
 
-function NameCell({ node, mac }: { node: SpaceNode; mac: boolean }) {
-  const real = node.kind === "folder" || node.kind === "file";
-  const note =
-    node.kind === "other"
-      ? `Snapshots, ${mac ? "APFS" : "filesystem"} metadata, unreadable and skipped folders`
-      : real
-        ? null
-        : kindLabel(node.kind, node);
+const isReal = (node: SpaceNode) =>
+  node.kind === "folder" || node.kind === "file";
+
+/** The muted text after a row's name, or null for a plain folder or file. */
+function rowNote(
+  node: SpaceNode,
+  mac: boolean,
+  otherHint: string | null
+): string | null {
+  if (node.kind === "other")
+    return (
+      otherHint ??
+      `Snapshots, ${mac ? "APFS" : "filesystem"} metadata, unreadable and skipped folders`
+    );
+  if (isCacheFolder(node)) return "Cache: its app can rebuild it";
+  return isReal(node) ? null : kindLabel(node.kind, node);
+}
+
+function NameCell({ node, note }: { node: SpaceNode; note: string | null }) {
+  const real = isReal(node);
   return (
     <TableCell className="w-full max-w-0">
       <div className="flex min-w-0 items-center gap-2">
