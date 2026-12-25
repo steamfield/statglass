@@ -36,8 +36,9 @@ export function useSpaceVolumes(enabled: boolean) {
  * and not after a read fails: a scan last seen running on a host that stopped
  * answering is not reported as running. The sidebar keeps this observed on
  * every page, so it is never fresh from the cache: each new observer reads it.
- * When a scan ends, the kept largest-folders summary (D-132) is read again,
- * whichever view started it: a finished boot scan replaces it.
+ * When a scan ends, the report and the kept largest-folders summary (D-132)
+ * are read again, whichever view started it: a finished boot scan replaces
+ * the summary.
  */
 export function useSpaceStatus(enabled: boolean) {
   const transport = useTransport();
@@ -60,10 +61,13 @@ export function useSpaceStatus(enabled: boolean) {
     // Every mounted observer sees the scan end; the first read is shared, not
     // restarted by the next one.
     if (wasScanning.current && !scanning)
-      void client.invalidateQueries(
-        { queryKey: diskSpaceKeys.highlights(host) },
-        { cancelRefetch: false }
-      );
+      for (const queryKey of [
+        diskSpaceKeys.highlights(host),
+        // A scan that was cancelled or lost has no id to read a report under,
+        // and the one it leaves may not be the one shown while it ran.
+        diskSpaceKeys.reports(host),
+      ])
+        void client.invalidateQueries({ queryKey }, { cancelRefetch: false });
     wasScanning.current = scanning;
   }, [client, host, scanning]);
   return query;

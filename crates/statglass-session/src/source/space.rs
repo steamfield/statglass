@@ -65,7 +65,8 @@ impl RemoteSource {
         }
     }
 
-    /// The sudo scan's status while its session is open or lost, otherwise the agent's.
+    /// The sudo scan's status, or how it ended, until the next start or clear; otherwise
+    /// the agent's.
     ///
     /// # Errors
     ///
@@ -73,12 +74,12 @@ impl RemoteSource {
     /// `Failed` status, not an error.
     pub async fn space_status(&self) -> Result<SpaceScanStatus> {
         if let Some(session) = self.sudo_session()
-            && let Some(status) = self.ask_sudo(&session, Query::SpaceStatus, status).await?
+            && let Some(status) = self.sudo_status(&session).await?
         {
             return Ok(status);
         }
-        let lost = self.sudo.lock_ok().lost_status(&self.record.display_name);
-        match lost {
+        let ended = self.sudo.lock_ok().ended_status(&self.record.display_name);
+        match ended {
             Some(status) => Ok(status),
             None => self.ask(Query::SpaceStatus, status).await,
         }
@@ -99,6 +100,7 @@ impl RemoteSource {
         };
         // A session that has ended took its scan with it, and the status says so.
         self.ask_sudo(&session, Query::SpaceCancel, done).await?;
+        self.sudo_status(&session).await?;
         Ok(())
     }
 
@@ -201,6 +203,23 @@ impl RemoteSource {
         let started = started.ok_or_else(|| slot.missing_report(&self.record.display_name))?;
         slot.scans(session, volume);
         Ok(started)
+    }
+
+    /// Asks `session` for its status, and ends it once its scan has stopped with nothing to
+    /// read: no root process stays for a scan that was cancelled or failed. `None` means the
+    /// session was lost.
+    async fn sudo_status(&self, session: &Arc<SudoSpace>) -> Result<Option<SpaceScanStatus>> {
+        let Some(status) = self.ask_sudo(session, Query::SpaceStatus, status).await? else {
+            return Ok(None);
+        };
+        if matches!(status.phase, SpacePhase::Cancelled | SpacePhase::Failed)
+            && let Some(None) = self.ask_sudo(session, Query::SpaceReport, report).await?
+        {
+            self.sudo
+                .lock_ok()
+                .finish_without_report(session, status.clone());
+        }
+        Ok(Some(status))
     }
 
     async fn refuse_while_agent_scans(&self) -> Result<()> {

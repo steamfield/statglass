@@ -16,6 +16,14 @@ function deniedTo(report: SpaceReport): SpaceVisibility | null {
   return visibility && visibility.denied > 0 ? visibility : null;
 }
 
+/** Whether root made this report, through sudo. */
+export const scannedWithSudo = (report: SpaceReport): boolean =>
+  report.visibility?.sudo === "used";
+
+/** Whether root would read folders this report's account couldn't. */
+export const sudoWouldHelp = (report: SpaceReport): boolean =>
+  deniedTo(report)?.sudo === "available";
+
 /**
  * The denied folders as a part of the summary note: "35 folders riley can't
  * read, including /home/ci". Null when the account could read every folder,

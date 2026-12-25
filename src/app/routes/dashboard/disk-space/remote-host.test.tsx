@@ -6,7 +6,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import { installPollClock } from "@tests/poll-clock";
 import { renderWithProviders } from "@tests/test-utils";
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { HostSelectionContext } from "~/lib/host-selection";
 import { HostStoreProvider } from "~/stores/host-store";
 import { row } from "./disk-space-test-fixtures";
@@ -180,6 +180,27 @@ describe("Disk › Space on a remote Linux host (D-117)", () => {
       )
     ).toBeVisible();
     expect(screen.queryByText(/Couldn't load this folder/)).toBeNull();
+  });
+
+  it("reads the scan's status again when copying a path is refused", async () => {
+    const r = remoteSetup();
+    await r.user.click(await screen.findByRole("button", { name: "Scan /" }));
+    await screen.findByText(/Scanning · about/);
+    await r.advance(MOCK_SCAN_MS);
+    await screen.findByRole("button", { name: "Scan again" });
+    // Only the copy hears that the report is gone; the open folder is cached.
+    vi.spyOn(r.transport, "diskSpacePath").mockResolvedValue({
+      status: "error",
+      error: { kind: "disk_space", message: "its report is gone" },
+    });
+    const status = vi.spyOn(r.transport, "diskSpaceStatus");
+    await r.user.click(
+      within(row(/^var, /)).getByRole("button", {
+        name: "Copy the path of var",
+      })
+    );
+    expect(await screen.findByText("its report is gone")).toBeVisible();
+    await waitFor(() => expect(status).toHaveBeenCalled());
   });
 
   it("starts over on the other host's own volumes when switching hosts", async () => {

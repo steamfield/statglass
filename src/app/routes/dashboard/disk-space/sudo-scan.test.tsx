@@ -1,21 +1,27 @@
 import type { SpaceVisibility } from "@core/generated/types";
 import { MOCK_SCAN_MS } from "@core/mock/disk-space";
 import { createMockTransport } from "@core/mock-transport";
+import type { QueryClient } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import { installPollClock } from "@tests/poll-clock";
 import { renderWithProviders } from "@tests/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { makeQueryClient } from "~/lib/query";
 import { HostStoreProvider } from "~/stores/host-store";
 import { row } from "./disk-space-test-fixtures";
 import DiskSpaceRoute from "./route";
 
 afterEach(() => vi.restoreAllMocks());
 
+const LOST = "The sudo scan's connection to prod ended, so its report is gone.";
 const REFUSAL =
   "sudo on prod asks for a password. A sudo scan needs passwordless sudo for this login.";
 
 /** linux-tailscale's finished report of "/", as riley, who can't read /home/ci. */
-async function scanned(edit?: Partial<SpaceVisibility> | null) {
+async function scanned(
+  edit?: Partial<SpaceVisibility> | null,
+  queryClient?: QueryClient
+) {
   const poll = installPollClock();
   let t = 1_700_000_000_000;
   const transport = createMockTransport({
@@ -38,7 +44,7 @@ async function scanned(edit?: Partial<SpaceVisibility> | null) {
     <HostStoreProvider hostId="remote-linux">
       <DiskSpaceRoute />
     </HostStoreProvider>,
-    { transport, route: "/" }
+    { transport, ...(queryClient && { queryClient }), route: "/" }
   );
   const finish = async () => {
     await screen.findByText(/Scanning · about/);
@@ -49,7 +55,7 @@ async function scanned(edit?: Partial<SpaceVisibility> | null) {
   };
   await r.user.click(await screen.findByRole("button", { name: "Scan /" }));
   await finish();
-  return { ...r, transport, start, startSudo, finish };
+  return { ...r, transport, start, startSudo, finish, poll };
 }
 
 const sudoButton = () =>
@@ -127,6 +133,42 @@ describe("Scan with sudo (D-170)", () => {
     expect(screen.queryByRole("button", { name: "Scan again" })).toBeNull();
     await r.user.click(press("Connecting…"));
     expect(r.startSudo).toHaveBeenCalledTimes(2);
+  });
+
+  // Both run on the app's own query client: the test client's answers are
+  // never fresh, which hides a report that isn't read again.
+  it("shows the account's report when the first sudo scan is cancelled", async () => {
+    const r = await scanned(undefined, makeQueryClient());
+    await r.user.click(press("Scan with sudo"));
+    await r.user.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(
+      await screen.findByText(/The last scan was cancelled/)
+    ).toBeVisible();
+    expect(press("Scan with sudo")).toBeVisible();
+    expect(row(/^usr, /)).toBeVisible();
+  });
+
+  it("drops a sudo report whose connection ended during the next scan", async () => {
+    const r = await scanned(undefined, makeQueryClient());
+    const own = await r.transport.diskSpaceReport("remote-linux");
+    await r.user.click(press("Scan with sudo"));
+    await r.finish();
+    await r.user.click(press("Scan again"));
+    await screen.findByText(/Scanning · about/);
+
+    const status = await r.transport.diskSpaceStatus("remote-linux");
+    if (status.status !== "ok") throw new Error("the mock has a status");
+    vi.spyOn(r.transport, "diskSpaceReport").mockResolvedValue(own);
+    vi.spyOn(r.transport, "diskSpaceStatus").mockResolvedValue({
+      status: "ok",
+      data: { ...status.data, phase: "failed", report_id: null, error: LOST },
+    });
+    await r.poll();
+    expect(await screen.findByText(new RegExp(LOST))).toBeVisible();
+    expect(
+      await screen.findByText(/35 folders riley can't read/)
+    ).toBeVisible();
+    expect(screen.queryByText(/ · with sudo$/)).toBeNull();
   });
 
   it.each([

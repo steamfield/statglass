@@ -23,7 +23,7 @@ import {
   useSpaceSubtree,
 } from "../_hooks/use-space-report";
 import { useTableDestination } from "../_hooks/use-table-destination";
-import { otherHint } from "../_lib/hidden";
+import { otherHint, scannedWithSudo } from "../_lib/hidden";
 import { canOpen } from "../_lib/space";
 import { ActiveFolderChange } from "./folder-change";
 import { SpaceMap } from "./space-map";
@@ -276,7 +276,7 @@ function ReportOverview({
             report={report}
             // A sudo report is replaced by another: an ordinary scan would
             // hide the folders again.
-            onRescan={() => rescan(report.visibility?.sudo === "used")}
+            onRescan={() => rescan(scannedWithSudo(report))}
             onSudo={() => rescan(true)}
             busy={busy || subtree.isPlaceholderData}
             connecting={connecting}

@@ -4,7 +4,7 @@ import type {
   SpaceTarget,
 } from "@core/generated/types";
 import { diskSpaceKeys, sameSpaceReport } from "@core/query-keys";
-import { unwrap } from "@core/transport";
+import { CommandFailure, unwrap } from "@core/transport";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useCallback,
@@ -146,6 +146,8 @@ export function useDeveloperFiles(report: number | null) {
 export function useSpaceItemActions(report: number, local: boolean) {
   const transport = useTransport();
   const host = useHostId();
+  const [refused, setRefused] = useState(false);
+  useRecheckOnError(refused);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<SpaceTarget | null>(null);
   const sequence = useRef(0);
@@ -161,6 +163,7 @@ export function useSpaceItemActions(report: number, local: boolean) {
       const request = sequence.current;
       setError(null);
       setCopied(null);
+      setRefused(false);
       try {
         if (operation === "reveal") {
           await unwrap(transport.diskSpaceReveal(report, target));
@@ -179,7 +182,9 @@ export function useSpaceItemActions(report: number, local: boolean) {
         setCopied(target);
         timer.current = setTimeout(() => setCopied(null), COPIED_MS);
       } catch (cause) {
-        if (request === sequence.current) setError(spaceErrorText(cause));
+        if (request !== sequence.current) return;
+        setError(spaceErrorText(cause));
+        setRefused(cause instanceof CommandFailure);
       }
     },
     [host, report, reset, transport]

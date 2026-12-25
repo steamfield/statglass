@@ -1,5 +1,5 @@
 //! What a remote source remembers about its sudo scan (D-170): whether a session is being
-//! opened, is open, or was lost. Nothing here waits or talks to a host.
+//! opened, is open, or how it ended. Nothing here waits or talks to a host.
 use crate::{RemoteError, Result, SudoSpace};
 use statglass_schema::disk_space::{SpacePhase, SpaceScanStatus};
 use statglass_schema::lock::LockExt;
@@ -28,6 +28,8 @@ enum State {
     },
     /// The session ended on its own or with the Mac's sleep, and took its report with it.
     Lost { volume: String },
+    /// The scan stopped with this status and left no report, so its session was ended.
+    Over { status: SpaceScanStatus },
 }
 
 /// A sudo start the slot has let through.
@@ -40,7 +42,7 @@ pub(super) struct SudoStart {
 }
 
 impl SudoSlot {
-    /// Lets a start through, and forgets a lost session.
+    /// Lets a start through, and forgets how the last session ended.
     ///
     /// # Errors
     ///
@@ -107,7 +109,24 @@ impl SudoSlot {
         }
     }
 
-    /// Ends the session or the start that is connecting, and forgets a lost one.
+    /// Ends `session`, whose scan stopped with `status` and left no report to read, unless
+    /// the slot has moved on from it.
+    pub(super) fn finish_without_report(
+        &mut self,
+        session: &Arc<SudoSpace>,
+        status: SpaceScanStatus,
+    ) {
+        if let State::Open {
+            session: current, ..
+        } = &self.state
+            && Arc::ptr_eq(current, session)
+        {
+            session.close();
+            self.state = State::Over { status };
+        }
+    }
+
+    /// Ends the session or the start that is connecting, and forgets how the last one ended.
     pub(super) fn end(&mut self) {
         self.pass_generation();
         if let State::Open { session, .. } = std::mem::take(&mut self.state) {
@@ -124,8 +143,8 @@ impl SudoSlot {
                 session.close();
                 State::Lost { volume }
             }
-            State::Lost { volume } => State::Lost { volume },
             State::Empty | State::Connecting => State::Empty,
+            ended => ended,
         };
     }
 
@@ -146,10 +165,12 @@ impl SudoSlot {
         }
     }
 
-    /// The status of a scan whose session to `host` was lost, if one was.
-    pub(super) fn lost_status(&self, host: &str) -> Option<SpaceScanStatus> {
-        let State::Lost { volume } = &self.state else {
-            return None;
+    /// How the last sudo scan of `host` ended, once its session is gone.
+    pub(super) fn ended_status(&self, host: &str) -> Option<SpaceScanStatus> {
+        let volume = match &self.state {
+            State::Lost { volume } => volume,
+            State::Over { status } => return Some(status.clone()),
+            _ => return None,
         };
         Some(SpaceScanStatus {
             phase: SpacePhase::Failed,

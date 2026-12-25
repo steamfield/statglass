@@ -455,6 +455,8 @@ export const diskSpaceKeys = {
   host: (hostId: HostId) => ["disk-space", hostId] as const,
   volumes: (hostId: HostId) => ["disk-space", hostId, "volumes"] as const,
   status: (hostId: HostId) => ["disk-space", hostId, "status"] as const,
+  /** The report read after any scan. */
+  reports: (hostId: HostId) => ["disk-space", hostId, "report"] as const,
   /** `settledScan`: the scan the report was read after, so its end reads again. */
   report: (hostId: HostId, settledScan: number | null) =>
     ["disk-space", hostId, "report", settledScan] as const,

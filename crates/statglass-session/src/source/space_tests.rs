@@ -433,6 +433,70 @@ async fn cancel_reaches_the_session_that_is_scanning() {
     .await;
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_sudo_scan_that_stops_without_a_report_ends_its_session() {
+    for stopped in [SpacePhase::Cancelled, SpacePhase::Failed] {
+        connected(|s| async move {
+            s.source.space_start_sudo("/".into()).await.unwrap();
+            if stopped == SpacePhase::Cancelled {
+                s.source.space_cancel().await.unwrap();
+            } else {
+                s.sudo.state.lock_ok().0 = SpacePhase::Failed;
+                s.source.space_status().await.unwrap();
+            }
+            s.root_process_ended().await;
+            for _ in 0..2 {
+                let status = s.source.space_status().await.unwrap();
+                assert_eq!(status.phase, stopped, "still said");
+                assert_eq!(status.volume.as_deref(), Some("/"));
+            }
+            s.source.space_clear().await.unwrap();
+            let status = s.source.space_status().await.unwrap();
+            assert_eq!(status.phase, SpacePhase::Idle);
+        })
+        .await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cancelled_scan_keeps_the_session_of_an_earlier_sudo_report() {
+    connected(|s| async move {
+        let (_, first) = s.both_reports().await;
+        s.source.space_start_sudo("/".into()).await.unwrap();
+        s.source.space_cancel().await.unwrap();
+        let status = s.source.space_status().await.unwrap();
+        assert_eq!(status.phase, SpacePhase::Cancelled);
+        assert_eq!(s.shown_report().await, Some(first));
+        assert!(!s.dialer.hung_up());
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_agents_report_shows_until_a_sudo_scan_has_its_own() {
+    connected(|s| async move {
+        let ordinary = s.source.space_start("/".into()).await.unwrap().report_id;
+        s.agent.finish();
+        s.dialer.reachable.send_replace(false);
+        let while_connecting = async {
+            eventually("the dial", WAIT, || s.dialer.dials() == 1).await;
+            assert_eq!(s.shown_report().await, ordinary);
+            let status = s.source.space_status().await.unwrap();
+            assert_eq!(
+                (status.phase, status.report_id),
+                (SpacePhase::Done, ordinary)
+            );
+            s.dialer.reachable.send_replace(true);
+        };
+        let (started, ()) = tokio::join!(s.source.space_start_sudo("/".into()), while_connecting);
+        assert_eq!(started.unwrap().phase, SpacePhase::Scanning);
+        assert_eq!(s.shown_report().await, ordinary, "while root scans");
+        s.source.space_cancel().await.unwrap();
+        assert_eq!(s.shown_report().await, ordinary, "after the cancel");
+    })
+    .await;
+}
+
 /// What the user, the dashboard or the Mac can do that a sudo scan doesn't outlive.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Interruption {
@@ -750,7 +814,7 @@ async fn news_of_an_earlier_session_does_not_touch_the_slot() {
             .unwrap();
         slot.lose(&earlier);
         assert!(slot.session().is_some_and(|session| session.is_open()));
-        assert_eq!(slot.lost_status("prod"), None);
+        assert_eq!(slot.ended_status("prod"), None);
     })
     .await;
 }

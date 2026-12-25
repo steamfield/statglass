@@ -8,7 +8,12 @@ import { useNow } from "~/hooks/use-now";
 import { agoLabel } from "~/lib/time-ago";
 import { MeterTrack } from "~/widgets/meter-track";
 import { StatList } from "~/widgets/stat-list";
-import { hiddenNote, unreadableFolders } from "../_lib/hidden";
+import {
+  hiddenNote,
+  scannedWithSudo,
+  sudoWouldHelp,
+  unreadableFolders,
+} from "../_lib/hidden";
 import { elapsedLabel, itemsLabel, middleTruncate } from "../_lib/space";
 
 /**
@@ -110,19 +115,11 @@ export function SpaceSummary({
   );
 }
 
-const scannedWithSudo = (report: SpaceReport) =>
-  report.visibility?.sudo === "used";
-
 /** How the scan went: "8.0 s · 1.2 M items · with sudo". */
 function scanLabel(report: SpaceReport): string {
   const parts = [formatSpan(report.duration_ms), itemsLabel(report.items)];
   if (scannedWithSudo(report)) parts.push("with sudo");
   return parts.join(" · ");
-}
-
-/** Whether root would read folders this report's account couldn't (D-170). */
-function sudoWouldHelp({ visibility }: SpaceReport): boolean {
-  return visibility?.sudo === "available" && visibility.denied > 0;
 }
 
 /**
