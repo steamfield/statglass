@@ -65,10 +65,18 @@ const chrome = [
 ];
 export const ROWS = [...chrome, proc(20, "Xcode", 20), proc(30, "node", 1)];
 
-export function table(
-  groups: App[],
-  over: Partial<ProcessGroupTableProps<App, LiveProcess>> = {}
-) {
+type Props = ProcessGroupTableProps<App, LiveProcess>;
+type Layout<P extends Props> = P extends unknown
+  ? Pick<P, "height" | "afterMembers">
+  : never;
+/**
+ * Any props of the table. `Partial<Props>` alone would also allow a `height` that may be
+ * missing, which neither of the table's two layouts accepts.
+ */
+type Overrides = Partial<Omit<Props, "height" | "afterMembers">> &
+  Layout<Props>;
+
+export function table(groups: App[], over: Overrides = {}) {
   return (
     <ProcessGroupTable
       rows={groupRows(groups)}
@@ -101,9 +109,7 @@ export function row(name: string): HTMLElement {
   return found;
 }
 
-export function Sorted(
-  props: Partial<ProcessGroupTableProps<App, LiveProcess>> & { groups: App[] }
-) {
+export function Sorted(props: Overrides & { groups: App[] }) {
   const [sort, setSort] = useState<ColumnSort<string>>({
     by: "cpu",
     dir: "desc",
