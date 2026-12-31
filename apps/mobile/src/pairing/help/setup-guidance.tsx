@@ -1,15 +1,19 @@
+/** Instructions for getting a pairing code from a monitored host. */
 import { View } from "react-native";
 import { Text } from "@/ui/text";
 
 const releases = "https://github.com/steamfield/statglass/releases/latest";
 
+/** Shows the Mac and Linux setup paths and what pairing grants the phone. */
 export function SetupGuidance() {
   return (
     <View className="gap-4">
       <View className="gap-2">
         <Text variant="body">
-          1. On the Mac, open StatGlass Settings › Paired devices › Pair iPhone.
-          The Mac also offers to share the other hosts it monitors.
+          1. On the Mac, turn on Remote Login in System Settings. Open StatGlass
+          Settings › Access and turn on Allow remote monitoring. Under iPhones,
+          click Pair iPhone. The Mac also offers to share the other hosts it
+          monitors.
         </Text>
         <Text variant="body">
           For a Linux host your Mac doesn't monitor or couldn't share, connect

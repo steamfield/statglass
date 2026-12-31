@@ -26,7 +26,7 @@ Demo: inspect a Linux GPU and Mac mini, follow iPhone pairing and privacy instru
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | a | M | crates/statglass-query/, src-tauri/src/query/, src-tauri/src/query.rs, crates/statglass-cli/ | contracts, src-tauri/src/query/history.rs | | opus | running | t3/query-gap-truthfulness | events, guides and time ranges agree |
 | b | M | crates/statglass-collect/src/macos/, crates/statglass-store/src/usage/, crates/statglass-store/tests/, crates/statglass-engine/src/durable_usage/ | contracts, crates/statglass-schema/src/durable_usage.rs | | opus | merged | t3/battery-usage-qa | hardware and app coverage are accurate |
-| c | M | src/app/routes/dashboard/gpu/, src/app/linux-host.test.tsx, src/app/routes/onboarding/, apps/mobile/src/pairing/help/, apps/mobile/test/pairing/, docs-site/src/pages/index.astro, docs-site/src/content/docs/privacy.md | contracts, src/app/components/module-page.tsx | | opus | running | t3/linux-gpu-pairing-privacy | GPU, privacy and pairing match reality |
+| c | M | src/app/routes/dashboard/gpu/, src/app/linux-host.test.tsx, src/app/routes/onboarding/, apps/mobile/src/pairing/help/, apps/mobile/test/pairing/, docs-site/src/pages/index.astro, docs-site/src/content/docs/privacy.md | contracts, src/app/components/module-page.tsx | | opus | merged | t3/linux-gpu-pairing-privacy | GPU, privacy and pairing match reality |
 
 #### Lane a brief
 
@@ -48,6 +48,8 @@ Test cases and mutations: unsupported GPU with no drag hint vs chart always moun
 The manual issue critique retained all ten observations grouped in eight issues. Model column records the deliver complexity class. All work uses gpt-6.3-astra.
 
 Plan critique adopted after checking page.rs, watermark.rs, query.rs and module-state.ts. Use the M1 stream for mirrored event coverage, including known holes and lag behind S10. Missing metadata is unknown. Never discard events before the first metric bucket. Describe retention accordingly. Missing per-app measurements must be incomplete, distinct from a wholly absent app. Both Mac16,10 and Macmini9,1 returned BatteryInstalled = No on a placeholder service. Distinguish missing property from explicit false. Preserve disabled GPU history and supported host switches. Use m1-mini for Rust and m4-mini for frontend because m4-mini lacks Cargo.
+
+Lane b passed 30 scoped tests on the M1 mini, including a live NotPresent probe. The M4 mini also publishes BatteryInstalled = No. A laptop on AC retains its internal battery. In the mixed-app fixture the source stays supported, a row with no network facts has no value, and a measured zero stays zero.
 
 ## Follow-ups
 

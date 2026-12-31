@@ -5,7 +5,7 @@ group: Privacy
 order: 40
 ---
 
-Local monitoring reads macOS data as your user, without a privileged helper, and keeps everything on your Mac. StatGlass has no backend and sends no metrics, history or machine identifier anywhere.
+StatGlass reads macOS data as your user, without a privileged helper, and stores history on your Mac. The app has no telemetry.
 
 See the [StatGlass for iPhone privacy policy](/docs/iphone#privacy) or [get help with the iPhone app](/docs/iphone#support).
 
@@ -19,7 +19,10 @@ History and settings are in `~/Library/Application Support/com.tryopendata.statg
 
 ## What leaves your Mac
 
-Update checks contact GitHub (see [Updates](/docs/updates)). If you enable remote monitoring, authorized SSH clients can read that host's metrics and history; a controller keeps a separate local history mirror for each remote host. This sharing uses SSH directly.
+- **Public IP address.** When a view requests network addresses, each host may contact `api.ipify.org` over HTTPS to look up its own public IP address. This can happen in Overview, Network, Hosts or the menu bar popover, even when update checks are off. A remote host runs its own lookup and sends the result back over SSH. StatGlass caches the result for up to 24 hours and can refresh it sooner if the network changes.
+- **Updates.** StatGlass contacts GitHub to [check for updates](/docs/updates). You can turn off automatic checks in Settings.
+- **Remote monitoring.** If you enable remote monitoring, authorized clients can read that host's metrics and history directly over SSH. Your Mac keeps a separate local history mirror for each remote host it monitors.
+- **Alerts.** If you set up delivery to an ntfy server or webhook, StatGlass sends alert messages to that destination. Webhooks also receive the host name, rule, alert type and time.
 
 ## This website
 
