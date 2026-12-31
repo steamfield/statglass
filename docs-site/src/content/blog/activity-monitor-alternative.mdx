@@ -94,7 +94,7 @@ With only the menu bar showing, StatGlass samples every 2 seconds and uses under
 
 The published benchmark measured 0.67% CPU and 105 MB of memory for StatGlass in menu bar mode. That was a single run on a busy M3 Max, plugged in, on macOS 27 on October 7, 2026. It measured CPU time over 120 seconds, included helper processes, used default settings and predates remote monitoring, with Docker monitoring off. It isn't a promise for your Mac or for leaving the dashboard open.
 
-Local monitoring reads macOS as your user, without a privileged helper. The app sends no metrics, history or machine identifier to a StatGlass backend. Its connections are SSH to hosts you add and an update check to GitHub, which you can turn off. Enabling remote monitoring lets authorized SSH clients read that host's metrics and history and keeps a separate local mirror on the controller. The [privacy and data guide](/docs/privacy) explains storage locations and sharing; the website's analytics are separate from the app.
+Local monitoring reads macOS as your user, without a privileged helper. The app sends no metrics, history or machine identifier to a StatGlass backend. When a view needs network addresses, each host may contact api.ipify.org to look up its own public IP address, even if you turn off GitHub update checks. If you configure alert delivery, StatGlass also sends messages to the destination you choose. Enabling remote monitoring lets authorized SSH clients read that host's metrics and history and keeps a separate local mirror on the controller. The [privacy and data guide](/docs/privacy) explains storage locations and sharing. The website's analytics are separate from the app.
 
 ## When is Activity Monitor still the better tool?
 

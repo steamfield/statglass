@@ -51,6 +51,8 @@ Plan critique adopted after checking page.rs, watermark.rs, query.rs and module-
 
 Lane b passed 30 scoped tests on the M1 mini, including a live NotPresent probe. The M4 mini also publishes BatteryInstalled = No. A laptop on AC retains its internal battery. In the mixed-app fixture the source stays supported, a row with no network facts has no value, and a measured zero stays zero.
 
+Lane c passed 32 desktop tests, 3 scoped mobile tests and the full mobile check (982 Jest cases and an iOS export). On an iPhone 17e simulator the setup path wraps in light and dark appearance, and the text scrolls above fixed actions at accessibility sizes. A debug warning about overlapping navigation effects appeared in the development build. At 820 × 566, onboarding fits in both themes with updates off. In the desktop mock the unsupported GPU page matches the Overview notice without chart controls. Switching back to This Mac restores the slider. The no-battery route opens Overview and retains Power & Sensors. The gallery and popover still show normal supported cards. A related blog post repeated the exclusive network claim, so it now explains the same lookup as the privacy guide. The first site run lacked the demo target. After building the mock app, all 252 site tests passed and Astro built 39 pages.
+
 ## Follow-ups
 
 None yet.
