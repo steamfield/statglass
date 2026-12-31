@@ -55,6 +55,8 @@ Lane c passed 32 desktop tests, 3 scoped mobile tests and the full mobile check 
 
 Lane a review found that a mirror can report pending pages before its first durable minute. Reproduced with a catching-up mirror. The fix takes the known M1 spans in that case and leaves the sync timestamp unknown. Once a minute is durable its tail already includes the remaining holes. The new regression failed against 3c1f7833 with an empty list. With six days of synthetic history, events and summary both preserved five events beside a gap and distinguished 45 minutes without recording from 15 minutes with 100% measured CPU. Text and JSON ranges agree, including top's whole buckets. An older Mac app returned unknown coverage. The documented selector matched six Docker series on a connected Linux host and a 12-hour read returned 10-second buckets. Installing the project skill twice left both files unchanged on the second run.
 
+Final Astra review found no blockers. Its follow-up reproduced on 31e87081 when a gap started and ended in one second. Headers and gap lines now use the same fallback to distinct timestamps. The regression failed before the change and both CLI suites passed afterward (56 tests). No findings rejected.
+
 ## Follow-ups
 
 None yet.

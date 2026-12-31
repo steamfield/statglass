@@ -1025,6 +1025,30 @@ fn a_short_event_range_preserves_both_endpoints() {
 }
 
 #[test]
+fn subsecond_event_gaps_keep_the_same_endpoints_as_the_header() {
+    let mut answer = events_answer();
+    let from = "2020-11-03T15:12:10.100-08:00";
+    let to = "2020-11-03T15:12:10.900-08:00";
+    answer.range.from = from.into();
+    answer.range.to = to.into();
+    answer.events.clear();
+    answer.unreadable = 0;
+    answer.gaps = Some(vec![GapDto {
+        from: from.into(),
+        to: Some(to.into()),
+        reason: "sleep".into(),
+        module: None,
+    }]);
+    for args in [&["events"][..], &["events", "--summary"][..]] {
+        let out = Fake::serving(ok(Answer::Events(answer.clone())))
+            .run(args)
+            .stdout;
+        assert!(out.contains(&format!(", {from} to {to}\n")), "{out}");
+        assert!(out.contains(&format!("gap {from} to {to}: sleep")), "{out}");
+    }
+}
+
+#[test]
 fn guides_and_help_use_stored_container_kinds_and_actual_bucket_widths() {
     let history = run_with(&["history", "--help"], |_| {}).stdout;
     for text in [

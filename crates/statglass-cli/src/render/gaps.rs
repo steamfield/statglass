@@ -10,28 +10,13 @@ pub(super) const MAX_GAP_LINES: usize = 5;
 /// `gap 14:31 to 14:37: host offline`. A gap within one minute prints seconds, so it
 /// never reads `14:31 to 14:31`.
 pub(super) fn gap_line(g: &GapDto, clock: &Clock, secs: bool) -> String {
-    let secs = secs
-        || g.to
-            .as_deref()
-            .is_some_and(|to| clock.short(to) == clock.short(&g.from));
-    let t = |s: &str| {
-        if secs {
-            clock.short_secs(s)
-        } else {
-            clock.short(s)
-        }
-    };
-    let to = g.to.as_deref().map_or_else(|| "now (open)".to_owned(), t);
+    let interval = super::interval_text(&g.from, g.to.as_deref(), clock, secs);
     let module = g
         .module
         .as_ref()
         .map(|m| format!(" ({m} only)"))
         .unwrap_or_default();
-    format!(
-        "gap {} to {to}: {}{module}\n",
-        t(&g.from),
-        reason(&g.reason)
-    )
+    format!("gap {interval}: {}{module}\n", reason(&g.reason))
 }
 
 /// A gap reason in words. An unfamiliar reason is shown as it is; it is still a gap.
