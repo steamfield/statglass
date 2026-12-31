@@ -991,3 +991,15 @@ fn top_text_caps_processes_per_app_and_says_where_usage_starts() {
     let fake = Fake::serving(ok(Answer::Top(answer)));
     assert!(!fake.run(&["top"]).stdout.contains("usage data starts"));
 }
+
+#[test]
+fn a_short_event_range_preserves_both_endpoints() {
+    let mut answer = events_answer();
+    answer.range.from = today("15:12").replacen("15:12:00", "15:12:10", 1);
+    answer.range.to = today("15:12").replacen("15:12:00", "15:12:40", 1);
+    answer.events.clear();
+    answer.unreadable = 0;
+    let fake = Fake::serving(ok(Answer::Events(answer)));
+    let out = fake.run(&["events"]).stdout;
+    assert!(out.contains("15:12:10 to 15:12:40"), "{out}");
+}

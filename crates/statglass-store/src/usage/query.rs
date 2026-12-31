@@ -179,3 +179,34 @@ pub(crate) fn rank(f: &HistoricalUsageFigures, by: HistoricalUsageMetric) -> f64
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_app_without_network_observations_keeps_host_support() {
+        let mut query = QueryFacts::default();
+        let mut source = PerMetric::default();
+        source[HistoricalUsageMetric::Network] = UsageSourceCoverage {
+            supported: true,
+            measured_ms: 10_000,
+            causes: 0,
+        };
+        query.observe(0, 10_000, source);
+        let facts = UsageFacts {
+            cpu_seconds: 1.0,
+            ..UsageFacts::default()
+        };
+        let app = figures(Some(&facts), &query.range(0, 10_000));
+        let network = app
+            .coverage
+            .iter()
+            .find(|c| c.metric == HistoricalUsageMetric::Network)
+            .unwrap();
+        assert!(network.coverage.supported);
+        assert!(!network.coverage.complete);
+        assert_eq!(network.coverage.measured_ms, 0);
+        assert_eq!((app.network_rx_bytes, app.network_tx_bytes), (None, None));
+    }
+}

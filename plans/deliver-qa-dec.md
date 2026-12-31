@@ -1,0 +1,53 @@
+# December manual QA fixes
+
+Skill: deliver. Profile: deliver. On resume, re-read shared/lane-dag.md before anything else.
+plan_graph: /Users/riley/.codex/plugins/cache/claude-essentials/ce/6.4.1/shared/scripts/plan_graph.py
+Started: 2026-12-31. Timebox: none. Landing branch: deliver/qa-dec.
+Gate: `make check bindings-check` plus mobile and site checks and release hooks.
+Runner: `timeout 1200 rr run --host m4-mini '...'` or m1-mini for scoped tests. Native hooks run locally.
+Worktree setup: `bun install --frozen-lockfile`.
+
+## Spec
+
+Fix #19 through #26 on 3f7d67fc. Make absent measurements clear to people and agents. Preserve actual values and the existing hardware, history and error boundaries. No new settings or changes to collection policy, stored formats or remote protocols. Cut v0.18.4 after the approved merge. Use Codex Astra for every lane and review as requested.
+
+## Contracts
+
+The private CLI events answer and summary carry known host-wide gaps using GapDto. A missing field from an older app means unknown coverage. Preserve existing JSON fields, errors and exit codes. Keep the requested event range. Source capabilities and app coverage are distinct in Rust. Screens consume existing module states. Each lane owns its own regression fixtures. No shared dependencies or new cross-lane APIs.
+
+## Phases
+
+### Phase 1: Reliable host and interval reporting
+
+Demo: inspect a Linux GPU and Mac mini, follow iPhone pairing and privacy instructions, compare CLI events with history across a sleep and a quiet period.
+
+| Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| a | M | crates/statglass-query/, src-tauri/src/query/, src-tauri/src/query.rs, crates/statglass-cli/ | contracts, src-tauri/src/query/history.rs | | opus | pending | | events, guides and time ranges agree |
+| b | M | crates/statglass-collect/src/macos/, crates/statglass-store/src/usage/, crates/statglass-store/tests/, crates/statglass-engine/src/durable_usage/ | contracts, crates/statglass-schema/src/durable_usage.rs | | opus | pending | | hardware and app coverage are accurate |
+| c | M | src/app/routes/dashboard/gpu/, src/app/linux-host.test.tsx, src/app/routes/onboarding/, apps/mobile/src/pairing/help/, apps/mobile/test/pairing/, docs-site/src/pages/index.astro, docs-site/src/content/docs/privacy.md | contracts, src/app/components/module-page.tsx | | opus | pending | | GPU, privacy and pairing match reality |
+
+#### Lane a brief
+
+Fix #19, #25, #26. Query stored host gaps, clip to requested window and merge touching spans. Include remote known unsynced periods where appropriate. Exclude module-only gaps. Preserve kind filters, unreadable counts and events in partially covered ranges. Read failures propagate. Carry gaps into events summary, schema and bounded CLI text. Distinguish older replies from confirmed quiet intervals. Use seconds for collapsed nonempty headers in events, top and history. Describe retention truthfully for entire and partial windows. Correct guides, skill reference source, help and recovery for Docker/Podman selectors and 10 s tiers depending on availability.
+Test cases and mutations: mixed host/module gaps vs dropping gaps, summary vs list and old reply, quiet and partially covered periods, retention boundary vs always claiming clamped, same-minute endpoints vs truncation, invalid kind examples and missing tier. Run filtered cargo test for statglass-query, statglass-cli and statglass query::tests. Review: lane (public CLI contract).
+
+#### Lane b brief
+
+Fix #23 and #24. Check macOS Battery::probe against real desktop IORegistry properties. Reject absent internal batteries despite placeholder service. Keep laptop fallback and AC/full behavior. In usage figures preserve source support for apps lacking network facts, with accurate row completeness and measured time. Keep unknown distinct from measured zero and unsupported. Check all resources and UI projection. No new stored format.
+Test cases and mutations: desktop placeholder vs service alone, full laptop and fallback, missing app facts vs clearing source support, partial, complete, zero and unsupported data. Run scoped cargo tests for battery and usage.
+
+#### Lane c brief
+
+Fix #20, #21, #22. Disclose on-demand public IP lookup by each host through ipify in onboarding, website and desktop privacy docs, including independence from updates. Correct iPhone setup to Access, iPhones, Pair iPhone with remote monitoring prerequisite. Use existing GPU module state on unsupported Linux, preserve navigation, supported charts and available history. Avoid invalidating genuine loading, missing samples or host changes.
+Test cases and mutations: unsupported GPU with no drag hint vs chart always mounted, supported Mac still interactive, old pairing path and exclusive update claim. Update obsolete presentation assertion. Run scoped desktop Vitest and mobile Jest and typechecks.
+
+## Log
+
+The manual issue critique retained all ten observations grouped in eight issues. Model column records the deliver complexity class. All work uses gpt-6.3-astra.
+
+Plan critique adopted after checking page.rs, watermark.rs, query.rs and module-state.ts. Use the M1 stream for mirrored event coverage, including known holes and lag behind S10. Missing metadata is unknown. Never discard events before the first metric bucket. Describe retention accordingly. Missing per-app measurements must be incomplete, distinct from a wholly absent app. Both Mac16,10 and Macmini9,1 returned BatteryInstalled = No on a placeholder service. Distinguish missing property from explicit false. Preserve disabled GPU history and supported host switches. Use m1-mini for Rust and m4-mini for frontend because m4-mini lacks Cargo.
+
+## Follow-ups
+
+None yet.

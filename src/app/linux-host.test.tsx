@@ -12,6 +12,7 @@ import { LiveSidebar } from "~/routes/dashboard/_components/live-sidebar";
 import ContainersRoute from "~/routes/dashboard/containers/route";
 import CpuRoute from "~/routes/dashboard/cpu/route";
 import DiskRoute from "~/routes/dashboard/disk/route";
+import GpuRoute from "~/routes/dashboard/gpu/route";
 import MemoryRoute from "~/routes/dashboard/memory/route";
 import OverviewRoute from "~/routes/dashboard/overview/route";
 import PowerRoute from "~/routes/dashboard/power/route";
@@ -40,6 +41,15 @@ async function mac(ui: ReactElement, heading: string) {
 }
 
 describe("a Linux host (D-116)", () => {
+  it("explains unavailable GPU readings without offering a selection", async () => {
+    await linux(<GpuRoute />, "GPU");
+    expect(await screen.findByText("Not available on this host")).toBeVisible();
+    expect(screen.queryByText(/Drag across the chart/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "GPU utilization" })
+    ).toBeNull();
+  });
+
   it("heads the Overview with its distribution and kernel, not macOS", async () => {
     await linux(<OverviewRoute />, "Overview");
     const header = await screen.findByRole("region", { name: "This host" });

@@ -87,3 +87,10 @@ describe("Onboarding history size limit", () => {
     }
   );
 });
+
+it("discloses public IP lookup separately from update checks", async () => {
+  const { user } = renderWithProviders(<OnboardingRoute />);
+  await user.click(await screen.findByRole("button", { name: "Continue" }));
+  expect(await screen.findByText(/ipify/i)).toBeVisible();
+  expect(screen.queryByText(/only network request/i)).toBeNull();
+});
