@@ -1,27 +1,25 @@
-# StatGlass 0.18.3
+# StatGlass 0.18.4
 
 StatGlass is a free, open-source system monitor for Apple Silicon Macs running macOS
 26 or later.
 
-This release shows what a disk space scan of a Linux host couldn't read, and fixes the
-empty charts you saw the first time you opened a host.
-
-## Changes
-
-- A disk space report of a Linux host names the folders its account couldn't read, and
-  who owns them. Their space used to be an unexplained part of **Other**.
-- If that account has passwordless sudo, choose **Scan with sudo** to measure those
-  folders too. The scan runs as root for that one report and leaves nothing privileged
-  on the host. StatGlass never asks for a sudo password.
-- Folders marked as caches, such as those from Cargo, uv and pytest, are labelled in the
-  report.
-
-On a Linux host these need the 0.18.3 agent, so they appear once the host updates.
-
 ## Fixes
 
-- Charts show their loading animation the first time you open a host. They used to sit
-  empty until its history arrived.
-- Disk charts of a host that can't be reached no longer load forever.
-- A cancelled or interrupted disk space scan no longer leaves an outdated report or an
-  empty page on screen.
+- The Mac mini no longer shows a battery with zero cycles. For a remote Mac mini,
+  update StatGlass on the mini as well.
+- When a Linux host has no GPU readings to share, the GPU page explains why the
+  charts are unavailable.
+- Timeline distinguishes missing network readings for one app from a host that
+  cannot measure network traffic by app.
+- Setup explains when StatGlass asks ipify for the host's public IP address.
+  The lookup works independently of automatic updates.
+
+## Command line
+
+- `statglass events` and `statglass events --summary` identify known recording
+  gaps, so you can tell when an empty result includes time StatGlass missed.
+- Short time ranges show seconds when both ends would otherwise look identical.
+  Queries that reach beyond retained history explain which dates are available.
+- The guide uses Docker and Podman container labels and explains when history
+  uses 10-second buckets. Run `statglass skill install` again to refresh a
+  previously installed agent guide.

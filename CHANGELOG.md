@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.18.4](https://github.com/steamfield/statglass/compare/v0.18.3...v0.18.4) - 2026-12-31
+
+### Fixed
+
+- CLI event lists and summaries report known gaps in recording (#19).
+- Setup and the privacy documentation explain the public IP lookup (#20).
+- The iPhone pairing guide points to Settings → Access on the Mac (#21).
+- The GPU page explains unavailable readings on unsupported hosts (#22).
+- A Mac mini with an empty battery service no longer reports a battery (#23).
+- Timeline keeps per-app network coverage separate from host support (#24).
+- CLI help and the installed skill describe valid container selectors and
+  10-second history buckets (#25).
+- CLI time ranges distinguish endpoints in the same minute and describe
+  retention boundaries accurately (#26).
+
 ## [0.18.3](https://github.com/steamfield/statglass/compare/v0.18.2...v0.18.3) - 2026-12-25
 
 ### Added
