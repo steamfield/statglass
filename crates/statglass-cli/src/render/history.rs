@@ -1,5 +1,6 @@
 use statglass_query::{GapDto, HistoryAnswer, SeriesHistory, Summary};
 
+use super::gaps::{MAX_GAP_LINES, gap_line, reason};
 use super::{Ctx, freshness_line, range_clock, range_text, retained_line};
 use crate::format::{self, Clock};
 
@@ -39,9 +40,6 @@ pub fn render(a: &HistoryAnswer, ctx: &Ctx) -> String {
     out.push_str(&gaps(a, clock, secs, ctx.all_gaps));
     out
 }
-
-/// Gap lines printed before the rest are summed up in one line.
-const MAX_GAP_LINES: usize = 5;
 
 /// Every gap with `all`; otherwise the longest [`MAX_GAP_LINES`] in time order and one
 /// line for the rest: `12 more gaps, 3 h 10 min total (sleep: 9, host offline: 3)`.
@@ -203,47 +201,4 @@ fn points(
         }
     }
     format::table(&rows, aligned, "  ")
-}
-
-/// `gap 14:31 to 14:37: host offline`. A gap within one minute prints seconds, so it
-/// never reads `14:31 to 14:31`.
-fn gap_line(g: &GapDto, clock: &Clock, secs: bool) -> String {
-    let secs = secs
-        || g.to
-            .as_deref()
-            .is_some_and(|to| clock.short(to) == clock.short(&g.from));
-    let t = |s: &str| {
-        if secs {
-            clock.short_secs(s)
-        } else {
-            clock.short(s)
-        }
-    };
-    let to = g.to.as_deref().map_or_else(|| "now (open)".to_owned(), t);
-    let module = g
-        .module
-        .as_ref()
-        .map(|m| format!(" ({m} only)"))
-        .unwrap_or_default();
-    format!(
-        "gap {} to {to}: {}{module}\n",
-        t(&g.from),
-        reason(&g.reason)
-    )
-}
-
-/// A gap reason in words. An unfamiliar reason is shown as it is; it is still a gap.
-fn reason(r: &str) -> String {
-    match r {
-        "source_offline" => "host offline".to_owned(),
-        "app_not_running" => "StatGlass not running".to_owned(),
-        "not_synced" => "not synced yet".to_owned(),
-        "no_data" => "no data recorded".to_owned(),
-        "module_disabled" => "module disabled".to_owned(),
-        "truncated" => "pruned on the host before it synced".to_owned(),
-        "clock_changed" => "clock changed".to_owned(),
-        "write_failed" => "write failed".to_owned(),
-        "stalled" => "sampling stalled (host awake)".to_owned(),
-        other => other.replace('_', " "),
-    }
 }

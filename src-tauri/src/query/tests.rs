@@ -151,7 +151,14 @@ impl Backend for Fake {
     }
     fn unsynced(&self, host: HostId, tier: Tier) -> Vec<(i64, i64)> {
         self.mirrors.get(&host).map_or_else(Vec::new, |mirror| {
-            mirror.unsynced(tier, NOW, false).unwrap()
+            let copying = self.hosts.iter().any(|view| {
+                view.record.id == host
+                    && view
+                        .remote
+                        .as_ref()
+                        .is_some_and(|remote| remote.status.sync == RemoteSync::CatchingUp)
+            });
+            mirror.unsynced(tier, NOW, copying).unwrap()
         })
     }
     fn usage_ring(
@@ -749,9 +756,154 @@ async fn events_come_in_time_order_with_the_unreadable_count() {
         panic!()
     };
     assert!(none.events.is_empty());
+    assert_eq!(none.unreadable, 1);
+    assert_eq!(
+        e.gaps,
+        Some(vec![event_gap(NOW - 20 * MIN, NOW - 15 * MIN, "sleep")])
+    );
+    assert_eq!(none.gaps, e.gaps);
     let e = ask(&fake, op(Some("fans_rampd"))).await.unwrap_err();
     assert_eq!(e.tag, ErrorTag::Usage);
     assert_eq!(e.details.unwrap().suggestions, ["fans_ramped"]);
+}
+
+async fn events_in(
+    fake: &Arc<Fake>,
+    host: &str,
+    from_ms: i64,
+    to_ms: i64,
+) -> statglass_query::EventsAnswer {
+    let op = Op::Events {
+        host: Some(host.into()),
+        from_ms,
+        to_ms,
+        kind: None,
+    };
+    let Answer::Events(answer) = ask(fake, op).await.unwrap() else {
+        panic!()
+    };
+    answer
+}
+
+fn event_gap(from: i64, to: i64, reason: &str) -> statglass_query::GapDto {
+    statglass_query::GapDto {
+        from: rfc(from),
+        to: Some(rfc(to)),
+        reason: reason.into(),
+        module: None,
+    }
+}
+
+#[tokio::test]
+async fn events_clip_sleep_to_the_request_and_ignore_disk_only_gaps() {
+    let fake = fixture();
+    let from = NOW - 19 * MIN;
+    let to = NOW - 17 * MIN;
+    let asleep = events_in(&fake, "local", from, to).await;
+    assert!(asleep.events.is_empty());
+    assert_eq!(asleep.gaps, Some(vec![event_gap(from, to, "sleep")]));
+    for (start, end) in [(50, 45), (35, 34)] {
+        let quiet = events_in(&fake, "local", NOW - start * MIN, NOW - end * MIN).await;
+        assert!(quiet.events.is_empty());
+        assert_eq!(quiet.gaps, Some(vec![]));
+    }
+}
+
+#[tokio::test]
+async fn events_keep_older_records_even_when_bucket_history_starts_later() {
+    let fake = fixture();
+    let at = NOW - 61 * MIN;
+    let writer = fake.histories[&fake.local].writer().unwrap();
+    let event = Event {
+        ts_ms: at,
+        start_ms: at,
+        processes: vec![],
+        detail: EventDetail::FansRamped {
+            from_rpm: 1200.0,
+            to_rpm: 3400.0,
+        },
+    };
+    writer.record_event(fake.local, &event).unwrap();
+    let sleep = Gap::host(at + S, None, GapReason::Sleep).unwrap();
+    writer.write_gap(fake.local, sleep).unwrap();
+    writer.flush().unwrap();
+    let to = at + 10 * S;
+    let answer = events_in(&fake, "local", at, to).await;
+    assert_eq!(answer.range.from, rfc(at));
+    assert_eq!(answer.range.retained_from, Some(rfc(NOW - 60 * MIN)));
+    assert_eq!(answer.events.len(), 1);
+    assert_eq!(answer.events[0].at, rfc(at));
+    assert_eq!(answer.gaps, Some(vec![event_gap(at + S, to, "sleep")]));
+}
+
+#[tokio::test]
+async fn events_report_the_first_sync_before_the_first_minute_arrives() {
+    let mut fake = fixture();
+    let remote = Arc::get_mut(&mut fake).unwrap().hosts[2]
+        .remote
+        .as_mut()
+        .unwrap();
+    remote.status.state = RemoteState::Connected;
+    remote.status.sync = RemoteSync::CatchingUp;
+    let from = SYNCED - 10 * MIN;
+    let answer = events_in(&fake, "m1-linux", from, SYNCED).await;
+    assert_eq!(answer.freshness.unwrap().synced_through, None);
+    assert_eq!(
+        answer.gaps,
+        Some(vec![event_gap(from, SYNCED, "not_synced")])
+    );
+}
+
+#[tokio::test]
+async fn events_use_only_durable_minutes_even_when_ten_second_rows_are_newer() {
+    let mut fake = fixture();
+    let remote = Arc::get_mut(&mut fake).unwrap().hosts[2]
+        .remote
+        .as_mut()
+        .unwrap();
+    remote.status.state = RemoteState::Connected;
+    remote.status.sync = RemoteSync::Current;
+    let from = SYNCED - 10 * MIN;
+    let no_minutes = events_in(&fake, "m1-linux", from, SYNCED).await;
+    assert_eq!(no_minutes.freshness.unwrap().synced_through, None);
+    let linux = fake.hosts[2].record.id;
+    let writer = fake.histories[&linux].writer().unwrap();
+    writer
+        .write_bucket(BucketRow {
+            host: linux,
+            tier: Tier::M1,
+            bucket_ts: SYNCED - 2 * MIN,
+            series: keys(&["cpu.total"]),
+            stats: vec![19., 21., 20.],
+        })
+        .unwrap();
+    writer.flush().unwrap();
+    let answer = events_in(&fake, "m1-linux", from, SYNCED).await;
+    assert_eq!(
+        answer.freshness.unwrap().synced_through,
+        Some(rfc(SYNCED - MIN))
+    );
+    assert_eq!(
+        answer.gaps,
+        Some(vec![event_gap(SYNCED - MIN, SYNCED, "not_synced")])
+    );
+}
+
+#[tokio::test]
+async fn events_fail_when_the_store_cannot_read_gaps() {
+    let fake = fixture();
+    let path = fake._dir.path().join("local").join(crate::history::DB_FILE);
+    let conn = statglass_store::rusqlite::Connection::open(path).unwrap();
+    conn.execute_batch("DROP TABLE gaps").unwrap();
+    let op = Op::Events {
+        host: None,
+        from_ms: NOW - MIN,
+        to_ms: NOW,
+        kind: None,
+    };
+    let error = ask(&fake, op).await.unwrap_err();
+    assert_eq!(error.tag, ErrorTag::Defect);
+    assert!(error.details.unwrap().hint.unwrap().contains("gaps"));
 }
 
 #[tokio::test]

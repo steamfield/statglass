@@ -2,6 +2,7 @@
 //! content; human output aligns columns and may use color. Order is the server's.
 
 mod events;
+mod gaps;
 mod history;
 mod hosts;
 mod metrics;
@@ -80,17 +81,45 @@ pub fn range_clock(range: &Range, clock: &Clock) -> Clock {
 
 /// `13:00 to 16:00`.
 pub fn range_text(range: &Range, clock: &Clock) -> String {
-    format!("{} to {}", clock.short(&range.from), clock.short(&range.to))
+    interval_text(&range.from, Some(&range.to), clock, false)
 }
 
-/// A line saying the range was clamped to retained history, when it was.
+/// Use more precision when rounding would give both ends the same label.
+fn interval_text(from: &str, to: Option<&str>, clock: &Clock, secs: bool) -> String {
+    let show = |t: &str| {
+        if secs {
+            clock.short_secs(t)
+        } else {
+            clock.short(t)
+        }
+    };
+    let Some(to) = to else {
+        return format!("{} to now (open)", show(from));
+    };
+    let (mut start, mut end) = (show(from), show(to));
+    if start == end && from != to {
+        start = clock.short_secs(from);
+        end = clock.short_secs(to);
+        if start == end {
+            return format!("{from} to {to}");
+        }
+    }
+    format!("{start} to {end}")
+}
+
+/// History moves its displayed start only on partial overlap. Events always
+/// display the original request and may include records before the first bucket.
 pub fn retained_line(range: &Range, clock: &Clock) -> Option<String> {
-    range.retained_from.as_ref().map(|from| {
-        format!(
-            "history starts {}; the range was clamped to it\n",
-            clock.short(from)
-        )
-    })
+    let start = range.retained_from.as_deref()?;
+    let at = |t: &str| statglass_query::time::parse_instant(t, 0);
+    let note = if start == range.from {
+        "the range was clamped to it"
+    } else if matches!((at(start), at(&range.to)), (Ok(first), Ok(end)) if first >= end) {
+        "the entire range predates retained history"
+    } else {
+        "the requested range includes time before retained history"
+    };
+    Some(format!("history starts {} ({note})\n", clock.short(start)))
 }
 
 /// Groups items by a key, keeping first-appearance order of keys and items.

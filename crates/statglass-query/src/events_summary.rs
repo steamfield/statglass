@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{EventsAnswer, Freshness, HostRef, Range};
+use crate::{EventsAnswer, Freshness, GapDto, HostRef, Range};
 
 /// Processes listed per kind at most; the rest are summed in `other_processes`.
 pub const MAX_SUMMARY_PROCESSES: usize = 10;
@@ -19,6 +19,10 @@ pub struct EventsSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub freshness: Option<Freshness>,
     pub range: Range,
+    /// Known host-wide gaps in the requested range. Absent on older replies.
+    /// An empty list does not establish continuous coverage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gaps: Option<Vec<GapDto>>,
     /// Every event counted.
     pub total: u32,
     /// Events from a newer StatGlass that could not be read, so are not counted.
@@ -100,6 +104,7 @@ impl EventsSummary {
             host: answer.host.clone(),
             freshness: answer.freshness.clone(),
             range: answer.range.clone(),
+            gaps: answer.gaps.clone(),
             total: u32::try_from(answer.events.len()).unwrap_or(u32::MAX),
             unreadable: answer.unreadable,
             kinds,
@@ -192,6 +197,7 @@ mod tests {
                 ),
                 event("2026-11-03T09:00:00-06:00", "fans_ramped", &[]),
             ],
+            gaps: Some(vec![]),
             unreadable: 2,
         };
         let s = EventsSummary::of(&answer);
@@ -243,6 +249,7 @@ mod tests {
                 retained_from: None,
             },
             events,
+            gaps: None,
             unreadable: 0,
         };
         let k = &EventsSummary::of(&answer).kinds[0];

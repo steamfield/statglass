@@ -209,11 +209,16 @@ pub(super) fn last_seen_ms(view: &HostView) -> Option<i64> {
 
 /// `freshness` for a remote host; `None` for this Mac.
 pub(super) fn freshness(view: &HostView, watermark: Option<&SyncWatermark>) -> Option<Freshness> {
+    freshness_at(view, watermark.and_then(SyncWatermark::synced_through))
+}
+
+/// Describes a remote answer whose sync point can differ from the host's newest tier.
+pub(super) fn freshness_at(view: &HostView, through_ms: Option<i64>) -> Option<Freshness> {
     view.remote.as_ref()?;
     Some(Freshness {
         state: host_state(view),
         last_seen: last_seen_ms(view).map(rfc),
-        synced_through: watermark.and_then(SyncWatermark::synced_through).map(rfc),
+        synced_through: through_ms.map(rfc),
     })
 }
 

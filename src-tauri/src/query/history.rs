@@ -22,8 +22,7 @@ use super::{Backend, HostView};
 use crate::history::History;
 
 const DAY_MS: i64 = 86_400_000;
-/// The longest range `history` and `events` accept. Retention can be shorter; a range
-/// starting before it is clamped, not refused.
+/// The longest range `history` and `events` accept, independent of retention.
 pub(super) const MAX_RANGE_DAYS: u32 = 90;
 /// Points per series at most.
 const MAX_POINTS: u32 = 1_000;
@@ -63,18 +62,12 @@ pub(super) fn available_history(
     Ok(history)
 }
 
-/// The start of the host's retained history, when it is more than `slack_ms` after
-/// `from_ms`. Stored history begins on a bucket boundary, so a start within one bucket of
-/// the request is not a clamp.
-pub(super) fn retained_from(
-    history: &History,
-    view: &HostView,
-    from_ms: i64,
-    slack_ms: i64,
-) -> Option<i64> {
-    let id = view.record.id;
-    let span = history.read(|r| r.retained_span(id)).ok().flatten()?;
-    (span.from_ms > from_ms.saturating_add(slack_ms)).then_some(span.from_ms)
+/// The first retained bucket when the request begins earlier.
+fn retained_from(history: &History, view: &HostView, from_ms: i64) -> Result<Option<i64>, Fail> {
+    let span = history
+        .read(|reader| reader.retained_span(view.record.id))
+        .map_err(from_command)?;
+    Ok(span.map(|s| s.from_ms).filter(|&start| start > from_ms))
 }
 
 pub(super) fn answer(backend: &dyn Backend, ask: &Ask<'_>) -> Result<HistoryAnswer, Fail> {
@@ -94,7 +87,7 @@ pub(super) fn answer(backend: &dyn Backend, ask: &Ask<'_>) -> Result<HistoryAnsw
     let history = available_history(backend, &view)?;
     let id = view.record.id;
     let now = backend.host_now(id);
-    let starts = retained_from(&history, &view, ask.from_ms, 0);
+    let starts = retained_from(&history, &view, ask.from_ms)?;
     let watermark = view
         .remote
         .as_ref()
@@ -384,8 +377,8 @@ fn selector(input: &str) -> Result<SeriesSelector, Fail> {
             },
         )
     };
-    // `cgroup.cpu{kind=container,name=postgres}` unquoted is brace-expanded by the shell
-    // into `cgroup.cpukind=container cgroup.cpuname=postgres`.
+    // `cgroup.cpu{kind=docker,name=postgres}` unquoted is brace-expanded by the shell
+    // into `cgroup.cpukind=docker cgroup.cpuname=postgres`.
     let quote = (input.contains('=') && !input.contains('{'))
         .then(|| "quote series arguments: 'metric{label=value}'".to_owned());
     let key = SeriesKey::parse(input.trim()).map_err(|_| {

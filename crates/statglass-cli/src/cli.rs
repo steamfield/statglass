@@ -176,8 +176,9 @@ installed, outdated or has command-line access off (ask the user).",
   # Root volume use over a week, listing every gap
   statglass history 'disk.used{vol=/}' --host m1-linux --since 7d --all-gaps
 
-  # A container on a Linux host; quote braces
-  statglass history 'cgroup.cpu{kind=container,name=postgres}' --host m1-linux --since 1d
+  # Copy the series from statglass metrics --host m1-linux and single-quote it.
+  # Use the stored name and kind (kind=docker or kind=podman).
+  statglass history 'cgroup.cpu{kind=docker,name=postgres}' --host m1-linux --since 1d
 
   # One HistoryAnswer object (60 points per series by default)
   statglass history cpu.total mem.used --since 2h --json"
@@ -207,11 +208,13 @@ installed, outdated or has command-line access off (ask the user).",
         long_about = "Detector and alert events over a time range in time order: fans ramping, \
 thermal state changes, sustained heavy processes, power spikes and user alerts, each with the \
 processes held responsible. Events are mirrored, so offline hosts have them too. Run this before \
-history when asking what caused something. Events a newer StatGlass recorded that this one \
-cannot read are counted, never silently dropped. --summary counts them instead of listing them: \
-per kind, the total, first and last, the processes named most often and the count per day. \
-Exits 0 with the events (none is a valid \
-answer once freshness says the data is current), 1 on a bug, 2 on bad arguments, an unknown \
+history when asking what caused something. --summary counts readable events by kind, process and day. \
+Unreadable rows are counted separately. Both views keep the requested range even before \
+retained metric history (range.retained_from). Text lists the first five known host-wide \
+gaps and counts the rest. Use --json for all gaps. Older replies without gaps leave coverage \
+unknown. Remote events and gaps sync with minute buckets and can lag behind current readings. \
+An empty result cannot establish full coverage. Check the relevant series with statglass \
+history over the same range. Exits 0 even with no events, 1 on a bug, 2 on bad arguments, an unknown \
 host or a bad range, 4 when StatGlass is busy, 5 when the host is disabled or history is not \
 available, 6 when StatGlass is not running, not installed, outdated or has command-line access \
 off (ask the user).",
@@ -336,10 +339,12 @@ the bucket it fell in, last value, the share of the range that was measured, and
 its reason (sleep, host offline, not synced, no data recorded, ...). A gap is unknown data, \
 never zero. Text prints the 5 longest gaps and one line summing up the rest (--all-gaps prints \
 them all; --json has them all). The summary covers every stored bucket in the range, so it does \
-not change with --points. The time of the max is the start of its bucket (1 min up to 7 days \
-back, 15 min beyond), and means over 15-minute buckets are approximate, marked (mean \
-approximate). A range that starts more than a bucket before the host's retained history is \
-clamped and says where history starts. Exits 0 with the history, 1 on a bug, 2 on bad \
+not change with --points. StatGlass automatically selects 10 s (s10), 1 min (m1) or 15 min (m15) \
+buckets based on the range and available coverage. Check tier and bucket_s in --json. \
+The peak falls in the max_bucket_s seconds starting at max_at. Means over 15-minute \
+buckets are approximate. For partial overlap, history moves range.from to range.retained_from \
+when the start differs by more than one bucket. A wholly earlier range keeps its dates and \
+reports before_retention. Exits 0 with the history, 1 on a bug, 2 on bad \
 arguments, an unknown host or series (quote series with braces; a label value the host never \
 stored is unknown, with the closest stored series suggested) or a bad range, 4 when \
 StatGlass is busy, 5 when the host is disabled or history is not available, 6 when StatGlass \
