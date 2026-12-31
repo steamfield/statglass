@@ -157,6 +157,7 @@ fn answers() -> Vec<Answer> {
             host: host(),
             freshness: None,
             range: range(),
+            gaps: Some(vec![]),
             events: vec![EventDto {
                 at: "2026-11-03T15:12:00-08:00".into(),
                 started: Some("2026-11-03T15:10:00-08:00".into()),
@@ -324,6 +325,39 @@ fn request_json_shape() {
 }
 
 #[test]
+fn event_replies_distinguish_missing_gaps_from_an_empty_list_across_versions() {
+    #[derive(serde::Deserialize, Serialize)]
+    struct LegacyEvents {
+        host: HostRef,
+        range: Range,
+        events: Vec<EventDto>,
+        unreadable: u32,
+    }
+    let old = json!({
+        "host": {"id": "h", "name": "Mac"},
+        "range": {"from": "a", "to": "b"},
+        "events": [], "unreadable": 2
+    });
+    let mut answer: EventsAnswer = serde_json::from_value(old.clone()).unwrap();
+    assert_eq!(answer.gaps, None);
+    assert_eq!(
+        serde_json::to_value(EventsSummary::of(&answer))
+            .unwrap()
+            .get("gaps"),
+        None
+    );
+    answer.gaps = Some(vec![]);
+    let current = serde_json::to_value(&answer).unwrap();
+    assert_eq!(current["gaps"], json!([]));
+    assert_eq!(
+        serde_json::to_value(EventsSummary::of(&answer)).unwrap()["gaps"],
+        json!([])
+    );
+    let legacy: LegacyEvents = serde_json::from_value(current).unwrap();
+    assert_eq!(serde_json::to_value(legacy).unwrap(), old);
+}
+
+#[test]
 fn response_json_shapes() {
     let ok = QueryResponse {
         api: 1,
@@ -336,6 +370,7 @@ fn response_json_shapes() {
                 to: "b".into(),
                 retained_from: None,
             },
+            gaps: None,
             events: vec![],
             unreadable: 0,
         })),

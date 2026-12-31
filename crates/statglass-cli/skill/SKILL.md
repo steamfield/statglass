@@ -19,8 +19,16 @@ Start with `statglass` (no arguments) for the guide, or follow this loop:
 
 Add `--host <name>` for another machine and `--json` for one JSON object.
 
-Before concluding that nothing happened, read the freshness line and every gap line (and the
-`more gaps` summary line): a gap is unknown data, never zero. Single-quote series with braces. Exit 6 means ask the user
+An empty event list does not establish full coverage. Read freshness, gaps and unreadable
+counts, then check the relevant history series over the same range. Older replies without
+`gaps` leave coverage unknown. Events keep the requested dates even before retained
+metric history. For peaks use `max_at` and `max_bucket_s`. Even recent queries may use
+coarser buckets than 10 s.
+
+Copy the exact series from `statglass metrics --host <host>` and single-quote it, as in
+`'cgroup.cpu{kind=docker,name=postgres}'`. Podman uses `kind=podman`.
+
+Exit 6 means ask the user
 (StatGlass not running or not installed, command-line access off, StatGlass could not open its
 socket, StatGlass older than this tool, or it does not support the request); exit 5 means the
 data is not there.

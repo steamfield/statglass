@@ -128,8 +128,8 @@ pub const fn next_for(tag: ErrorTag) -> &'static str {
         ErrorTag::UnknownHost => "run statglass hosts to see host names",
         ErrorTag::UnknownMetric => {
             "run statglass metrics for metric ids, or statglass metrics --host <host> for the \
-             series a host has stored; quote series arguments, e.g. \
-             'cgroup.cpu{kind=container,name=postgres}'"
+             stored series. Copy the exact series and single-quote it, as in \
+             'cgroup.cpu{kind=docker,name=postgres}'"
         }
         ErrorTag::BadRange => {
             "use --since 2h, or --from/--to as 2026-11-03 15:00, 15:00 for today, or 3h ago"

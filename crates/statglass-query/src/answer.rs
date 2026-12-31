@@ -99,7 +99,8 @@ pub struct HostRef {
     pub name: String,
 }
 
-/// How current a remote host's data is. Read it before concluding nothing happened.
+/// Current connection state and sync progress. Event replies use the durable minute
+/// sync point. Without it, how far events and gaps have synced is unknown.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Freshness {
     pub state: HostState,
@@ -109,13 +110,14 @@ pub struct Freshness {
     pub synced_through: Option<String>,
 }
 
-/// The range an answer covers, after clamping to retained history.
+/// Events keep the requested range. History moves `from` to `retained_from` only
+/// for partial overlap beyond one bucket. A wholly earlier range keeps both endpoints.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Range {
     pub from: String,
     pub to: String,
-    /// Where the host's retained data begins, when it begins more than one bucket (1 s for
-    /// the usage ring) after the requested start: the range was clamped to it.
+    /// Start of retained metric history (usage data for top), when the request
+    /// reaches earlier. Events can exist before the first retained metric bucket.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retained_from: Option<String>,
 }
@@ -294,6 +296,10 @@ pub struct EventsAnswer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub freshness: Option<Freshness>,
     pub range: Range,
+    /// Known host-wide gaps in the requested range. Absent on older replies.
+    /// An empty list does not establish continuous coverage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gaps: Option<Vec<GapDto>>,
     pub events: Vec<EventDto>,
     /// Rows written by a newer build that this app could not read.
     pub unreadable: u32,

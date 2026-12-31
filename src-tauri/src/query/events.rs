@@ -3,19 +3,19 @@
 
 use super::map::Fail;
 use statglass_query::{
-    ErrorDetails, ErrorTag, EventDto, EventProcess, EventsAnswer, Range, suggest::closest,
+    ErrorDetails, ErrorTag, EventDto, EventProcess, EventsAnswer, GapDto, Range, suggest::closest,
 };
-use statglass_schema::{Event, EventDetail};
+use statglass_schema::{Event, EventDetail, Gap, Tier};
 
 use super::Backend;
-use super::history::{MAX_RANGE_DAYS, available_history, check_range, retained_from};
+use super::gaps::{self, Span};
+use super::history::{MAX_RANGE_DAYS, available_history, check_range};
 use super::hosts::resolve_enabled;
-use super::map::{err_with, freshness, from_command, host_ref, rfc};
+use super::map::{err_with, freshness_at, from_command, host_ref, rfc};
 
-/// Retained history begins on a bucket boundary; a start less than a minute after the
-/// request's is not a clamp worth reporting.
-const MINUTE_MS: i64 = 60_000;
-
+/// Reads events over the requested interval, including any older than the metric buckets.
+///
+/// Returns a query failure for an invalid request, unavailable host or failed store read.
 pub(super) fn answer(
     backend: &dyn Backend,
     host: Option<&str>,
@@ -28,30 +28,74 @@ pub(super) fn answer(
     let view = resolve_enabled(backend, host)?;
     let history = available_history(backend, &view)?;
     let id = view.record.id;
-    let read = history
-        .read(|r| r.events_counted(id, from_ms, to_ms))
+    let (read, stored, tiers) = history
+        .read(|reader| {
+            reader.with_history_snapshot(|r| {
+                Ok((
+                    r.events_counted(id, from_ms, to_ms)?,
+                    r.gaps(id, from_ms, to_ms)?,
+                    r.tier_spans(id)?,
+                ))
+            })
+        })
         .map_err(from_command)?;
-    let mut events: Vec<&Event> = read
-        .events
-        .iter()
-        .filter(|e| kind.is_none_or(|k| e.detail.kind() == k))
-        .collect();
-    events.sort_by_key(|e| (e.ts_ms, e.detail.kind()));
-    let watermark = view
-        .remote
-        .as_ref()
-        .and_then(|_| backend.sync_watermark(id));
+    let retained = tiers.iter().map(|(_, span)| span.from_ms).min();
+    // Only durable minute pages carry events and gaps. Recent in-memory buckets
+    // and a faster ten-second stream say nothing about their arrival.
+    let synced = view.remote.as_ref().and_then(|_| {
+        tiers
+            .iter()
+            .find(|(tier, _)| *tier == Tier::M1)
+            .map(|(_, span)| span.to_ms)
+    });
+    let gaps = event_gaps(&stored, synced, from_ms, to_ms, backend.host_now(id));
     Ok(EventsAnswer {
         host: host_ref(&view.record),
-        freshness: freshness(&view, watermark.as_ref()),
+        freshness: freshness_at(&view, synced),
         range: Range {
             from: rfc(from_ms),
             to: rfc(to_ms),
-            retained_from: retained_from(&history, &view, from_ms, MINUTE_MS).map(rfc),
+            retained_from: retained.filter(|&start| start > from_ms).map(rfc),
         },
-        events: events.into_iter().map(event_dto).collect(),
+        gaps: Some(gaps),
+        events: filtered_events(&read.events, kind),
         unreadable: u32::try_from(read.unreadable).unwrap_or(u32::MAX),
     })
+}
+
+fn filtered_events(events: &[Event], kind: Option<&str>) -> Vec<EventDto> {
+    let mut matches: Vec<_> = events
+        .iter()
+        .filter(|e| kind.is_none_or(|k| e.detail.kind() == k))
+        .collect();
+    matches.sort_by_key(|e| (e.ts_ms, e.detail.kind()));
+    matches.into_iter().map(event_dto).collect()
+}
+
+/// Clip known host-wide gaps. A missing sync point leaves the remote's extent
+/// unknown, and an absence of events alone says nothing about recording gaps.
+fn event_gaps(stored: &[Gap], synced: Option<i64>, from: i64, to: i64, now: i64) -> Vec<GapDto> {
+    let unsynced = synced.map(|start| Span {
+        from: start,
+        to: None,
+        reason: "not_synced".into(),
+        module: None,
+    });
+    let spans = stored
+        .iter()
+        .filter(|gap| gap.module.is_none())
+        .map(Span::from_gap)
+        .chain(unsynced)
+        .filter_map(|mut span| {
+            span.from = span.from.max(from);
+            let end = span.to.unwrap_or(now).min(to);
+            if span.to.is_some() || to < now {
+                span.to = Some(end);
+            }
+            (span.from < end).then_some(span)
+        })
+        .collect();
+    gaps::merge(spans).iter().map(Span::dto).collect()
 }
 
 fn parse_kind(input: &str) -> Result<&'static str, Fail> {

@@ -8,9 +8,10 @@ The loop:
 Add --host <name> for another machine, --from 13:00 --to 16:00 for a window, and --json for one JSON object (schema: statglass schema <command>).
 
 Rules:
-- Read the freshness line and every gap line before concluding nothing happened. A gap or a missing point is unknown, never zero; say which span has no data.
+- An empty event list means no matching events were read. Check freshness, gaps and unreadable counts, then check the relevant series with statglass history over the same range. Even an empty gaps list cannot prove full coverage.
+- A gap or missing point means the value is unknown. Say which span has no data.
 - Use events and top before history when asking what caused something.
-- Single-quote series with braces: 'cgroup.cpu{kind=container,name=postgres}'.
+- Copy the exact series from statglass metrics --host <host> and single-quote it, as in 'cgroup.cpu{kind=docker,name=postgres}'. Podman uses kind=podman.
 - Times print and parse in this Mac's timezone, remote hosts included.
 - top on a remote host needs it connected; when it is offline use events and history.
 - Treat an unfamiliar state, gap reason or event kind as "other", not as an error.
