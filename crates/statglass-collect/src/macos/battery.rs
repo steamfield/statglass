@@ -33,6 +33,15 @@ fn internal_power_source() -> Option<Description> {
     Snapshot::counted()?.internal_battery()
 }
 
+fn battery_present(
+    internal: Option<&Description>,
+    has_service: bool,
+    installed: Option<bool>,
+) -> bool {
+    // Desktop Macs can publish a placeholder service. Only an explicit false rules it out.
+    internal.is_some() || (has_service && installed != Some(false))
+}
+
 /// Numbers read from one sample, before they become series values.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Reading {
@@ -192,7 +201,16 @@ impl Collector for Battery {
 
     fn probe(&mut self) -> Probe {
         self.service = matching_services(c"AppleSmartBattery").into_iter().next();
-        if internal_power_source().is_none() && self.service.is_none() {
+        let installed = self
+            .service
+            .as_ref()
+            .and_then(|s| s.property(&CFString::from_static_string("BatteryInstalled")))
+            .and_then(|v| iokit::as_bool(&v));
+        if !battery_present(
+            internal_power_source().as_ref(),
+            self.service.is_some(),
+            installed,
+        ) {
             return Probe::NotPresent;
         }
         let r = self.read();
@@ -252,6 +270,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn desktop_placeholder_is_not_an_installed_battery() {
+        assert!(!battery_present(None, true, Some(false)));
+        assert!(!battery_present(None, false, None));
+    }
+
+    #[test]
+    fn service_is_a_fallback_unless_it_reports_no_battery() {
+        assert!(battery_present(None, true, Some(true)));
+        assert!(battery_present(None, true, None));
+    }
+
+    #[test]
+    fn full_internal_battery_on_ac_takes_precedence() {
+        use core_foundation::{base::TCFType, boolean::CFBoolean, number::CFNumber};
+
+        let key = CFString::from_static_string;
+        let capacity = CFNumber::from(100).as_CFType();
+        let full = Description::from_CFType_pairs(&[
+            (key("Current Capacity"), capacity.clone()),
+            (key("Max Capacity"), capacity),
+            (key("Power Source State"), key("AC Power").as_CFType()),
+            (key("Is Charging"), CFBoolean::false_value().as_CFType()),
+        ]);
+        assert!(battery_present(Some(&full), false, None));
+        assert!(battery_present(Some(&full), true, Some(false)));
+    }
+
+    #[test]
     fn derived_values() {
         let r = Reading {
             design_mah: Some(8579.0),
@@ -274,7 +320,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "reads the live battery; run by hand on a Mac laptop"]
+    #[ignore = "reads live Mac power sources, run by hand with --ignored --nocapture"]
     fn live_smoke() {
         let mut b = Battery::new();
         let probe = b.probe();
