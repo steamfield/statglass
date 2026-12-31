@@ -24,7 +24,7 @@ Demo: inspect a Linux GPU and Mac mini, follow iPhone pairing and privacy instru
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | crates/statglass-query/, src-tauri/src/query/, src-tauri/src/query.rs, crates/statglass-cli/ | contracts, src-tauri/src/query/history.rs | | opus | running | t3/query-gap-truthfulness | events, guides and time ranges agree |
+| a | M | crates/statglass-query/, src-tauri/src/query/, src-tauri/src/query.rs, crates/statglass-cli/ | contracts, src-tauri/src/query/history.rs | | opus | merged | t3/query-gap-truthfulness | events, guides and time ranges agree |
 | b | M | crates/statglass-collect/src/macos/, crates/statglass-store/src/usage/, crates/statglass-store/tests/, crates/statglass-engine/src/durable_usage/ | contracts, crates/statglass-schema/src/durable_usage.rs | | opus | merged | t3/battery-usage-qa | hardware and app coverage are accurate |
 | c | M | src/app/routes/dashboard/gpu/, src/app/linux-host.test.tsx, src/app/routes/onboarding/, apps/mobile/src/pairing/help/, apps/mobile/test/pairing/, docs-site/src/pages/index.astro, docs-site/src/content/docs/privacy.md | contracts, src/app/components/module-page.tsx | | opus | merged | t3/linux-gpu-pairing-privacy | GPU, privacy and pairing match reality |
 
@@ -52,6 +52,8 @@ Plan critique adopted after checking page.rs, watermark.rs, query.rs and module-
 Lane b passed 30 scoped tests on the M1 mini, including a live NotPresent probe. The M4 mini also publishes BatteryInstalled = No. A laptop on AC retains its internal battery. In the mixed-app fixture the source stays supported, a row with no network facts has no value, and a measured zero stays zero.
 
 Lane c passed 32 desktop tests, 3 scoped mobile tests and the full mobile check (982 Jest cases and an iOS export). On an iPhone 17e simulator the setup path wraps in light and dark appearance, and the text scrolls above fixed actions at accessibility sizes. A debug warning about overlapping navigation effects appeared in the development build. At 820 × 566, onboarding fits in both themes with updates off. In the desktop mock the unsupported GPU page matches the Overview notice without chart controls. Switching back to This Mac restores the slider. The no-battery route opens Overview and retains Power & Sensors. The gallery and popover still show normal supported cards. A related blog post repeated the exclusive network claim, so it now explains the same lookup as the privacy guide. The first site run lacked the demo target. After building the mock app, all 252 site tests passed and Astro built 39 pages.
+
+Lane a review found that a mirror can report pending pages before its first durable minute. Reproduced with a catching-up mirror. The fix takes the known M1 spans in that case and leaves the sync timestamp unknown. Once a minute is durable its tail already includes the remaining holes. The new regression failed against 3c1f7833 with an empty list. With six days of synthetic history, events and summary both preserved five events beside a gap and distinguished 45 minutes without recording from 15 minutes with 100% measured CPU. Text and JSON ranges agree, including top's whole buckets. An older Mac app returned unknown coverage. The documented selector matched six Docker series on a connected Linux host and a 12-hour read returned 10-second buckets. Installing the project skill twice left both files unchanged on the second run.
 
 ## Follow-ups
 

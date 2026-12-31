@@ -5,8 +5,8 @@ Time
 
 Times without an offset use this Mac's timezone, remote hosts included, because StatGlass does not know a remote host's zone. A local time in a daylight-saving gap or overlap means the earlier instant.
 
-A range that starts more than a bucket before a host's retained history is clamped, and the answer says where history starts; for top it says where usage data starts. Remote mirrors keep about 30 days and can hold less; top keeps 30 days of usage.
+When present, range.retained_from identifies the first retained metric bucket. For partial overlap, history moves range.from to that start if the difference exceeds one bucket. If the entire range predates retention, history keeps both requested dates and reports before_retention. Events and --summary always keep the requested range.from and range.to. An event can predate the first metric bucket. For top, retained_from refers to usage data. Remote mirrors keep about 30 days and can hold less. Top keeps 30 days of usage.
 
-How times print: text shows 15:12 when the whole range is today, and dates every time (Nov 2 15:12) when it reaches an earlier day. JSON timestamps are RFC 3339 in this Mac's offset.
+Text shows 15:12 today and includes dates throughout a range that reaches another day. A range that would show the same minute twice includes seconds. JSON timestamps are RFC 3339 in this Mac's offset.
 
-history: the summary covers every stored bucket in the range, so --points never changes it. Buckets are 1 minute wide up to 7 days back and 15 minutes beyond. The time of the max is the start of the bucket it fell in ("max 97.0% in the minute from 15:12"). Means over 15-minute buckets are approximate and marked (mean approximate). There is no percentile on purpose.
+History automatically chooses 10 s (s10), 1 min (m1) or 15 min (m15) buckets based on the range and available data. Pruning, low disk space or a mirror still syncing can prevent a recent range from using 10 s. Read tier and bucket_s in --json. A peak falls in the max_bucket_s seconds starting at max_at. The summary covers every stored bucket in the range regardless of --points. Means over 15-minute buckets are approximate and marked (mean approximate).

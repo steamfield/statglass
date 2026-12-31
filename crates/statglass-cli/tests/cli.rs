@@ -150,6 +150,7 @@ fn events_answer() -> EventsAnswer {
         host: host_ref("studio"),
         freshness: None,
         range: range(),
+        gaps: None,
         events: vec![EventDto {
             at: today("15:12"),
             started: None,
@@ -702,6 +703,11 @@ fn client_side_input_errors_never_connect() {
         ErrorTag::UnknownMetric,
     );
     assert!(e.details.unwrap().hint.unwrap().contains("single-quote"));
+    let next = e.next.unwrap();
+    assert!(
+        next.contains("'cgroup.cpu{kind=docker,name=postgres}'"),
+        "{next}"
+    );
     assert_failure(
         &fake.run(&["history", "cpu.total", "--points", "5000", "--json"]),
         2,
@@ -853,11 +859,25 @@ fn skill_install_creates_then_leaves_unchanged() {
     );
 
     let project = tempfile::tempdir().unwrap();
-    let run = run_with(&["skill", "install", "--project", "--json"], |c| {
-        c.current_dir(project.path());
-    });
-    let v: serde_json::Value = run.json();
-    assert_eq!(v["files"][0]["status"], "created");
+    let install_project = || {
+        run_with(&["skill", "install", "--project", "--json"], |c| {
+            c.current_dir(project.path());
+        })
+    };
+    let reference = project
+        .path()
+        .join(".claude/skills/statglass/reference/statglass.md");
+    for status in ["created", "updated"] {
+        let files: serde_json::Value = install_project().json();
+        assert_eq!(files["files"][1]["status"], status);
+        let guide = std::fs::read_to_string(&reference).unwrap();
+        assert!(guide.contains("kind=docker") && !guide.contains("kind=container"));
+        assert!(guide.contains("max_bucket_s") && guide.contains("10 s"));
+        assert!(guide.contains("retained_from") && guide.contains("coverage"));
+        if status == "created" {
+            std::fs::write(&reference, "old").unwrap();
+        }
+    }
     assert!(
         project
             .path()
@@ -1002,4 +1022,157 @@ fn a_short_event_range_preserves_both_endpoints() {
     let fake = Fake::serving(ok(Answer::Events(answer)));
     let out = fake.run(&["events"]).stdout;
     assert!(out.contains("15:12:10 to 15:12:40"), "{out}");
+}
+
+#[test]
+fn guides_and_help_use_stored_container_kinds_and_actual_bucket_widths() {
+    let history = run_with(&["history", "--help"], |_| {}).stdout;
+    for text in [
+        run_with(&[], |_| {}).stdout,
+        run_with(&["guide", "series"], |_| {}).stdout,
+        history.clone(),
+    ] {
+        assert!(
+            text.contains("'cgroup.cpu{kind=docker,name=postgres}'"),
+            "{text}"
+        );
+        assert!(!text.contains("kind=container"));
+        assert!(text.contains("metrics --host"));
+    }
+    for text in [history, run_with(&["guide", "time"], |_| {}).stdout] {
+        for term in ["10 s", "1 min", "15 min", "max_bucket_s", "retained_from"] {
+            assert!(text.contains(term), "{term} missing in {text}");
+        }
+    }
+    let events = run_with(&["events", "--help"], |_| {}).stdout;
+    assert!(
+        events.contains("gaps") && events.contains("coverage") && events.contains("history"),
+        "{events}"
+    );
+}
+
+#[test]
+fn short_history_and_top_headers_date_both_seconds() {
+    let range = Range {
+        from: "2020-11-03T15:12:10-08:00".into(),
+        to: "2020-11-03T15:12:40-08:00".into(),
+        retained_from: None,
+    };
+    let mut history = history_answer();
+    history.range = range.clone();
+    let mut top = top_answer();
+    top.range = range;
+    for (answer, args) in [
+        (Answer::History(history), &["history", "cpu.total"][..]),
+        (Answer::Top(top), &["top"][..]),
+    ] {
+        let run = Fake::serving(ok(answer)).run(args);
+        assert!(
+            run.stdout
+                .contains("Nov 3 2020 15:12:10 to Nov 3 2020 15:12:40"),
+            "{}",
+            run.stdout
+        );
+    }
+}
+
+#[test]
+fn only_partially_retained_history_moves_the_displayed_start() {
+    for (start, expired) in [("16:00", true), ("14:00", false)] {
+        let mut events = events_answer();
+        events.range.retained_from = Some(today(start));
+        let mut history = history_answer();
+        history.range = events.range.clone();
+        if !expired {
+            history.range.from = today(start);
+        }
+        let out = Fake::serving(ok(Answer::History(history)))
+            .run(&["history", "cpu.total"])
+            .stdout;
+        assert_eq!(out.contains("entire range predates"), expired, "{out}");
+        assert_eq!(out.contains("clamped"), !expired, "{out}");
+        for args in [&["events"][..], &["events", "--summary"][..]] {
+            let out = Fake::serving(ok(Answer::Events(events.clone())))
+                .run(args)
+                .stdout;
+            assert!(
+                out.contains("13:00 to 16:00") && !out.contains("clamped"),
+                "{out}"
+            );
+            assert_eq!(out.contains("entire range predates"), expired, "{out}");
+            assert!(out.contains(&format!("history starts {start}")), "{out}");
+        }
+    }
+}
+
+#[test]
+fn event_views_distinguish_unknown_quiet_and_gappy_ranges() {
+    for args in [&["events"][..], &["events", "--summary"][..]] {
+        let mut answer = events_answer();
+        answer.events.clear();
+        answer.unreadable = 0;
+
+        for (gaps, expected) in [
+            (None, "coverage unknown"),
+            (Some(vec![]), "no known host gaps"),
+            (
+                Some(vec![gap("13:00", "16:00", "app_not_running")]),
+                "gap 13:00 to 16:00: StatGlass not running",
+            ),
+        ] {
+            answer.gaps = gaps;
+            let run = Fake::serving(ok(Answer::Events(answer.clone()))).run(args);
+            assert_eq!((run.code, run.stderr.as_str()), (0, ""));
+            assert!(
+                run.stdout.contains("no events returned") && run.stdout.contains(expected),
+                "{}",
+                run.stdout
+            );
+        }
+    }
+}
+
+#[test]
+fn event_views_bound_gap_text_and_keep_every_gap_in_json() {
+    let mut answer = events_answer();
+    answer.gaps = Some(gappy_history().gaps);
+    for (args, schema) in [
+        (&["events"][..], "events"),
+        (&["events", "--summary"][..], "events-summary"),
+    ] {
+        let fake = || Fake::serving(ok(Answer::Events(answer.clone())));
+        let out = fake().run(args).stdout;
+        assert!(
+            out.contains("thermal_state") && out.contains("2 events from a newer"),
+            "{out}"
+        );
+        assert_eq!(out.matches("gap ").count(), 5, "{out}");
+        assert!(
+            out.contains("3 more gaps") && !out.contains("--all-gaps"),
+            "{out}"
+        );
+        let json: serde_json::Value = fake().run(&[args, &["--json"]].concat()).json();
+        assert_eq!(json["gaps"], serde_json::json!(answer.gaps));
+        let shape: serde_json::Value = run_with(&["schema", schema], |_| {}).json();
+        assert!(shape["properties"]["gaps"].is_object(), "{shape}");
+    }
+}
+
+#[test]
+fn a_connected_host_without_a_minute_sync_point_warns_even_when_quiet() {
+    let mut answer = events_answer();
+    answer.events.clear();
+    answer.unreadable = 0;
+    answer.gaps = Some(vec![]);
+    answer.freshness = Some(Freshness {
+        state: HostState::Connected,
+        last_seen: None,
+        synced_through: None,
+    });
+    let run = Fake::serving(ok(Answer::Events(answer))).run(&["events"]);
+    assert!(
+        run.stdout.contains("event sync point unknown"),
+        "{}",
+        run.stdout
+    );
 }
