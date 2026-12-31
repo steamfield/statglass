@@ -93,4 +93,10 @@ it("discloses public IP lookup separately from update checks", async () => {
   await user.click(await screen.findByRole("button", { name: "Continue" }));
   expect(await screen.findByText(/ipify/i)).toBeVisible();
   expect(screen.queryByText(/only network request/i)).toBeNull();
+  const updates = { name: "Check for updates automatically" };
+  await user.click(screen.getByRole("switch", updates));
+  expect(screen.getByRole("switch", updates)).not.toBeChecked();
+  expect(screen.getByText(/api\.ipify\.org/)).toHaveTextContent(
+    /when a view needs network addresses.*each host.*public IP.*even when update checks are off/i
+  );
 });

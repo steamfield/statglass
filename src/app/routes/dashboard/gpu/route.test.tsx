@@ -1,6 +1,6 @@
 import type { ScenarioName } from "@core/mock/fixtures";
 import { createMockTransport } from "@core/mock-transport";
-import { act, screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { renderWithProviders } from "@tests/test-utils";
 import { RUNNING_APPS_VIEW } from "~/hooks/use-running-apps";
 import GpuRoute from "./route";
@@ -23,6 +23,19 @@ function render(scenarios?: ScenarioName[]) {
 }
 
 describe("GPU page over a range (D-085, D-099)", () => {
+  it("keeps recorded GPU history accessible when monitoring is disabled", async () => {
+    const transport = createMockTransport({
+      now: () => NOW,
+      autoTick: false,
+      chartWindow: { relative: 86_400_000 },
+    });
+    await transport.updateSettings({ modules: { gpu: { enabled: false } } });
+    renderWithProviders(<GpuRoute />, { transport });
+    expect(await screen.findByText("Compiler")).toBeVisible();
+    expect(screen.getByRole("img", { name: /^GPU utilization/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /^Time range:/ })).toBeVisible();
+  });
+
   it("lists apps by average share of the GPU over the window, with the rest of utilization", async () => {
     const { transport } = render();
     const table = await screen.findByRole("table", { name: "GPU by app" });
@@ -72,7 +85,7 @@ describe("GPU page over a range (D-085, D-099)", () => {
   it("without per-process GPU time: the range figures, no apps table", async () => {
     const { transport } = render(["no-process-gpu"]);
     act(() => transport.tick());
-    await vi.waitFor(() =>
+    await waitFor(() =>
       expect(screen.getByTestId("gpu-range-totals")).toHaveTextContent(
         /Avg · 5 min[\d.]+%/
       )

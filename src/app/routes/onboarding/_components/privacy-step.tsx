@@ -1,3 +1,4 @@
+/** Update preference and network disclosures for the last setup step. */
 import {
   approxSize,
   DEFAULT_SERIES,
@@ -47,7 +48,7 @@ export function PrivacyStep({
     <OnboardingFrame
       step={2}
       title="Updates and privacy"
-      sub="StatGlass works without a network connection. You decide whether it checks for updates."
+      sub="Local monitoring works offline. You decide whether StatGlass checks for updates."
       footer={
         <>
           <span className="flex-1" />
@@ -66,8 +67,8 @@ export function PrivacyStep({
                 Check for updates automatically
               </label>
               <span className="font-normal text-label text-muted-foreground">
-                This is the only network request StatGlass makes. You can turn
-                it off any time in Settings.
+                StatGlass checks GitHub for new releases. You can turn this off
+                any time in Settings.
               </span>
             </div>
             <Switch
@@ -80,11 +81,16 @@ export function PrivacyStep({
         <div className="flex flex-col gap-2">
           <span className={FIELD_LABEL}>Privacy</span>
           <p className="font-normal text-body text-fg-subtle leading-relaxed">
-            StatGlass has no telemetry. All history stays on this Mac, in{" "}
+            StatGlass has no telemetry. This Mac stores history in{" "}
             <span className="figures whitespace-nowrap text-foreground text-small">
               {HISTORY_DIR}
             </span>
-            , and {sizeText}.
+            . History {sizeText}.
+          </p>
+          <p className="font-normal text-body text-fg-subtle leading-relaxed">
+            When a view needs network addresses, each host, including this Mac,
+            may contact api.ipify.org to look up its own public IP address, even
+            when update checks are off.
           </p>
         </div>
       </div>

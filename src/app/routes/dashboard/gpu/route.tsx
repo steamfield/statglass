@@ -1,17 +1,24 @@
+/** GPU availability and charts for the selected host. */
 import { usageHistorical } from "@core/chart-range";
 import { formatPercent } from "@core/format";
+import { hostNoun } from "@core/host-os";
+import { unavailableText } from "@core/module-state";
 import type { ProcessView } from "@core/process-interest";
+import { InlineMessage } from "~/components/inline-message";
 import { ModulePage } from "~/components/module-page";
+import { PageHeader } from "~/components/page-header";
 import {
   UsageAppsCard,
   type UsageTableConfig,
 } from "~/components/usage-apps-card";
 import { useChartWindow } from "~/hooks/use-chart-window";
 import { useHostRecord } from "~/hooks/use-host-record";
+import { useModuleStates } from "~/hooks/use-module-states";
 import {
   useProcessGpu,
   useProcessInterest,
 } from "~/hooks/use-process-interest";
+import { DashboardBanners, DashboardBody } from "~/lib/dashboard-shell";
 import { FrequencyCard } from "./_components/frequency-card";
 import { PowerCard } from "./_components/power-card";
 import { UsageCard } from "./_components/usage-card";
@@ -60,12 +67,31 @@ const TABLE: UsageTableConfig = {
  */
 export default function GpuRoute() {
   const info = useHostRecord()?.info;
+  const state = useModuleStates().gpu;
+  // Switching off collection leaves recorded history available.
+  if (state !== "on" && state !== "disabled") {
+    return (
+      <div className="flex flex-col gap-4">
+        <PageHeader title="GPU" subtitle={info?.chip} />
+        <DashboardBanners />
+        <DashboardBody>
+          <InlineMessage tone="note">
+            {unavailableText(state, hostNoun(info?.os)) ?? "Not available"}
+          </InlineMessage>
+        </DashboardBody>
+      </div>
+    );
+  }
+  return <GpuCharts chip={info?.chip} />;
+}
+
+function GpuCharts({ chip }: { chip: string | null | undefined }) {
   const perProcess = useProcessGpu();
   const chartWindow = useChartWindow();
   const historical = chartWindow !== null && usageHistorical(chartWindow);
   useProcessInterest(perProcess && !historical ? GPU_VIEW : null);
   return (
-    <ModulePage title="GPU" subtitle={info?.chip ?? undefined}>
+    <ModulePage title="GPU" subtitle={chip}>
       {(windowMs) => (
         <>
           <UsageCard windowMs={windowMs} />

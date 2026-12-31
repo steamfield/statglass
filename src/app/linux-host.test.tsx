@@ -2,12 +2,16 @@ import { createMockTransport } from "@core/mock-transport";
 import {
   act,
   fireEvent,
+  render,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@tests/test-utils";
 import type { ReactElement } from "react";
+import { onTestFinished } from "vitest";
+import { App } from "~/app";
 import { LiveSidebar } from "~/routes/dashboard/_components/live-sidebar";
 import ContainersRoute from "~/routes/dashboard/containers/route";
 import CpuRoute from "~/routes/dashboard/cpu/route";
@@ -48,6 +52,58 @@ describe("a Linux host (D-116)", () => {
     expect(
       screen.queryByRole("heading", { name: "GPU utilization" })
     ).toBeNull();
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.queryByRole("slider")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Time range:/ })).toBeNull();
+    expect(screen.queryByLabelText("Window")).toBeNull();
+  });
+
+  it("keeps GPU in the sidebar and restores range selection on switching back to the Mac", async () => {
+    const transport = createMockTransport({
+      now: () => NOW,
+      autoTick: false,
+      historyRows: 300,
+      scenarios: ["linux-host"],
+      chartWindow: "5m",
+    });
+    const user = userEvent.setup();
+    const view = render(
+      <App transport={transport} router={{ initialEntry: "/dashboard/gpu" }} />
+    );
+    onTestFinished(() => {
+      view.unmount();
+      transport.dispose();
+    });
+    const selectMachine = async (name: RegExp) => {
+      await user.click(
+        screen.getByRole("combobox", { name: "Selected machine" })
+      );
+      await user.click(await screen.findByRole("option", { name }));
+    };
+    const selection = { name: "Select a time range" };
+    const checkMac = async () => {
+      await screen.findByRole("table", { name: "GPU by app" });
+      act(() => transport.tick());
+      expect(await screen.findByRole("slider", selection)).toBeVisible();
+      expect(
+        screen.getByRole("button", { name: "Time range: 5m" })
+      ).toBeVisible();
+    };
+    await checkMac();
+    expect(screen.getByText(/Drag across the chart/)).toBeVisible();
+    await selectMachine(/linux-tailscale/);
+    expect(await screen.findByText("Not available on this host")).toBeVisible();
+    act(() => transport.tick());
+    expect(screen.getByRole("link", { name: "GPU" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    );
+    expect(screen.queryByRole("slider", selection)).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Time range:/ })).toBeNull();
+    expect(screen.queryByText(/Drag across the chart/)).toBeNull();
+    await selectMachine(/This Mac/);
+    await checkMac();
+    expect(screen.queryByText("Not available on this host")).toBeNull();
   });
 
   it("heads the Overview with its distribution and kernel, not macOS", async () => {

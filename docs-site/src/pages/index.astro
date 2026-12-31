@@ -326,12 +326,16 @@ const primaryButton =
         </p>
       </div>
       <div data-motion-part class="space-y-4">
-        <h2 class={h2}>Nothing leaves your Mac.</h2>
+        <h2 class={h2}>Local history, no telemetry.</h2>
         <p class={body}>
           StatGlass reads macOS as your user, without a privileged helper, and
-          sends no metrics, history or machine identifier anywhere. Besides SSH
-          to hosts you add, its only connection is the update check to GitHub,
-          which you can turn off.
+          stores history on your Mac. You can monitor other hosts over SSH and
+          send alerts to destinations you choose.
+        </p>
+        <p class={body}>
+          When a view needs network addresses, each host, including your Mac,
+          may contact api.ipify.org to look up its own public IP address.
+          Turning off GitHub update checks doesn't stop these lookups.
         </p>
         <p class="text-sm">
           <a
