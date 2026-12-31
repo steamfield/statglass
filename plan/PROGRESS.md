@@ -4,6 +4,20 @@ This file tracks where StatGlass is against the plan. Task-level checkboxes live
 
 Agents update this file whenever a phase starts or finishes. Each update adds a log entry: what changed, how it was verified, and anything left open. They also tick the matching checkboxes in the version doc.
 
+## Manual QA fixes for the dashboard, pairing and the CLI (2026-12-31)
+
+[QA delivery plan](../plans/deliver-qa-dec.md), issues #19 through #26. Both CLI event views report
+known recording gaps and warn when an older app supplies no gap information. Time headers distinguish
+short intervals. Help and the installed skill describe the available bucket widths and container labels.
+Timeline distinguishes missing app readings from unavailable host capabilities. The GPU page explains
+when a host cannot supply readings. Setup and the website describe public IP lookups. The iPhone
+instructions point to Settings → Access on the Mac.
+
+Checked the CLI against six days of disposable history and the previous app, battery detection on an
+M1 mini and an M3 Max laptop, and desktop host switching on the mock. Checked the instructions in the
+iPhone 17e simulator. The Mac release does not update the iPhone app. The packaged update and signing
+checks happen after the release tag.
+
 ## Charts show loading on the first visit to a host (2026-12-25)
 
 Decision D-171. The first time a remote host was opened, its charts stopped loading after about a second and sat

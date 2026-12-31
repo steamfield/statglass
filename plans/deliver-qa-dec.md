@@ -7,6 +7,8 @@ Gate: `make check bindings-check` plus mobile and site checks and release hooks.
 Runner: `timeout 1200 rr run --host m4-mini '...'` or m1-mini for scoped tests. Native hooks run locally.
 Worktree setup: `bun install --frozen-lockfile`.
 
+Status: Implementation and review complete.
+
 ## Spec
 
 Fix #19 through #26 on 3f7d67fc. Make absent measurements clear to people and agents. Preserve actual values and the existing hardware, history and error boundaries. No new settings or changes to collection policy, stored formats or remote protocols. Cut v0.18.4 after the approved merge. Use Codex Astra for every lane and review as requested.
@@ -19,6 +21,7 @@ The private CLI events answer and summary carry known host-wide gaps using GapDt
 
 ### Phase 1: Reliable host and interval reporting
 Scaffold: 89ba9511
+Tag: qa-dec-phase-1
 
 Demo: inspect a Linux GPU and Mac mini, follow iPhone pairing and privacy instructions, compare CLI events with history across a sleep and a quiet period.
 
@@ -57,6 +60,8 @@ Lane a review found that a mirror can report pending pages before its first dura
 
 Final Astra review found no blockers. Its follow-up reproduced on 31e87081 when a gap started and ended in one second. Headers and gap lines now use the same fallback to distinct timestamps. The regression failed before the change and both CLI suites passed afterward (56 tests). No findings rejected.
 
+Fix review confirmed the timestamp correction and found no regressions. Replayed the subsecond interval against a running Mac app, then passed the CLI scenarios again. The source for the completed phase is 714e0617. The repository runs the combined native, bindings and performance gate once through the release push. The release workflow requires approval for signing. iPhone distribution is separate.
+
 ## Follow-ups
 
-None yet.
+None.
