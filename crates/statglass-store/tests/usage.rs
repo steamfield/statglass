@@ -67,6 +67,74 @@ fn children(from: i64, to: i64) -> UsageProcessRequest {
     }
 }
 
+fn mixed_network_bucket() -> UsageBucket {
+    use HistoricalUsageMetric::Network;
+    let mut bucket = one(T0, 1.0);
+    for facts in [&mut bucket.apps[0].facts, &mut bucket.processes[0].facts] {
+        facts.coverage[Network] = UsageSourceCoverage::default();
+        facts.network_rx_bytes = 0;
+        facts.network_tx_bytes = 0;
+    }
+    let mut transfer = facts(0.0, 0.0, 100);
+    transfer.coverage[Network].measured_ms = 4_000;
+    bucket.apps.push(UsageAppFacts {
+        name: "Transfer".into(),
+        facts: transfer,
+    });
+    bucket.apps.push(UsageAppFacts {
+        name: "Idle".into(),
+        facts: UsageFacts {
+            network_rx_bytes: 0,
+            network_tx_bytes: 0,
+            ..facts(0.0, 0.0, 100)
+        },
+    });
+    bucket
+}
+
+#[test]
+fn network_observations_distinguish_missing_partial_zero_and_absent_apps() {
+    use HistoricalUsageMetric::{Cpu, Network};
+
+    let dir = temp_dir("usage-network-coverage");
+    let store = open(&dir, "h.sqlite");
+    let w = store.writer();
+    w.upsert_host(host(1)).unwrap();
+    w.write_usage_bucket(host(1).id, mixed_network_bucket())
+        .unwrap();
+    w.flush().unwrap();
+    let mut q = request(T0, T0 + 10_000, Cpu);
+    q.app_names = ["Editor", "Transfer", "Idle", "Absent"]
+        .map(String::from)
+        .into();
+    let mut reader = store.reader().unwrap();
+    let reply = reader.historical_usage_after(&q, Vec::new).unwrap();
+    let network = |f: &HistoricalUsageFigures| {
+        let c = &f.coverage[Network.index()].coverage;
+        (
+            c.supported,
+            c.complete,
+            c.measured_ms,
+            f.network_rx_bytes,
+            f.network_tx_bytes,
+        )
+    };
+    assert_eq!(reply.apps[0].figures.cpu_avg_pct, Some(10.0));
+    let unknown = (true, false, 0, None, None);
+    let zero = (true, true, 10_000, Some(0), Some(0));
+    assert_eq!(network(&reply.apps[0].figures), unknown);
+    assert_eq!(
+        network(&reply.apps[1].figures),
+        (true, false, 4_000, Some(100), Some(20))
+    );
+    assert_eq!(network(&reply.apps[2].figures), zero);
+    assert_eq!(network(&reply.apps[3].figures), zero);
+    let detail = reader
+        .usage_processes_after(&children(T0, T0 + 10_000), Vec::new)
+        .unwrap();
+    assert_eq!(network(&detail.processes[0].figures), unknown);
+}
+
 #[test]
 fn full_population_is_ranked_per_resource_after_interval_aggregation_and_restart() {
     let dir = temp_dir("usage-ranks");
@@ -350,14 +418,21 @@ fn source_only_change_invalidates_process_continuation_and_network_only_has_no_c
             Vec::new,
         )
         .unwrap();
-    assert!(
-        !apps
-            .apps
-            .iter()
-            .find(|a| a.name == "Network only")
-            .unwrap()
-            .process_details_available
-    );
+    let app = apps.apps.iter().find(|a| a.name == "Network only").unwrap();
+    assert!(!app.process_details_available);
+    for resource in &app.figures.coverage {
+        if resource.metric != HistoricalUsageMetric::Network {
+            assert!(resource.coverage.supported);
+            assert!(!resource.coverage.complete);
+            assert_eq!(resource.coverage.measured_ms, 0);
+        }
+    }
+    assert_eq!(app.figures.cpu_avg_pct, None);
+    assert_eq!(app.figures.gpu_avg_pct, None);
+    assert_eq!(app.figures.mem_peak_bytes, None);
+    assert_eq!(app.figures.mem_avg_bytes, None);
+    assert_eq!(app.figures.energy_j, None);
+    assert_eq!(app.figures.cpu_power_w, None);
 }
 
 #[test]

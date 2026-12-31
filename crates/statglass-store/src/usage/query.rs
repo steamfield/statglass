@@ -111,14 +111,14 @@ pub(crate) fn figures(
     if facts.is_some() {
         for out in &mut coverage {
             let row = f.coverage[out.metric];
-            out.coverage.supported &= row.supported;
+            out.coverage.complete &=
+                row.supported && row.causes == 0 && row.measured_ms == out.coverage.measured_ms;
             out.coverage.measured_ms = row.measured_ms;
             for cause in causes(row.causes) {
                 if !out.coverage.causes.contains(&cause) {
                     out.coverage.causes.push(cause);
                 }
             }
-            out.coverage.complete &= row.causes == 0;
         }
     }
     HistoricalUsageFigures {
@@ -183,6 +183,31 @@ pub(crate) fn rank(f: &HistoricalUsageFigures, by: HistoricalUsageMetric) -> f64
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unsupported_network_has_no_value_even_for_an_absent_app() {
+        let mut query = QueryFacts::default();
+        let mut source = PerMetric::default();
+        source[HistoricalUsageMetric::Cpu] = UsageSourceCoverage {
+            supported: true,
+            measured_ms: 10_000,
+            causes: 0,
+        };
+        query.observe(0, 10_000, source);
+        let range = query.range(0, 10_000);
+        let facts = UsageFacts {
+            cpu_seconds: 1.0,
+            coverage: source,
+            ..UsageFacts::default()
+        };
+        for app in [figures(Some(&facts), &range), figures(None, &range)] {
+            let network = &app.coverage[HistoricalUsageMetric::Network.index()].coverage;
+            assert!(!network.supported);
+            assert!(!network.complete);
+            assert_eq!(network.measured_ms, 0);
+            assert_eq!((app.network_rx_bytes, app.network_tx_bytes), (None, None));
+        }
+    }
 
     #[test]
     fn an_app_without_network_observations_keeps_host_support() {

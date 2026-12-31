@@ -18,14 +18,15 @@ The private CLI events answer and summary carry known host-wide gaps using GapDt
 ## Phases
 
 ### Phase 1: Reliable host and interval reporting
+Scaffold: 89ba9511
 
 Demo: inspect a Linux GPU and Mac mini, follow iPhone pairing and privacy instructions, compare CLI events with history across a sleep and a quiet period.
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | crates/statglass-query/, src-tauri/src/query/, src-tauri/src/query.rs, crates/statglass-cli/ | contracts, src-tauri/src/query/history.rs | | opus | pending | | events, guides and time ranges agree |
-| b | M | crates/statglass-collect/src/macos/, crates/statglass-store/src/usage/, crates/statglass-store/tests/, crates/statglass-engine/src/durable_usage/ | contracts, crates/statglass-schema/src/durable_usage.rs | | opus | pending | | hardware and app coverage are accurate |
-| c | M | src/app/routes/dashboard/gpu/, src/app/linux-host.test.tsx, src/app/routes/onboarding/, apps/mobile/src/pairing/help/, apps/mobile/test/pairing/, docs-site/src/pages/index.astro, docs-site/src/content/docs/privacy.md | contracts, src/app/components/module-page.tsx | | opus | pending | | GPU, privacy and pairing match reality |
+| a | M | crates/statglass-query/, src-tauri/src/query/, src-tauri/src/query.rs, crates/statglass-cli/ | contracts, src-tauri/src/query/history.rs | | opus | running | t3/query-gap-truthfulness | events, guides and time ranges agree |
+| b | M | crates/statglass-collect/src/macos/, crates/statglass-store/src/usage/, crates/statglass-store/tests/, crates/statglass-engine/src/durable_usage/ | contracts, crates/statglass-schema/src/durable_usage.rs | | opus | merged | t3/battery-usage-qa | hardware and app coverage are accurate |
+| c | M | src/app/routes/dashboard/gpu/, src/app/linux-host.test.tsx, src/app/routes/onboarding/, apps/mobile/src/pairing/help/, apps/mobile/test/pairing/, docs-site/src/pages/index.astro, docs-site/src/content/docs/privacy.md | contracts, src/app/components/module-page.tsx | | opus | running | t3/linux-gpu-pairing-privacy | GPU, privacy and pairing match reality |
 
 #### Lane a brief
 
